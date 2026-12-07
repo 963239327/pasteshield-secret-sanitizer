@@ -307,6 +307,23 @@ test.describe('pre-commit', function () {
     assert.equal(res.result, 0);
     assert.ok(res.stdout.includes('Status: CLEAN'));
   });
+
+  test('with a Pro license blocks a custom pattern from the team policy (#1)', async function () {
+    var dir = tmp('pre-commit-policy');
+    fs.writeFileSync(path.join(dir, '.pasteshield.json'), JSON.stringify({
+      customPatterns: [{ name: 'INTERNAL_TICKET_TOKEN', pattern: 'SEC-[A-Z0-9]{12,}' }]
+    }));
+    var o = args(['pre-commit', '--license', KEYS.PRO]);
+    await withCwd(dir, function () { return cli.applyRepoPolicy(o); }); // as main() does before every command
+    var diff = '+++ b/notes.txt\n+ticket=SEC-ABCD1234EFGH5678\n';
+    var res = await withGumroad(function () {
+      return withGit(function () { return diff; }, function () {
+        return h.captureOutput(function () { return cli.runPreCommit(o); });
+      });
+    });
+    assert.equal(res.result, 1);
+    assert.ok(res.stdout.includes('| **HIGH** | `git-diff-staged:2` | `INTERNAL_TICKET_TOKEN` | `<INTERNAL_TICKET_TOKEN_1>` |'));
+  });
 });
 
 test('prepareVault verifies a given license and warns (unless quiet) when it is rejected', async function () {
@@ -476,6 +493,20 @@ test.describe('scan', function () {
     });
     assert.deepEqual(commands, ['git --no-pager diff HEAD']);
     assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.path, f.line, f.category]; }), [['git-diff-HEAD', 4, 'EMAIL']]);
+  });
+
+  test('with a Pro license applies company domains and custom patterns (#1)', async function () {
+    var dir = h.writeTree(tmp('scan-pro-rules'), { 'deploy.yaml': 'ingress: https://billing.corp.example/settle\nticket: FINOPS-4096\n' });
+    var res = await withGumroad(function () {
+      return h.captureOutput(function () {
+        return cli.runScan(args(['scan', dir, '--json', '--license', KEYS.PRO, '--domain', 'corp.example', '--pattern', 'CORP_TICKET::FINOPS-\\d{4}']));
+      });
+    });
+    assert.equal(res.result, 2);
+    assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.line, f.category, f.placeholder]; }), [
+      [1, 'COMPANY_DOMAIN', '<COMPANY_DOMAIN_1>'],
+      [2, 'CORP_TICKET', '<CORP_TICKET_1>']
+    ]);
   });
 
   test('with a Pro license prints the Markdown audit report (or its JSON)', async function () {

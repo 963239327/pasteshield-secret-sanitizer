@@ -576,7 +576,20 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.deepEqual(all.findings.map(function (f) { return f.line; }), [3, 4]);
   });
 
-  test('syncToSessionVault scans with the session vault, so its Pro rules and placeholders apply', async function () {
+  test('applies the verified Pro custom rules without touching the session vault (#1)', async function () {
+    var vault = await proVault();
+    var report = vault.buildSecretAuditReport([{ path: 'deploy.yaml', content: 'ingress: https://billing.corp.example/settle\nticket: FINOPS-4096' }], {
+      companyDomains: ['corp.example'],
+      customPatterns: ['CORP_TICKET::FINOPS-\\d{4}']
+    });
+    assert.deepEqual(report.findings.map(function (f) { return [f.line, f.category, f.severity, f.placeholder]; }), [
+      [1, 'COMPANY_DOMAIN', 'HIGH', '<COMPANY_DOMAIN_1>'],
+      [2, 'CORP_TICKET', 'HIGH', '<CORP_TICKET_1>']
+    ]);
+    assert.equal(vault.size(), 0, 'the session vault is left alone');
+  });
+
+  test('syncToSessionVault scans with the session vault, so its placeholders persist', async function () {
     var vault = await proVault();
     var report = vault.buildSecretAuditReport([{ path: 'a.txt', content: 'id TCK-1234' }], {
       syncToSessionVault: true,

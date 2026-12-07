@@ -609,7 +609,12 @@
     var findings = [];
     // Use an isolated scratch vault so line-by-line scanning still assigns clean deterministic tokens
     // while also syncing into this session vault if desired.
-    var scanVault = options.syncToSessionVault ? this : new SessionVault(options.licenseKey || (this.licenseStatus && this.licenseStatus.key));
+    var scanVault = this;
+    if (!options.syncToSessionVault) {
+      scanVault = new SessionVault();
+      // The scratch vault inherits this vault's verified Pro state (checked above), so custom rules apply.
+      verifiedVaultMap.set(scanVault, verifiedVaultMap.get(this));
+    }
 
     for (var i = 0; i < items.length; i++) {
       var item = items[i] || {};
