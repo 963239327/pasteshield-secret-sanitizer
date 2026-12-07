@@ -175,7 +175,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 | **Workspace & `git diff` Markdown Security Audit Report** | — | ✅ | ✅ |
 | **Also Unlocks 4 Sister CraftLeaf Pro Tools** *(CleanPrint, IDPhoto 4×6, Invoice CRM, CardSheet Duplex)* | — | — | ✅ (Gumroad Master Key) |
 
-👉 **[Get PasteShield Pro ($9 Lifetime Offline Key)](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/#pro)** · **[Get Studio All-Access Pass ($19 — Unlocks All 5 Tools)](https://963239327.github.io/craftleaf-studio/#all-access)**
+👉 **[Get PasteShield Pro ($9 one-time · unlocked with a Gumroad license key)](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/#pro)** · **[Get Studio All-Access Pass ($19 — Unlocks All 5 Tools)](https://963239327.github.io/craftleaf-studio/#all-access)**
 
 ---
 
