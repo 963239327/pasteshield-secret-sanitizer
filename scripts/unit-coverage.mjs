@@ -108,14 +108,34 @@ export function ratchet(floor = {}, summary) {
   return Object.fromEntries(KEYS.map((k) => [k, Math.min(TARGET, Math.max(floor[k] ?? 0, round1(summary[k])))]));
 }
 
-function main() {
-  const args = process.argv.slice(2);
+/** Arguments for the `node --test` run that measures coverage (Node < 23 needs a flag for TypeScript tests). */
+export function testRunArgs(cfg, testFiles, excludes, lcovFile, nodeMajor = Number(process.versions.node.split('.')[0])) {
+  const nodeArgs = cfg.nodeArgs ?? [];
+  // One process for all test files by default: Node merges per-process coverage lossily and can report uncovered
+  // branches as covered (L-0061). "isolation": "process" opts out, for suites that can't share a process.
+  const isolation = cfg.isolation === 'process' || nodeArgs.some((a) => a.startsWith('--experimental-test-isolation')) ? [] : ['--experimental-test-isolation=none'];
+  return [
+    ...nodeArgs,
+    ...isolation,
+    ...(testFiles.some((f) => /\.[cm]?tsx?$/.test(f)) && nodeMajor < 23 ? ['--experimental-strip-types'] : []),
+    '--test',
+    '--experimental-test-coverage',
+    ...(cfg.include ?? []).map((g) => `--test-coverage-include=${g}`),
+    ...[...excludes.map((e) => e.glob), ...(cfg.tests ?? [])].map((g) => `--test-coverage-exclude=${g}`),
+    '--test-reporter=lcov', `--test-reporter-destination=${lcovFile}`,
+    '--test-reporter=spec', '--test-reporter-destination=stdout',
+    ...testFiles,
+  ];
+}
+
+/** The CLI. The options are for tests: the working directory, the test-run spawner, output and exit. */
+export function main(args = process.argv.slice(2), { cwd = process.cwd(), spawn = spawnSync, log = console.log, exit = process.exit, nodeMajor } = {}) {
   const opt = (name) => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
   const JSON_OUT = args.includes('--json');
-  const root = fs.realpathSync(path.resolve(opt('--root') ?? process.cwd()));
+  const root = fs.realpathSync(path.resolve(opt('--root') ?? cwd));
   const configFile = path.resolve(root, opt('--config') ?? 'coverage.config.json');
   const cfg = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   const excludes = (cfg.exclude ?? []).map((e) => (typeof e === 'string' ? { glob: e, why: '' } : e));
@@ -125,21 +145,11 @@ function main() {
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unit-coverage-'));
   const lcovFile = path.join(tmp, 'lcov.info');
-  const nodeArgs = [
-    ...(cfg.nodeArgs ?? []),
-    ...(testFiles.some((f) => /\.[cm]?tsx?$/.test(f)) && Number(process.versions.node.split('.')[0]) < 23 ? ['--experimental-strip-types'] : []),
-    '--test',
-    '--experimental-test-coverage',
-    ...(cfg.include ?? []).map((g) => `--test-coverage-include=${g}`),
-    ...[...excludes.map((e) => e.glob), ...(cfg.tests ?? [])].map((g) => `--test-coverage-exclude=${g}`),
-    '--test-reporter=lcov', `--test-reporter-destination=${lcovFile}`,
-    '--test-reporter=spec', '--test-reporter-destination=stdout',
-    ...testFiles,
-  ];
+  const nodeArgs = testRunArgs(cfg, testFiles, excludes, lcovFile, nodeMajor);
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; // when run from inside another test runner, the inner one would skip its reporters
   const run = testFiles.length
-    ? spawnSync(process.execPath, nodeArgs, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', JSON_OUT ? 'pipe' : 'inherit', JSON_OUT ? 'pipe' : 'inherit'], timeout: (cfg.timeoutSec ?? 600) * 1000, maxBuffer: 256 * 1024 * 1024 })
+    ? spawn(process.execPath, nodeArgs, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', JSON_OUT ? 'pipe' : 'inherit', JSON_OUT ? 'pipe' : 'inherit'], timeout: (cfg.timeoutSec ?? 600) * 1000, maxBuffer: 256 * 1024 * 1024 })
     : { status: 0 };
   const testsPassed = run.status === 0;
   const lcov = fs.existsSync(lcovFile) ? parseLcov(fs.readFileSync(lcovFile, 'utf8'), root) : new Map();
@@ -155,28 +165,28 @@ function main() {
     fs.writeFileSync(configFile, `${JSON.stringify(cfg, null, 2)}\n`);
   }
   if (JSON_OUT) {
-    console.log(JSON.stringify({
+    log(JSON.stringify({
       root, testsPassed, target: TARGET, floor: cfg.floor ?? floor, tests: testFiles.length, files: sources.length,
       lines: round1(s.lines), branches: round1(s.branches), functions: round1(s.functions),
       unloaded: s.unloaded, excluded: excludes, worst: s.rows.slice(0, 15).map((r) => ({ ...r, lines: round1(r.lines), branches: round1(r.branches), functions: round1(r.functions) })),
     }));
   } else {
     const f = (n) => `${round1(n).toFixed(1).padStart(5)} %`;
-    console.log(`\n=== Unit-test coverage: ${path.basename(root)} (target ${TARGET} %, Studio HQ D-018) ===`);
-    console.log(`lines ${f(s.lines)} · branches ${f(s.branches)} · functions ${f(s.functions)}   floor: ${KEYS.map((k) => `${k} ${floor[k] ?? 0}`).join(', ')}`);
-    console.log(`${sources.length} file(s) in scope, ${testFiles.length} test file(s)${testsPassed ? '' : ', TESTS FAILED'}`);
-    if (s.unloaded.length) console.log(`No test loads ${s.unloaded.length} file(s) (counted as 0 %, estimated size): ${s.unloaded.join(', ')}`);
+    log(`\n=== Unit-test coverage: ${path.basename(root)} (target ${TARGET} %, Studio HQ D-018) ===`);
+    log(`lines ${f(s.lines)} · branches ${f(s.branches)} · functions ${f(s.functions)}   floor: ${KEYS.map((k) => `${k} ${floor[k] ?? 0}`).join(', ')}`);
+    log(`${sources.length} file(s) in scope, ${testFiles.length} test file(s)${testsPassed ? '' : ', TESTS FAILED'}`);
+    if (s.unloaded.length) log(`No test loads ${s.unloaded.length} file(s) (counted as 0 %, estimated size): ${s.unloaded.join(', ')}`);
     const short = s.rows.filter((r) => r.lines < TARGET || r.branches < TARGET || r.functions < TARGET);
     if (short.length) {
-      console.log('Below 100 % (lines / branches / functions):');
-      for (const r of short.slice(0, 25)) console.log(`  ${f(r.lines)} ${f(r.branches)} ${f(r.functions)}  ${r.file}${r.unloaded ? '  (not loaded)' : ''}`);
-      if (short.length > 25) console.log(`  … and ${short.length - 25} more`);
+      log('Below 100 % (lines / branches / functions):');
+      for (const r of short.slice(0, 25)) log(`  ${f(r.lines)} ${f(r.branches)} ${f(r.functions)}  ${r.file}${r.unloaded ? '  (not loaded)' : ''}`);
+      if (short.length > 25) log(`  … and ${short.length - 25} more`);
     }
-    if (excludes.length) console.log(`Excluded: ${excludes.map((e) => `${e.glob}${e.why ? ` (${e.why})` : ''}`).join('; ')}`);
-    if (args.includes('--ratchet') && testsPassed) console.log(`Floor now ${KEYS.map((k) => `${k} ${cfg.floor[k]}`).join(', ')}`);
-    if (args.includes('--check')) console.log(fails.length ? `\n❌ coverage gate: ${fails.join('; ')}` : '\n✅ coverage gate passed');
+    if (excludes.length) log(`Excluded: ${excludes.map((e) => `${e.glob}${e.why ? ` (${e.why})` : ''}`).join('; ')}`);
+    if (args.includes('--ratchet') && testsPassed) log(`Floor now ${KEYS.map((k) => `${k} ${cfg.floor[k]}`).join(', ')}`);
+    if (args.includes('--check')) log(fails.length ? `\n❌ coverage gate: ${fails.join('; ')}` : '\n✅ coverage gate passed');
   }
-  process.exit(args.includes('--check') && fails.length ? 1 : testsPassed || args.includes('--json') ? 0 : 1);
+  return exit(args.includes('--check') && fails.length ? 1 : testsPassed || args.includes('--json') ? 0 : 1);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) main();
