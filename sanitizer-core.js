@@ -628,7 +628,9 @@
         if (options.diffAddedOnly && rawLine.charAt(0) === '-' && rawLine.slice(0, 3) !== '---') {
           continue;
         }
-        var lineRes = scanVault.sanitize(rawLine, options);
+        // ...and read added lines without their '+' marker (but keep '+++' file headers as they are)
+        var scanLine = options.diffAddedOnly && rawLine.charAt(0) === '+' && rawLine.slice(0, 3) !== '+++' ? rawLine.slice(1) : rawLine;
+        var lineRes = scanVault.sanitize(scanLine, options);
         if (lineRes.totalRedactions > 0) {
           for (var p = 0; p < lineRes.placeholdersUsed.length; p++) {
             var ph = lineRes.placeholdersUsed[p];

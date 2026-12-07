@@ -576,6 +576,13 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.deepEqual(all.findings.map(function (f) { return f.line; }), [3, 4]);
   });
 
+  test('in diff mode an added line is read without its + marker (#2)', async function () {
+    var vault = await proVault();
+    var diff = ['+++ b/app.env', '-API_SECRET=removedValue1', '+API_SECRET=addedValue22', '+'].join('\n');
+    var report = vault.buildSecretAuditReport([{ path: 'git-diff', content: diff }], { diffAddedOnly: true });
+    assert.deepEqual(report.findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [[3, 'ENV_SECRET', 'adde••••••••e22']]);
+  });
+
   test('applies the verified Pro custom rules without touching the session vault (#1)', async function () {
     var vault = await proVault();
     var report = vault.buildSecretAuditReport([{ path: 'deploy.yaml', content: 'ingress: https://billing.corp.example/settle\nticket: FINOPS-4096' }], {

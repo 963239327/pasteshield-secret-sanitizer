@@ -438,7 +438,9 @@ async function runScan(opts) {
       var rawLine = lines[lineIdx];
       if (!rawLine || rawLine.length > 4000) continue;
       if (opts.gitDiff && rawLine.charAt(0) === '-' && rawLine.slice(0, 3) !== '---') continue;
-      var lineRes = scanVault.sanitize(rawLine, {
+      // Read added diff lines without their '+' marker (but keep '+++' file headers as they are)
+      var scanLine = opts.gitDiff && rawLine.charAt(0) === '+' && rawLine.slice(0, 3) !== '+++' ? rawLine.slice(1) : rawLine;
+      var lineRes = scanVault.sanitize(scanLine, {
         redactEmails: opts.redactEmails,
         redactInternalIps: opts.redactInternalIps
       });

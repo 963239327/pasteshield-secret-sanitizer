@@ -308,6 +308,15 @@ test.describe('pre-commit', function () {
     assert.ok(res.stdout.includes('Status: CLEAN'));
   });
 
+  test('blocks an unquoted .env assignment on an added line (#2)', async function () {
+    var diff = ['diff --git a/app.env b/app.env', '--- /dev/null', '+++ b/app.env', '@@ -0,0 +1 @@', '+DB_PASSWORD=hunter2hunter2'].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 1);
+    assert.ok(res.stdout.includes('  [HIGH] git-diff-staged:5  ENV_SECRET -> <ENV_SECRET_1> (hunt••••••••er2)\n'));
+  });
+
   test('with a Pro license blocks a custom pattern from the team policy (#1)', async function () {
     var dir = tmp('pre-commit-policy');
     fs.writeFileSync(path.join(dir, '.pasteshield.json'), JSON.stringify({
@@ -493,6 +502,17 @@ test.describe('scan', function () {
     });
     assert.deepEqual(commands, ['git --no-pager diff HEAD']);
     assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.path, f.line, f.category]; }), [['git-diff-HEAD', 4, 'EMAIL']]);
+  });
+
+  test('--git-diff reads added lines without their + marker (#2)', async function () {
+    var diff = ['--- a/app.env', '+++ b/app.env', '-API_SECRET=removedValue1', '+API_SECRET=addedValue22'].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runScan(args(['scan', '--git-diff', '--json'])); });
+    });
+    assert.equal(res.result, 2);
+    assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [
+      [4, 'ENV_SECRET', 'adde••••••••e22']
+    ]);
   });
 
   test('with a Pro license applies company domains and custom patterns (#1)', async function () {
