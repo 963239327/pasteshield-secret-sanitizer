@@ -562,7 +562,26 @@ async function main() {
   process.exit(code);
 }
 
-main().catch(function (err) {
-  process.stderr.write('[PasteShield] Fatal error: ' + (err && err.message ? err.message : String(err)) + '\n');
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch(function (err) {
+    process.stderr.write('[PasteShield] Fatal error: ' + (err && err.message ? err.message : String(err)) + '\n');
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  parseArgs: parseArgs,
+  readStdinSync: readStdinSync,
+  loadVaultFromFile: loadVaultFromFile,
+  saveVaultToFile: saveVaultToFile,
+  collectFilesRecursive: collectFilesRecursive,
+  runDemo: runDemo,
+  applyRepoPolicy: applyRepoPolicy,
+  runInitPolicy: runInitPolicy,
+  runPreCommit: runPreCommit,
+  prepareVault: prepareVault,
+  runSanitize: runSanitize,
+  runRestore: runRestore,
+  runScan: runScan,
+  runPack: runPack
+};

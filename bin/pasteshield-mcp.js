@@ -229,7 +229,8 @@ async function dispatchRpc(req) {
   }
 }
 
-function startMcpServer() {
+function startMcpServer(input) {
+  var stdin = input || process.stdin;
   var buf = Buffer.alloc(0);
   var rpcQueue = Promise.resolve();
   function enqueueRpc(msgObj) {
@@ -237,7 +238,7 @@ function startMcpServer() {
       return dispatchRpc(msgObj);
     }).catch(function () {});
   }
-  process.stdin.on('data', function (chunk) {
+  stdin.on('data', function (chunk) {
     buf = Buffer.concat([buf, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
     while (buf.length > 0) {
       var headerProbe = buf.slice(0, Math.min(buf.length, 64)).toString('utf8');
