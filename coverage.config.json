@@ -8,8 +8,8 @@
   ],
   "exclude": [],
   "floor": {
-    "lines": 62.6,
-    "branches": 39.6,
-    "functions": 74.2
+    "lines": 100,
+    "branches": 100,
+    "functions": 100
   }
 }

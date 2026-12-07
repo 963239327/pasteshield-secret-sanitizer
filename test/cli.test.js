@@ -1,133 +1,154 @@
 'use strict';
 
-var assert = require('assert');
-var fs = require('fs');
-var path = require('path');
-var childProcess = require('child_process');
+// End-to-end tests: the real `pasteshield` binary in a child process (fetch is the fake Gumroad API via
+// --require test/helpers/preload-offline.js, so nothing leaves the machine).
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+
+var h = require('./helpers/harness');
+var gumroadFake = require('./helpers/fake-gumroad');
 var PasteShieldCore = require('../sanitizer-core');
 
-var CLI_PATH = path.join(__dirname, '..', 'bin', 'pasteshield-cli.js');
-var SCRATCH_DIR = path.join(__dirname, '.scratch-test');
+var KEYS = gumroadFake.KEYS;
+var SCRATCH = h.scratchDir('e2e');
+var PKG = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'package.json'), 'utf8'));
 
-function cleanup() {
-  if (fs.existsSync(SCRATCH_DIR)) {
-    fs.rmSync(SCRATCH_DIR, { recursive: true, force: true });
-  }
-}
+var RAW = [
+  'OPENAI_API_KEY=sk-proj-EXAMPLE000000000000000000000002',
+  'DATABASE_URL="postgres://admin:S3cr3tPass!@192.168.10.25:5432/app"',
+  'GITHUB_TOKEN=ghp_EXAMPLE00000000000000000000000002',
+  'CONTACT=devops@example-corp.io'
+].join('\n');
 
-cleanup();
-fs.mkdirSync(SCRATCH_DIR, { recursive: true });
-
-try {
-  // 1. Core library bidirectional roundtrip
+test('core library round trip: four secrets redacted and restored losslessly', function () {
   var vault = PasteShieldCore.createVault();
-  var raw = [
-    'OPENAI_API_KEY=sk-proj-EXAMPLE000000000000000000000002',
-    'DATABASE_URL="postgres://admin:S3cr3tPass!@192.168.10.25:5432/app"',
-    'GITHUB_TOKEN=ghp_EXAMPLE00000000000000000000000002',
-    'CONTACT=devops@example-corp.io'
-  ].join('\n');
-
-  var san = vault.sanitize(raw);
-  assert.strictEqual(san.changed, true);
-  assert.strictEqual(san.totalRedactions, 4);
+  var san = vault.sanitize(RAW);
+  assert.equal(san.changed, true);
+  assert.equal(san.totalRedactions, 4);
   assert.ok(san.sanitizedText.indexOf('sk-proj-') === -1, 'OpenAI key must be redacted');
   assert.ok(san.sanitizedText.indexOf('S3cr3tPass!') === -1, 'DB password must be redacted');
   assert.ok(san.sanitizedText.indexOf('<OPENAI_KEY_1>') !== -1);
   assert.ok(san.sanitizedText.indexOf('<DB_URI_1>') !== -1);
+  assert.equal(vault.restore(san.sanitizedText).restoredText, RAW, 'Exact lossless bidirectional restoration');
+});
 
-  var restored = vault.restore(san.sanitizedText);
-  assert.strictEqual(restored.restoredText, raw, 'Exact lossless bidirectional restoration');
-
-  // 2. CLI sanitize -> vault -> restore roundtrip via stdin/stdout
-  var vaultFile = path.join(SCRATCH_DIR, 'session.vault.json');
-  var sanitizedStdout = childProcess.execFileSync(
-    process.execPath,
-    [CLI_PATH, 'sanitize', '--vault', vaultFile, '--quiet'],
-    { input: raw, encoding: 'utf8' }
-  );
-  assert.strictEqual(sanitizedStdout, san.sanitizedText);
+test('CLI sanitize -> vault -> restore round trip through stdin/stdout', function () {
+  var expected = PasteShieldCore.createVault().sanitize(RAW).sanitizedText;
+  var vaultFile = path.join(SCRATCH, 'session.vault.json');
+  var sanitized = h.runCli(['sanitize', '--vault', vaultFile, '--quiet'], { input: RAW });
+  assert.equal(sanitized.status, 0);
+  assert.equal(sanitized.stdout, expected);
 
   var aiRefactor = 'const cfg = { key: "<OPENAI_KEY_1>", db: "<DB_URI_1>" };\n';
-  var restoredStdout = childProcess.execFileSync(
-    process.execPath,
-    [CLI_PATH, 'restore', '--vault', vaultFile, '--quiet'],
-    { input: aiRefactor, encoding: 'utf8' }
-  );
-  assert.ok(restoredStdout.indexOf('sk-proj-EXAMPLE000000000000000000000002') !== -1);
-  assert.ok(restoredStdout.indexOf('postgres://admin:S3cr3tPass!@192.168.10.25:5432/app') !== -1);
+  var restored = h.runCli(['restore', '--vault', vaultFile, '--quiet'], { input: aiRefactor });
+  assert.equal(restored.status, 0);
+  assert.ok(restored.stdout.indexOf('sk-proj-EXAMPLE000000000000000000000002') !== -1);
+  assert.ok(restored.stdout.indexOf('postgres://admin:S3cr3tPass!@192.168.10.25:5432/app') !== -1);
+});
 
-  // 3. CLI demo command succeeds cleanly
-  var demoOut = childProcess.execFileSync(process.execPath, [CLI_PATH, 'demo'], { encoding: 'utf8' });
-  assert.ok(demoOut.indexOf('1-CLICK LOCAL RESTORATION') !== -1);
+test('CLI demo command succeeds cleanly', function () {
+  var demo = h.runCli(['demo']);
+  assert.equal(demo.status, 0);
+  assert.ok(demo.stdout.indexOf('1-CLICK LOCAL RESTORATION') !== -1);
+});
 
-  // 4. Issue #23/#24: package.json bin matches package name for npx auto-resolution
-  var pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.strictEqual(pkgJson.bin[pkgJson.name], './bin/pasteshield-cli.js', 'bin[pkg.name] must resolve for npx github:... --mcp');
+test('Issue #23/#24: package.json bin matches the package name for npx auto-resolution', function () {
+  assert.equal(PKG.bin[PKG.name], './bin/pasteshield-cli.js', 'bin[pkg.name] must resolve for npx github:... --mcp');
+});
 
-  // 5. Issue #24: Mocked Gumroad verify fetch unlocks Pro custom domain rules in BOTH CLI (--license) and MCP ($PASTESHIELD_LICENSE)
-  var mockPreload = path.join(SCRATCH_DIR, 'mock-gumroad-fetch.js');
-  fs.writeFileSync(mockPreload, [
-    'globalThis.fetch = async function (url, opts) {',
-    '  var b = String((opts && opts.body) || "");',
-    '  var ok = url === "https://api.gumroad.com/v2/licenses/verify" && b.indexOf("GUMROAD-MOCK-PRO-KEY-7777") !== -1 && b.indexOf("pasteshield-pro") !== -1;',
-    '  return { json: async function () { return ok ? { success: true, purchase: { permalink: "pasteshield-pro", refunded: false } } : { success: false }; } };',
-    '};'
-  ].join('\n'), 'utf8');
+test('Issue #24: CLI --license awaits Gumroad verification and unlocks Pro domain rules', function () {
+  var pro = h.runCli(['sanitize', '--domain', 'corp.acme.internal', '--license', KEYS.PRO, '--quiet'], {
+    input: 'ENDPOINT=https://payments.corp.acme.internal/v1'
+  });
+  assert.equal(pro.status, 0);
+  assert.equal(pro.stdout.trim(), 'ENDPOINT=https://<COMPANY_DOMAIN_1>/v1');
 
-  var proCliOut = childProcess.execFileSync(
-    process.execPath,
-    ['--require', mockPreload, CLI_PATH, 'sanitize', '--domain', 'corp.acme.internal', '--license', 'GUMROAD-MOCK-PRO-KEY-7777', '--quiet'],
-    { input: 'ENDPOINT=https://payments.corp.acme.internal/v1', encoding: 'utf8' }
-  );
-  assert.strictEqual(proCliOut.trim(), 'ENDPOINT=https://<COMPANY_DOMAIN_1>/v1', 'CLI --license awaits Gumroad verify and unlocks Pro domain redaction');
+  var free = h.runCli(['sanitize', '--domain', 'corp.acme.internal', '--license', KEYS.UNKNOWN], {
+    input: 'ENDPOINT=https://payments.corp.acme.internal/v1'
+  });
+  assert.equal(free.stdout, 'ENDPOINT=https://payments.corp.acme.internal/v1');
+  assert.ok(free.stderr.includes('Gumroad license verification failed (invalid). Continuing in Free tier.'));
+});
 
-  var auditSampleDir = path.join(SCRATCH_DIR, 'audit-target');
-  fs.mkdirSync(auditSampleDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(auditSampleDir, 'deploy.yaml'),
-    'ingress: https://billing.corp.acme.internal/settle\nticket: FINOPS-4096\n',
-    'utf8'
-  );
+test('Issue #24/#33: MCP server ($PASTESHIELD_LICENSE) activates Pro for sanitize_snippet and audit_workspace_secrets', function () {
+  var auditDir = path.join(SCRATCH, 'audit-target');
+  fs.mkdirSync(auditDir, { recursive: true });
+  fs.writeFileSync(path.join(auditDir, 'deploy.yaml'), 'ingress: https://billing.corp.acme.internal/settle\nticket: FINOPS-4096\n', 'utf8');
 
-  var mcpRes = childProcess.spawnSync(
-    process.execPath,
-    ['--require', mockPreload, CLI_PATH, '--mcp'],
-    {
-      env: Object.assign({}, process.env, { PASTESHIELD_LICENSE: 'GUMROAD-MOCK-PRO-KEY-7777' }),
-      input: [
-        JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }),
-        JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sanitize_snippet', arguments: { text: 'HOST=api.corp.acme.internal', companyDomains: ['corp.acme.internal'] } } }),
-        JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'audit_workspace_secrets', arguments: { targetPath: auditSampleDir, companyDomains: ['corp.acme.internal'], customPatterns: ['CORP_TICKET::FINOPS-\\d{4}'] } } })
-      ].join('\n') + '\n',
-      encoding: 'utf8',
-      timeout: 8000
-    }
-  );
-  var mcpLines = mcpRes.stdout.trim().split('\n').map(function (l) { return JSON.parse(l); });
-  var mcpPayload = JSON.parse(mcpLines[1].result.content[0].text);
-  assert.strictEqual(mcpPayload.proActive, true, 'MCP server awaits Gumroad verify and activates Pro');
-  assert.strictEqual(mcpPayload.sanitizedText, 'HOST=<COMPANY_DOMAIN_1>', 'MCP Pro custom domain redaction works');
+  var res = h.runCli(['--mcp'], {
+    env: { PASTESHIELD_LICENSE: KEYS.PRO },
+    input: [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sanitize_snippet', arguments: { text: 'HOST=api.corp.acme.internal', companyDomains: ['corp.acme.internal'] } } },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'audit_workspace_secrets', arguments: { targetPath: auditDir, companyDomains: ['corp.acme.internal'], customPatterns: ['CORP_TICKET::FINOPS-\\d{4}'] } } }
+    ].map(function (m) { return JSON.stringify(m); }).join('\n') + '\n'
+  });
+  var lines = res.stdout.trim().split('\n').map(function (l) { return JSON.parse(l); });
+  assert.equal(lines[0].result.serverInfo.version, PKG.version);
 
-  var mcpAudit = JSON.parse(mcpLines[2].result.content[0].text);
-  assert.strictEqual(mcpAudit.proActive, true, 'MCP audit_workspace_secrets activates Pro');
-  var auditCats = mcpAudit.findings.map(function (f) { return f.category; });
-  assert.ok(auditCats.indexOf('COMPANY_DOMAIN') !== -1, 'MCP audit_workspace_secrets detects Pro COMPANY_DOMAIN');
-  assert.ok(auditCats.indexOf('CORP_TICKET') !== -1, 'MCP audit_workspace_secrets detects Pro customPatterns');
-  assert.ok(Boolean(mcpAudit.findings[0].maskedPreview), 'MCP audit_workspace_secrets populates maskedPreview');
+  var sanitized = JSON.parse(lines[1].result.content[0].text);
+  assert.equal(sanitized.proActive, true, 'MCP server awaits Gumroad verify and activates Pro');
+  assert.equal(sanitized.sanitizedText, 'HOST=<COMPANY_DOMAIN_1>');
 
-  // 6. Issue #57: init-policy & .pasteshield.json repo policy auto-loading
-  var policyPath = path.join(SCRATCH_DIR, '.pasteshield.json');
-  childProcess.execFileSync(process.execPath, [CLI_PATH, 'init-policy', '--policy', policyPath], { encoding: 'utf8' });
+  var audit = JSON.parse(lines[2].result.content[0].text);
+  assert.equal(audit.proActive, true);
+  var categories = audit.findings.map(function (f) { return f.category; });
+  assert.ok(categories.indexOf('COMPANY_DOMAIN') !== -1, 'audit_workspace_secrets detects Pro COMPANY_DOMAIN');
+  assert.ok(categories.indexOf('CORP_TICKET') !== -1, 'audit_workspace_secrets detects Pro customPatterns');
+  assert.ok(Boolean(audit.findings[0].maskedPreview), 'audit_workspace_secrets populates maskedPreview');
+});
+
+test('Issue #57: init-policy writes .pasteshield.json and sanitize --policy applies its custom patterns', function () {
+  var policyPath = path.join(SCRATCH, '.pasteshield.json');
+  var init = h.runCli(['init-policy', '--policy', policyPath]);
+  assert.equal(init.status, 0);
   assert.ok(fs.existsSync(policyPath), 'init-policy wrote .pasteshield.json');
-  var policySanOut = childProcess.execFileSync(
-    process.execPath,
-    ['--require', mockPreload, CLI_PATH, 'sanitize', '--policy', policyPath, '--license', 'GUMROAD-MOCK-PRO-KEY-7777', '--quiet'],
-    { input: 'TICKET=SEC-ABCD1234EFGH5678', encoding: 'utf8' }
-  );
-  assert.strictEqual(policySanOut.trim(), 'TICKET=<INTERNAL_TICKET_TOKEN_1>', 'CLI --policy applies customPatterns from .pasteshield.json');
+  var res = h.runCli(['sanitize', '--policy', policyPath, '--license', KEYS.PRO, '--quiet'], { input: 'TICKET=SEC-ABCD1234EFGH5678' });
+  assert.equal(res.stdout.trim(), 'TICKET=<INTERNAL_TICKET_TOKEN_1>');
+});
 
-  console.log('All PasteShield Core, CLI & MCP Gumroad Pro tests passed (0 dependencies).');
-} finally {
-  cleanup();
-}
+test('--version prints the package version; --help and no arguments print usage', function () {
+  ['--version', '-v'].forEach(function (flag) {
+    var res = h.runCli([flag]);
+    assert.equal(res.status, 0);
+    assert.equal(res.stdout, PKG.version + '\n');
+  });
+  [['--help'], []].forEach(function (argv) {
+    var res = h.runCli(argv);
+    assert.equal(res.status, 0);
+    assert.ok(res.stdout.startsWith('PasteShield v' + PKG.version + ' — Reversible Offline AI Prompt & Clipboard Secret Sanitizer\n\nUSAGE:\n'));
+    assert.ok(res.stdout.includes('  pasteshield --mcp'));
+  });
+});
+
+test('an unknown command prints usage and exits 1', function () {
+  var res = h.runCli(['frobnicate']);
+  assert.equal(res.status, 1);
+  assert.equal(res.stderr, '[PasteShield] Unknown command: frobnicate\n\n');
+  assert.ok(res.stdout.includes('USAGE:'));
+});
+
+test('a failing command reports a fatal error and exits 1', function () {
+  var res = h.runCli(['sanitize', path.join(SCRATCH, 'no-such-input.txt')]);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /^\[PasteShield\] Fatal error: ENOENT: no such file or directory/);
+});
+
+test('scan without paths scans the working directory and exits 2 on findings', function () {
+  var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'cwd-')), { 'owners.txt': 'owner devops@example-corp.io\n' });
+  var res = h.runCli(['scan'], { cwd: dir });
+  assert.equal(res.status, 2);
+  assert.ok(res.stdout.includes('  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (devo••••••••.io)'));
+});
+
+test('pre-commit outside a git checkout passes; pack without a license exits 1', function () {
+  var preCommit = h.runCli(['pre-commit'], { cwd: SCRATCH, env: { GIT_DIR: path.join(SCRATCH, 'not-a-git-dir') } });
+  assert.equal(preCommit.status, 0);
+  assert.equal(preCommit.stdout, '');
+  var pack = h.runCli(['pack', 'README.md']);
+  assert.equal(pack.status, 1);
+  assert.ok(pack.stderr.includes('requires a valid Gumroad PasteShield Pro or CraftLeaf All-Access license key'));
+});

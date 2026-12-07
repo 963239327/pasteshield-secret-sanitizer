@@ -188,6 +188,16 @@ All CraftLeaf tools run **100% client-side in your browser or local IDE** with z
 - 🗂️ **[CardSheet Duplex Flashcard & PnP Print Studio](https://963239327.github.io/craftleaf-studio/cardsheet/)** — Millimeter-accurate front/back duplex offset calibration for flashcards and tabletop cards.
 - 🎲 **[Play *Star Chef Showdown* Free in Browser](https://963239327.github.io/craftleaf-studio/play/)** — Original 2-player rondel + blackjack-heat Print-and-Play board game with solo AI opponent.
 
+## Development
+
+Zero dependencies: the tests use Node's built-in test runner (Node 22+) and never touch the network (the Gumroad license API is faked).
+
+```bash
+npm test                # unit + end-to-end tests (CLI and MCP server)
+npm run test:coverage   # line / branch / function coverage report
+npm run check           # CI gate: tests pass and coverage stays at the floor in coverage.config.json (100 %)
+```
+
 ## License
 
 MIT © [CraftLeaf & Pixel Studio](https://963239327.github.io/craftleaf-studio/)

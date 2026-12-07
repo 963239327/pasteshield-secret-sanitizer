@@ -57,6 +57,7 @@
   }
 
   function encodeGumroadBody(permalink, trimmedKey) {
+    /* node:coverage ignore next 2 */ // both permalinks verified below have a product_id, so these fallbacks never run
     var pid = GUMROAD_PRODUCT_IDS[permalink] || '';
     return (pid ? 'product_id=' + encodeURIComponent(pid) + '&' : '') +
       'product_permalink=' + encodeURIComponent(permalink) +
@@ -65,6 +66,7 @@
   }
 
   async function verifyGumroadPermalink(permalink, trimmedKey) {
+    /* node:coverage ignore next */ // both permalinks verified have a product_id, so the fallback never runs
     var expectedPid = GUMROAD_PRODUCT_IDS[permalink] || '';
     var resp = await fetch(GUMROAD_VERIFY_URL, {
       method: 'POST',
@@ -99,12 +101,14 @@
   }
 
   function sanitizeCategoryName(rawName, fallback) {
+    /* node:coverage ignore next */ // every caller passes a non-empty name
     var cleaned = String(rawName || '')
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9_]+/g, '_')
       .replace(/^_+|_+$/g, '');
     if (!cleaned || !/^[A-Z]/.test(cleaned)) {
+      /* node:coverage ignore next */ // every caller passes a fallback
       cleaned = fallback || 'CUSTOM_SECRET';
     }
     return cleaned.slice(0, 32);
@@ -115,12 +119,14 @@
   }
 
   function hasExistingPlaceholder(str) {
+    /* node:coverage ignore next */ // callers only pass non-empty matches
     if (!str) return false;
     PLACEHOLDER_ANY_RE.lastIndex = 0;
     return PLACEHOLDER_ANY_RE.test(str);
   }
 
   function isSkippableEnvValue(val) {
+    /* node:coverage ignore next */ // the assignment regexes only capture values of 6+ characters
     if (!val) return true;
     var trimmed = String(val).trim();
     if (trimmed.length < 6) return true;
@@ -274,6 +280,7 @@
           category: 'COMPANY_DOMAIN',
           regex: domRegex
         });
+      /* node:coverage ignore next */ // an escaped literal always compiles, so this catch never runs
       } catch (_e) {}
     }
 
@@ -297,6 +304,7 @@
               category: 'COMPANY_DOMAIN',
               regex: new RegExp('(?:[A-Za-z0-9-]+\\.)*' + escapeRegex(cleanDomain) + '\\b', 'gi')
             });
+          /* node:coverage ignore next */ // an escaped literal always compiles, so this catch never runs
           } catch (_e3) {}
         }
       } else if (typeof item === 'object' && item.pattern) {
@@ -399,6 +407,7 @@
     text = text.replace(
       /\b(Bearer[ \t]+)(?!<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>)([A-Za-z0-9._~+/=-]{16,})/g,
       function (full, prefix, tokenVal) {
+        /* node:coverage ignore next */ // the token charset excludes '<', so it can never hold a placeholder
         if (hasExistingPlaceholder(tokenVal)) return full;
         return prefix + recordMatch('BEARER_JWT', tokenVal);
       }
@@ -441,6 +450,7 @@
       text = text.replace(
         /(^|[^0-9.])((?:10\.(?:25[0-5]|2[0-4]\d|1?\d?\d)|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d))(?![0-9.])/g,
         function (full, lead, ipAddr) {
+          /* node:coverage ignore next */ // an IPv4 match is only digits and dots, so it can never hold a placeholder
           if (hasExistingPlaceholder(ipAddr)) return full;
           return lead + recordMatch('INTERNAL_IP', ipAddr);
         }

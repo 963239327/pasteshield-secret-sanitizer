@@ -115,6 +115,7 @@ async function handleToolCall(params) {
     var out = {
       restoredText: r.restoredText,
       restoredCount: r.restoredCount,
+      /* node:coverage ignore next */ // restore() always returns an array here
       unresolvedPlaceholders: r.unresolvedPlaceholders || []
     };
     return { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
@@ -148,6 +149,7 @@ async function handleToolCall(params) {
             file: path.relative(rootTarget, files[i]) || path.basename(files[i]),
             category: ents[j].category,
             severity: ents[j].severity,
+            /* node:coverage ignore next */ // entries() always sets a non-empty preview
             maskedPreview: ents[j].preview || ents[j].maskedPreview,
             placeholder: ents[j].placeholder
           });
@@ -224,6 +226,7 @@ async function dispatchRpc(req) {
     sendMessage({
       jsonrpc: '2.0',
       id: id,
+      /* node:coverage ignore next */ // every error thrown while handling a request is an Error with a message
       error: { code: -32603, message: err && err.message ? err.message : String(err) }
     });
   }
@@ -236,6 +239,7 @@ function startMcpServer(input) {
   function enqueueRpc(msgObj) {
     rpcQueue = rpcQueue.then(function () {
       return dispatchRpc(msgObj);
+      /* node:coverage ignore next */ // dispatchRpc() catches every error itself; this only keeps the queue alive
     }).catch(function () {});
   }
   stdin.on('data', function (chunk) {

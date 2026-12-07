@@ -1,0 +1,539 @@
+'use strict';
+
+// In-process tests of the CLI commands (bin/pasteshield-cli.js exports them; `main` is exercised end to
+// end in cli.test.js). Git, stdin, the clock and the Gumroad API are stubbed.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+var childProcess = require('node:child_process');
+
+var h = require('./helpers/harness');
+var F = require('./helpers/fixtures');
+var gumroadFake = require('./helpers/fake-gumroad');
+var Core = require('../sanitizer-core');
+var cli = require('../bin/pasteshield-cli');
+
+var KEYS = gumroadFake.KEYS;
+var SCRATCH = h.scratchDir('cli');
+var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro';
+
+delete process.env.PASTESHIELD_LICENSE; // the developer's own key must never change test results
+
+function tmp(label) {
+  return fs.mkdtempSync(path.join(SCRATCH, label + '-'));
+}
+
+function args(argv) {
+  return cli.parseArgs(argv);
+}
+
+function withGit(impl, fn) {
+  return h.withReplaced(childProcess, 'execSync', impl, fn);
+}
+
+function withCwd(dir, fn) {
+  return h.withReplaced(process, 'cwd', function () { return dir; }, fn);
+}
+
+function withGumroad(fn) {
+  return h.withFetch(gumroadFake.createFakeGumroad().fetch, fn);
+}
+
+test.describe('parseArgs', function () {
+  test('defaults', function () {
+    assert.deepEqual(cli.parseArgs([]), {
+      command: '',
+      positionals: [],
+      vaultPath: '',
+      redactEmails: true,
+      redactInternalIps: true,
+      companyDomains: [],
+      customPatterns: [],
+      policyPath: '',
+      installHook: false,
+      licenseKey: '',
+      gitDiff: false,
+      json: false,
+      quiet: false,
+      help: false,
+      version: false
+    });
+  });
+
+  test('reads every flag', function () {
+    assert.deepEqual(cli.parseArgs([
+      'sanitize', 'in.txt', '--vault', 'v.json', '--no-emails', '--no-ips', '--domain', 'a.example', '--domain', 'b.example',
+      '--pattern', 'T::T\\d', '--policy', 'p.json', '--install-hook', '--license', 'KEY-1', '--git-diff', '--json', '-q', 'extra'
+    ]), {
+      command: 'sanitize',
+      positionals: ['in.txt', 'extra'],
+      vaultPath: 'v.json',
+      redactEmails: false,
+      redactInternalIps: false,
+      companyDomains: ['a.example', 'b.example'],
+      customPatterns: ['T::T\\d'],
+      policyPath: 'p.json',
+      installHook: true,
+      licenseKey: 'KEY-1',
+      gitDiff: true,
+      json: true,
+      quiet: true,
+      help: false,
+      version: false
+    });
+  });
+
+  test('aliases for mcp, help, version and quiet', function () {
+    assert.equal(cli.parseArgs(['--mcp']).command, 'mcp');
+    assert.equal(cli.parseArgs(['mcp']).command, 'mcp');
+    assert.equal(cli.parseArgs(['-h']).help, true);
+    assert.equal(cli.parseArgs(['--help']).help, true);
+    assert.equal(cli.parseArgs(['-v']).version, true);
+    assert.equal(cli.parseArgs(['--version']).version, true);
+    assert.equal(cli.parseArgs(['--quiet']).quiet, true);
+  });
+
+  test('takes the license from $PASTESHIELD_LICENSE unless --license is given', async function () {
+    await h.withEnv({ PASTESHIELD_LICENSE: 'ENV-KEY' }, function () {
+      assert.equal(cli.parseArgs(['scan']).licenseKey, 'ENV-KEY');
+      assert.equal(cli.parseArgs(['scan', '--license', 'ARG-KEY']).licenseKey, 'ARG-KEY');
+    });
+  });
+
+  test('keeps unknown flags and value flags without a value as positionals', function () {
+    var o = cli.parseArgs(['--weird', 'sanitize', '--vault']);
+    assert.equal(o.command, 'sanitize');
+    assert.equal(o.vaultPath, '');
+    assert.deepEqual(o.positionals, ['--weird', '--vault']);
+  });
+});
+
+test('readStdinSync returns piped input, or empty text when stdin cannot be read', async function () {
+  assert.equal(await h.withStdin('piped text', function () { return cli.readStdinSync(); }), 'piped text');
+  var eagain = Object.assign(new Error('EAGAIN: resource temporarily unavailable, read'), { code: 'EAGAIN' });
+  assert.equal(await h.withStdin(eagain, function () { return cli.readStdinSync(); }), '');
+});
+
+test.describe('vault files', function () {
+  test('saveVaultToFile writes a private (0600) vault that loadVaultFromFile restores, numbering included', function (t) {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 2, 3, 4, 5) });
+    var file = path.join(tmp('vault'), 'session.vault.json');
+    var vault = Core.createVault();
+    vault.sanitize('k=' + F.OPENAI_KEY);
+    cli.saveVaultToFile(vault, file);
+    var saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(saved.version, Core.VERSION);
+    assert.equal(saved.updatedAt, '2026-01-02T03:04:05.000Z');
+    assert.equal(saved.warning, 'LOCAL SECRET VAULT — DO NOT COMMIT TO GIT');
+    assert.deepEqual(saved.tokenToSecret, { '<OPENAI_KEY_1>': F.OPENAI_KEY });
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+
+    var loaded = Core.createVault();
+    cli.loadVaultFromFile(loaded, file);
+    assert.equal(loaded.restore('<OPENAI_KEY_1>').restoredText, F.OPENAI_KEY);
+    assert.equal(loaded.sanitize('again ' + F.OPENAI_KEY).sanitizedText, 'again <OPENAI_KEY_1>');
+    assert.equal(loaded.sanitize('next ' + F.ANTHROPIC_KEY).sanitizedText, 'next <OPENAI_KEY_2>');
+  });
+
+  test('saveVaultToFile without a path is a no-op', function () {
+    assert.doesNotThrow(function () { cli.saveVaultToFile(Core.createVault(), ''); });
+  });
+
+  test('loadVaultFromFile ignores missing paths and files, and merges whatever maps a file has', function () {
+    var dir = tmp('load');
+    var vault = Core.createVault();
+    cli.loadVaultFromFile(vault, '');
+    cli.loadVaultFromFile(vault, path.join(dir, 'missing.vault.json'));
+    fs.writeFileSync(path.join(dir, 'null.vault.json'), 'null');
+    cli.loadVaultFromFile(vault, path.join(dir, 'null.vault.json'));
+    assert.equal(vault.size(), 0);
+    fs.writeFileSync(path.join(dir, 'partial.vault.json'), JSON.stringify({ tokenToSecret: { '<EMAIL_1>': F.EMAIL } }));
+    cli.loadVaultFromFile(vault, path.join(dir, 'partial.vault.json'));
+    assert.equal(vault.restore('<EMAIL_1>').restoredText, F.EMAIL);
+    assert.equal(vault.entries()[0].category, 'SECRET', 'no metadata in the file');
+  });
+});
+
+test('collectFilesRecursive walks folders, skips dependency/build folders and files over 1 MB, and stops at the cap', function () {
+  var dir = h.writeTree(tmp('walk'), {
+    'a.txt': 'a',
+    'sub/b.txt': 'b',
+    'node_modules/x.js': 'x',
+    '.git/config': 'c',
+    'dist/out.js': 'o',
+    'vendor/lib.js': 'v'
+  });
+  fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(1024 * 1024 + 1));
+  var found = [];
+  cli.collectFilesRecursive(dir, found, 250);
+  assert.deepEqual(found.map(function (f) { return path.relative(dir, f); }).sort(), ['a.txt', path.join('sub', 'b.txt')]);
+
+  var missing = [];
+  cli.collectFilesRecursive(path.join(dir, 'missing'), missing, 250);
+  assert.deepEqual(missing, []);
+
+  var capped = [];
+  cli.collectFilesRecursive(dir, capped, 1);
+  assert.equal(capped.length, 1);
+  cli.collectFilesRecursive(path.join(dir, 'sub'), capped, 1);
+  assert.equal(capped.length, 1, 'a full list takes no more files');
+});
+
+test('demo shows the sanitize -> AI reply -> restore round trip', async function () {
+  var res = await h.captureOutput(function () { return cli.runDemo(); });
+  assert.equal(res.result, 0);
+  var sections = res.stdout.split(/\n\[\d\] /);
+  assert.match(sections[2], /^SANITIZED PROMPT SAFE FOR CHATGPT \/ CLAUDE \/ CURSOR \(4 redacted\):/);
+  assert.ok(sections[2].includes('OPENAI_API_KEY=<OPENAI_KEY_1>'));
+  assert.ok(!sections[2].includes('sk-proj-EXAMPLE'));
+  assert.ok(sections[3].includes('llmApiKey: "<OPENAI_KEY_1>"'));
+  assert.ok(sections[3].includes('dbConnection: "<DB_URI_1>"'));
+  assert.match(sections[4], /^1-CLICK LOCAL RESTORATION \(4 credentials restored in <1ms\):/);
+  assert.ok(sections[4].includes('llmApiKey: "sk-proj-EXAMPLE000000000000000000000001"'));
+  assert.ok(sections[4].includes('alertRecipient: "secops@acme-payments.example"'));
+});
+
+test.describe('team policy', function () {
+  test('applyRepoPolicy merges .pasteshield.json from the working directory into the options', async function () {
+    var dir = tmp('policy');
+    fs.writeFileSync(path.join(dir, '.pasteshield.json'), JSON.stringify({
+      redactEmails: false,
+      redactInternalIps: false,
+      companyDomains: ['corp.example', 'acme.internal'],
+      customPatterns: ['T::T\\d']
+    }));
+    var o = args(['sanitize', '--domain', 'corp.example']);
+    var parsed = await withCwd(dir, function () { return cli.applyRepoPolicy(o); });
+    assert.equal(parsed.valid, true);
+    assert.equal(o.redactEmails, false);
+    assert.equal(o.redactInternalIps, false);
+    assert.deepEqual(o.companyDomains, ['corp.example', 'acme.internal'], 'domains are not duplicated');
+    assert.deepEqual(o.customPatterns, ['T::T\\d']);
+  });
+
+  test('CLI opt-outs win over the policy, and a policy without flags leaves them alone', function () {
+    var dir = tmp('policy-flags');
+    var on = path.join(dir, 'on.json');
+    fs.writeFileSync(on, JSON.stringify({ redactEmails: true, redactInternalIps: true }));
+    var o = args(['sanitize', '--no-emails', '--no-ips', '--policy', on]);
+    cli.applyRepoPolicy(o);
+    assert.equal(o.redactEmails, false);
+    assert.equal(o.redactInternalIps, false);
+    var bare = path.join(dir, 'bare.json');
+    fs.writeFileSync(bare, JSON.stringify({ companyDomains: ['x.example'] }));
+    var o2 = args(['sanitize', '--policy', bare]);
+    cli.applyRepoPolicy(o2);
+    assert.equal(o2.redactEmails, true);
+    assert.equal(o2.redactInternalIps, true);
+    assert.deepEqual(o2.companyDomains, ['x.example']);
+  });
+
+  test('no policy file, or an unreadable one, changes nothing', async function () {
+    var dir = tmp('no-policy');
+    var o = args(['scan']);
+    assert.equal(await withCwd(dir, function () { return cli.applyRepoPolicy(o); }), null);
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{oops');
+    var o2 = args(['scan', '--policy', path.join(dir, 'broken.json')]);
+    assert.equal(cli.applyRepoPolicy(o2), null);
+    assert.deepEqual(o2.companyDomains, []);
+  });
+
+  test('init-policy writes a starter policy once and installs the pre-commit hook in a git checkout', async function () {
+    var dir = tmp('init');
+    fs.mkdirSync(path.join(dir, '.git', 'hooks'), { recursive: true });
+    var policyFile = path.join(dir, '.pasteshield.json');
+    var hookFile = path.join(dir, '.git', 'hooks', 'pre-commit');
+    var first = await withCwd(dir, function () {
+      return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--install-hook'])); });
+    });
+    assert.equal(first.result, 0);
+    assert.equal(first.stdout,
+      '[PasteShield] Created team policy: ' + policyFile + '\n' +
+      '[PasteShield] Installed Git pre-commit secret gate: ' + hookFile + '\n');
+    var policy = Core.parsePolicyConfig(fs.readFileSync(policyFile, 'utf8'));
+    assert.equal(policy.valid, true);
+    assert.equal(policy.teamName, 'Engineering');
+    assert.deepEqual(policy.companyDomains, ['internal.company.example']);
+    assert.equal(policy.customPatterns[0].name, 'INTERNAL_TICKET_TOKEN');
+    assert.equal(fs.readFileSync(hookFile, 'utf8'),
+      '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\nnpx --yes github:963239327/pasteshield-secret-sanitizer pre-commit\n');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(hookFile).mode & 0o777, 0o755);
+
+    fs.writeFileSync(policyFile, '{"teamName":"Edited"}');
+    var second = await h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--policy', policyFile])); });
+    assert.equal(second.stdout, '[PasteShield] Policy already exists: ' + policyFile + '\n');
+    assert.equal(fs.readFileSync(policyFile, 'utf8'), '{"teamName":"Edited"}');
+  });
+
+  test('init-policy --install-hook outside a git checkout writes only the policy', async function () {
+    var dir = tmp('init-nogit');
+    var res = await withCwd(dir, function () {
+      return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--install-hook'])); });
+    });
+    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + path.join(dir, '.pasteshield.json') + '\n');
+    assert.equal(fs.existsSync(path.join(dir, '.git')), false);
+  });
+});
+
+test.describe('pre-commit', function () {
+  test('passes outside a git checkout and when nothing is staged', async function () {
+    var commands = [];
+    var notARepo = function (cmd) {
+      commands.push(cmd);
+      throw new Error('fatal: not a git repository');
+    };
+    assert.equal(await withGit(notARepo, function () { return cli.runPreCommit(args(['pre-commit'])); }), 0);
+    assert.deepEqual(commands, ['git --no-pager diff --cached']);
+    for (var staged of ['', '  \n']) {
+      assert.equal(await withGit(function () { return staged; }, function () { return cli.runPreCommit(args(['pre-commit'])); }), 0);
+    }
+  });
+
+  test('blocks a commit that adds a secret; removed lines do not count', async function () {
+    var diff = ['diff --git a/owners.txt b/owners.txt', '--- a/owners.txt', '+++ b/owners.txt', '-owner old@example.org', '+owner ' + F.EMAIL].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 1);
+    assert.ok(res.stdout.includes('Status: FOUND 1 potential secret exposure(s):\n  [MEDIUM] git-diff-staged:5  EMAIL -> <EMAIL_1> (devo••••••••.io)\n'));
+  });
+
+  test('lets a clean staged change through', async function () {
+    var res = await withGit(function () { return '+++ b/readme.md\n+just docs\n'; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 0);
+    assert.ok(res.stdout.includes('Status: CLEAN'));
+  });
+});
+
+test('prepareVault verifies a given license and warns (unless quiet) when it is rejected', async function () {
+  var gumroad = gumroadFake.createFakeGumroad();
+  await h.withFetch(gumroad.fetch, async function () {
+    assert.equal((await cli.prepareVault(args(['scan']))).isPro(), false);
+    assert.equal((await cli.prepareVault(args(['scan', '--license', '   ']))).isPro(), false);
+    assert.equal(gumroad.calls.length, 0, 'no license, no request');
+    assert.equal((await cli.prepareVault(args(['scan', '--license', KEYS.PRO]))).isPro(), true);
+    var warned = await h.captureOutput(function () { return cli.prepareVault(args(['scan', '--license', KEYS.UNKNOWN])); });
+    assert.equal(warned.result.isPro(), false);
+    assert.equal(warned.stderr, '[PasteShield Pro] Gumroad license verification failed (invalid). Continuing in Free tier.\n');
+    var quiet = await h.captureOutput(function () { return cli.prepareVault(args(['scan', '-q', '--license', KEYS.UNKNOWN])); });
+    assert.equal(quiet.stderr, '');
+  });
+});
+
+test.describe('sanitize', function () {
+  test('sanitizes a file, prints a summary and keeps the vault for the next run', async function () {
+    var dir = tmp('sanitize');
+    var input = path.join(dir, 'app.env');
+    fs.writeFileSync(input, 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nOWNER=' + F.EMAIL + '\n');
+    var vaultFile = path.join(dir, 'session.vault.json');
+    var first = await h.captureOutput(function () { return cli.runSanitize(args(['sanitize', input, '--vault', vaultFile])); });
+    assert.equal(first.result, 0);
+    assert.equal(first.stdout, 'OPENAI_API_KEY=<OPENAI_KEY_1>\nOWNER=<EMAIL_1>\n');
+    assert.equal(first.stderr, '[PasteShield] Redacted 2 secret(s) across 2 detector(s) -> vault saved to ' + vaultFile + '\n');
+
+    var second = await h.withStdin('owner ' + F.EMAIL + ', backup ops@example.net', function () {
+      return h.captureOutput(function () { return cli.runSanitize(args(['sanitize', '--vault', vaultFile, '-q'])); });
+    });
+    assert.equal(second.stdout, 'owner <EMAIL_1>, backup <EMAIL_2>');
+    assert.equal(second.stderr, '');
+  });
+
+  test('--json prints the structured result', async function () {
+    var res = await h.withStdin('mail ' + F.EMAIL, function () {
+      return h.captureOutput(function () { return cli.runSanitize(args(['sanitize', '--json'])); });
+    });
+    var json = JSON.parse(res.stdout);
+    assert.equal(json.sanitizedText, 'mail <EMAIL_1>');
+    assert.equal(json.totalRedactions, 1);
+    assert.deepEqual(json.countsByCategory, { EMAIL: 1 });
+    assert.equal(res.stderr, '[PasteShield] Redacted 1 secret(s) across 1 detector(s)\n');
+  });
+
+  test('explains that Pro rules were skipped without a license', async function () {
+    var res = await h.withStdin('host api.corp.example', function () {
+      return h.captureOutput(function () { return cli.runSanitize(args(['sanitize', '--domain', 'corp.example', '--pattern', 'T::T\\d'])); });
+    });
+    assert.equal(res.stdout, 'host api.corp.example');
+    assert.equal(res.stderr,
+      '[PasteShield] Redacted 0 secret(s) across 0 detector(s)\n' +
+      '[PasteShield Pro] 2 custom domain/regex rule(s) skipped (pass --license <GUMROAD_KEY> or $PASTESHIELD_LICENSE: ' + PRO_URL + ')\n');
+  });
+
+  test('applies company domains with a Pro license', async function () {
+    var res = await withGumroad(function () {
+      return h.withStdin('host api.corp.example', function () {
+        return h.captureOutput(function () { return cli.runSanitize(args(['sanitize', '--domain', 'corp.example', '--license', KEYS.PRO, '-q'])); });
+      });
+    });
+    assert.equal(res.stdout, 'host <COMPANY_DOMAIN_1>');
+  });
+});
+
+test.describe('restore', function () {
+  test('requires an existing vault', async function () {
+    var noVault = await h.captureOutput(function () { return cli.runRestore(args(['restore'])); });
+    assert.equal(noVault.result, 1);
+    assert.equal(noVault.stderr, '[PasteShield] Error: `restore` requires `--vault <vault.json>` created during `sanitize`.\n');
+    var missing = path.join(SCRATCH, 'missing.vault.json');
+    var gone = await h.captureOutput(function () { return cli.runRestore(args(['restore', '--vault', missing])); });
+    assert.equal(gone.result, 1);
+    assert.equal(gone.stderr, '[PasteShield] Error: Vault file not found: ' + missing + '\n');
+  });
+
+  test('restores secrets from a file or stdin and reports placeholders it does not know', async function () {
+    var dir = tmp('restore');
+    var vaultFile = path.join(dir, 'session.vault.json');
+    var vault = Core.createVault();
+    vault.sanitize('k=' + F.OPENAI_KEY);
+    cli.saveVaultToFile(vault, vaultFile);
+    var reply = path.join(dir, 'reply.ts');
+    fs.writeFileSync(reply, 'const k = "<OPENAI_KEY_1>"; // <EMAIL_4>\n');
+
+    var fromFile = await h.captureOutput(function () { return cli.runRestore(args(['restore', reply, '--vault', vaultFile])); });
+    assert.equal(fromFile.result, 0);
+    assert.equal(fromFile.stdout, 'const k = "' + F.OPENAI_KEY + '"; // <EMAIL_4>\n');
+    assert.equal(fromFile.stderr, '[PasteShield] Restored 1 placeholder(s) (1 unresolved: <EMAIL_4>)\n');
+
+    var fromStdin = await h.withStdin('<OPENAI_KEY_1>', function () {
+      return h.captureOutput(function () { return cli.runRestore(args(['restore', '--vault', vaultFile])); });
+    });
+    assert.equal(fromStdin.stdout, F.OPENAI_KEY);
+    assert.equal(fromStdin.stderr, '[PasteShield] Restored 1 placeholder(s)\n');
+
+    var quiet = await h.withStdin('<OPENAI_KEY_1>', function () {
+      return h.captureOutput(function () { return cli.runRestore(args(['restore', '--vault', vaultFile, '--quiet'])); });
+    });
+    assert.equal(quiet.stderr, '');
+  });
+});
+
+test.describe('scan', function () {
+  test('free scan lists masked findings per file and line, skipping vaults, binaries and huge lines', async function () {
+    var dir = h.writeTree(tmp('scan'), {
+      'config/app.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\n\nname=app\n' + 'x'.repeat(4001) + ' ' + F.EMAIL + '\n',
+      'docs/readme.md': 'contact ' + F.EMAIL,
+      '.pasteshield-vault.json': JSON.stringify({ tokenToSecret: { '<EMAIL_1>': F.EMAIL } }),
+      'image.bin': 'PNG\u0000' + F.EMAIL
+    });
+    var res = await h.captureOutput(function () { return cli.runScan(args(['scan', dir])); });
+    assert.equal(res.result, 2);
+    var out = res.stdout;
+    assert.ok(out.startsWith('PasteShield Local Secret Scan — 2 target(s) inspected\nStatus: FOUND 2 potential secret exposure(s):\n'));
+    assert.ok(out.includes('  [CRITICAL] ' + path.join(dir, 'config', 'app.env') + ':1  OPENAI_KEY -> <OPENAI_KEY_1> (sk-p••••••••789)\n'));
+    assert.ok(out.includes('  [MEDIUM] ' + path.join(dir, 'docs', 'readme.md') + ':1  EMAIL -> <EMAIL_1> (devo••••••••.io)\n'));
+    assert.ok(out.endsWith('\nTip: Unlock full Markdown Audit Reports + Custom Company Domain/Regex rules with PasteShield Pro ($9): ' + PRO_URL + '\n'));
+    assert.ok(!out.includes(F.OPENAI_KEY) && !out.includes(F.EMAIL), 'raw secrets never appear');
+  });
+
+  test('skips files it cannot read and reports CLEAN', async function () {
+    var dir = h.writeTree(tmp('unreadable'), { 'locked.env': 'OWNER=' + F.EMAIL, 'ok.txt': 'clean' });
+    var locked = path.join(dir, 'locked.env');
+    var realRead = fs.readFileSync;
+    var res = await h.withReplaced(fs, 'readFileSync', function (file) {
+      if (file === locked) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      return realRead.apply(fs, arguments);
+    }, function () {
+      return h.captureOutput(function () { return cli.runScan(args(['scan', dir])); });
+    });
+    assert.equal(res.result, 0);
+    assert.equal(res.stdout, 'PasteShield Local Secret Scan — 1 target(s) inspected\nStatus: CLEAN (0 hardcoded secrets detected)\n');
+  });
+
+  test('--json reports findings, and a clean tree, as JSON', async function () {
+    var dir = h.writeTree(tmp('scan-json'), { 'owners.txt': 'owner ' + F.EMAIL });
+    var dirty = await h.captureOutput(function () { return cli.runScan(args(['scan', dir, '--json'])); });
+    assert.equal(dirty.result, 2);
+    assert.deepEqual(JSON.parse(dirty.stdout), {
+      scannedCount: 1,
+      findingsCount: 1,
+      findings: [{
+        path: path.join(dir, 'owners.txt'),
+        line: 1,
+        category: 'EMAIL',
+        severity: 'MEDIUM',
+        placeholder: '<EMAIL_1>',
+        maskedPreview: 'devo••••••••.io'
+      }]
+    });
+    var clean = h.writeTree(tmp('scan-clean'), { 'a.txt': 'nothing' });
+    var res = await h.captureOutput(function () { return cli.runScan(args(['scan', clean, '--json'])); });
+    assert.equal(res.result, 0);
+    assert.deepEqual(JSON.parse(res.stdout), { scannedCount: 1, findingsCount: 0, findings: [] });
+  });
+
+  test('--git-diff scans only the lines added since HEAD', async function () {
+    var commands = [];
+    var diff = ['--- a/owners.txt', '+++ b/owners.txt', '-owner old@example.org', '+owner ' + F.EMAIL].join('\n');
+    var res = await withGit(function (cmd) {
+      commands.push(cmd);
+      return diff;
+    }, function () {
+      return h.captureOutput(function () { return cli.runScan(args(['scan', '--git-diff', '--json'])); });
+    });
+    assert.deepEqual(commands, ['git --no-pager diff HEAD']);
+    assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.path, f.line, f.category]; }), [['git-diff-HEAD', 4, 'EMAIL']]);
+  });
+
+  test('with a Pro license prints the Markdown audit report (or its JSON)', async function () {
+    var dir = h.writeTree(tmp('scan-pro'), { 'app.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY });
+    var report = await withGumroad(function () {
+      return h.captureOutput(function () { return cli.runScan(args(['scan', dir, '--license', KEYS.PRO])); });
+    });
+    assert.equal(report.result, 2);
+    assert.ok(report.stdout.startsWith('# PasteShield Secret Leak Audit Report\n'));
+    assert.ok(report.stdout.includes('| **CRITICAL** | `' + path.join(dir, 'app.env') + ':1` | `OPENAI_KEY` | `<OPENAI_KEY_1>` | `sk-p••••••••789` |'));
+    assert.ok(!report.stdout.includes(F.OPENAI_KEY));
+
+    var clean = h.writeTree(tmp('scan-pro-clean'), { 'a.txt': 'nothing' });
+    var json = await withGumroad(function () {
+      return h.captureOutput(function () { return cli.runScan(args(['scan', clean, '--license', KEYS.PRO, '--json'])); });
+    });
+    assert.equal(json.result, 0);
+    var parsed = JSON.parse(json.stdout);
+    assert.equal(parsed.allowed, true);
+    assert.equal(parsed.findingsCount, 0);
+  });
+});
+
+test.describe('pack', function () {
+  test('needs files and a Pro license', async function () {
+    var none = await h.captureOutput(function () { return cli.runPack(args(['pack'])); });
+    assert.equal(none.result, 1);
+    assert.equal(none.stderr, '[PasteShield] Error: `pack` requires one or more file paths.\n');
+    var free = await h.captureOutput(function () { return cli.runPack(args(['pack', 'a.js'])); });
+    assert.equal(free.result, 1);
+    assert.equal(free.stderr,
+      '[PasteShield Pro] Multi-File Sanitized AI Markdown Context Pack requires a valid Gumroad PasteShield Pro or CraftLeaf All-Access license key (`--license <KEY>` or `$PASTESHIELD_LICENSE`).\n' +
+      'Get lifetime license ($9 one-time): ' + PRO_URL + '\n');
+  });
+
+  test('bundles files into one sanitized Markdown pack and can keep the vault', async function () {
+    var dir = h.writeTree(tmp('pack'), {
+      'config.ts': 'const k = "' + F.OPENAI_KEY + '";\n',
+      'app.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\n'
+    });
+    var files = [path.join(dir, 'config.ts'), path.join(dir, 'app.env')];
+    var vaultFile = path.join(dir, 'pack.vault.json');
+    var res = await withGumroad(function () {
+      return h.captureOutput(function () { return cli.runPack(args(['pack'].concat(files, ['--license', KEYS.ALL_ACCESS, '--vault', vaultFile]))); });
+    });
+    assert.equal(res.result, 0);
+    assert.ok(res.stdout.startsWith('# PasteShield Sanitized AI Context Pack\n'));
+    assert.ok(res.stdout.includes('```typescript\nconst k = "<OPENAI_KEY_1>";\n```'));
+    assert.ok(res.stdout.includes('```dotenv\nOPENAI_API_KEY=<OPENAI_KEY_1>\n```'));
+    assert.ok(!res.stdout.includes(F.OPENAI_KEY));
+    var saved = Core.createVault();
+    cli.loadVaultFromFile(saved, vaultFile);
+    assert.equal(saved.restore('<OPENAI_KEY_1>').restoredText, F.OPENAI_KEY);
+
+    var noVault = await withGumroad(function () {
+      return h.captureOutput(function () { return cli.runPack(args(['pack', files[0], '--license', KEYS.PRO])); });
+    });
+    assert.equal(noVault.result, 0);
+    assert.ok(noVault.stdout.includes('- **Files Bundled:** 1'));
+  });
+});

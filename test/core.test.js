@@ -1,0 +1,688 @@
+'use strict';
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+
+var h = require('./helpers/harness');
+var F = require('./helpers/fixtures');
+var gumroadFake = require('./helpers/fake-gumroad');
+
+var Core = require('../sanitizer-core');
+var KEYS = gumroadFake.KEYS;
+
+async function proVault(core) {
+  var vault = (core || Core).createVault();
+  var res = await h.withFetch(gumroadFake.createFakeGumroad().fetch, function () {
+    return vault.verifyGumroadLicense(KEYS.PRO);
+  });
+  assert.equal(res.valid, true);
+  return vault;
+}
+
+/** A fetch stub that answers every Gumroad request with `responder(permalink, form)`. */
+function gumroadReplying(responder) {
+  var calls = [];
+  var fetch = async function (url, init) {
+    var form = Object.fromEntries(new URLSearchParams(init.body));
+    calls.push(form);
+    var body = responder(form.product_permalink, form);
+    return { json: async function () { return body; } };
+  };
+  return { fetch: fetch, calls: calls };
+}
+
+test.describe('sanitize: built-in detectors', function () {
+  var cases = [
+    ['PRIVATE_KEY_BLOCK', 'PEM private key block', F.PEM],
+    ['AZURE_CONN_STR', 'Azure Storage connection string', F.AZURE_STORAGE],
+    ['AZURE_CONN_STR', 'Azure Service Bus connection string', F.AZURE_SERVICE_BUS],
+    ['AZURE_CONN_STR', 'Azure Cosmos DB connection string', F.AZURE_COSMOS],
+    ['AZURE_CONN_STR', 'Azure IoT Hub device connection string', F.AZURE_IOT],
+    ['AZURE_CONN_STR', 'Azure SQL connection string', F.AZURE_SQL],
+    ['DB_URI', 'Postgres URI with credentials', F.DB_URI],
+    ['DB_URI', 'MongoDB SRV URI with credentials', F.MONGO_URI],
+    ['OPENAI_KEY', 'OpenAI project key', F.OPENAI_KEY],
+    ['OPENAI_KEY', 'Anthropic API key', F.ANTHROPIC_KEY],
+    ['AWS_ACCESS_KEY', 'AWS access key id', F.AWS_ACCESS_KEY],
+    ['GITHUB_TOKEN', 'GitHub classic token', F.GITHUB_PAT],
+    ['GITHUB_TOKEN', 'GitHub fine-grained token', F.GITHUB_FINE_GRAINED],
+    ['BEARER_JWT', 'JWT', F.JWT],
+    ['EMAIL', 'email address', F.EMAIL],
+    ['INTERNAL_IP', 'RFC1918 address', '192.168.10.25'],
+    ['ENV_SECRET', 'Stripe restricted key', F.STRIPE_KEY],
+    ['ENV_SECRET', 'Stripe webhook secret', F.STRIPE_WEBHOOK],
+    ['ENV_SECRET', 'Slack token', F.SLACK_TOKEN],
+    ['ENV_SECRET', 'Google API key', F.GOOGLE_API_KEY],
+    ['ENV_SECRET', 'SendGrid key', F.SENDGRID_KEY],
+    ['ENV_SECRET', 'npm token', F.NPM_TOKEN],
+    ['ENV_SECRET', 'PyPI token', F.PYPI_TOKEN]
+  ];
+
+  cases.forEach(function (c) {
+    test('redacts a ' + c[1] + ' as <' + c[0] + '_1> and restores it exactly', function () {
+      var vault = Core.createVault();
+      var input = 'value: ' + c[2] + ' (end)';
+      var res = vault.sanitize(input);
+      assert.equal(res.sanitizedText, 'value: <' + c[0] + '_1> (end)');
+      assert.equal(res.changed, true);
+      assert.equal(res.totalRedactions, 1);
+      assert.deepEqual(res.countsByCategory, Object.fromEntries([[c[0], 1]]));
+      assert.deepEqual(res.placeholdersUsed, ['<' + c[0] + '_1>']);
+      assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    });
+  });
+
+  test('keeps the "Bearer " prefix and redacts only the token', function () {
+    var res = Core.createVault().sanitize('Authorization: Bearer ' + F.BEARER);
+    assert.equal(res.sanitizedText, 'Authorization: Bearer <BEARER_JWT_1>');
+  });
+
+  test('redacts private, CGNAT and Tailscale IPv4s but not public ones or longer dotted numbers', function () {
+    var vault = Core.createVault();
+    var res = vault.sanitize('a 10.1.2.3 b 172.20.0.5 c 100.64.0.1 d 8.8.8.8 e 172.32.0.1 f 1.10.2.3.4');
+    assert.equal(res.sanitizedText, 'a <INTERNAL_IP_1> b <INTERNAL_IP_2> c <INTERNAL_IP_3> d 8.8.8.8 e 172.32.0.1 f 1.10.2.3.4');
+  });
+
+  test('redacts quoted and unquoted secret assignments in .env, YAML and JSON', function () {
+    var vault = Core.createVault();
+    var input = [
+      '"client_secret": "s3cr3tValue99",',
+      "API_KEY='k3y-material-77'",
+      'DB_PASSWORD=hunter2hunter2',
+      'auth_token: tok3nValue88'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      '"client_secret": "<ENV_SECRET_1>",',
+      "API_KEY='<ENV_SECRET_2>'",
+      'DB_PASSWORD=<ENV_SECRET_3>',
+      'auth_token: <ENV_SECRET_4>'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves placeholders, variables, templates, plain URLs, paths, dummy and short values in assignments alone', function () {
+    var input = [
+      'API_KEY="${DB_API_KEY}"',
+      'API_KEY="{{ secrets.api_key }}"',
+      'API_KEY="<your key here>"',
+      'API_KEY="<OPENAI_KEY_1>"',
+      'API_SECRET=abc<EMAIL_1>def',
+      'SECRET_URL="https://example.com/callback"',
+      'SECRET_PATH=./config/secret.json',
+      'PASSWORD=changeme',
+      'PASSWORD="  abc  "'
+    ].join('\n');
+    var res = Core.createVault().sanitize(input, { redactEmails: false });
+    assert.equal(res.sanitizedText, input);
+    assert.equal(res.totalRedactions, 0);
+    assert.equal(res.changed, false);
+  });
+
+  test('redacts a URL assignment that embeds credentials', function () {
+    var res = Core.createVault().sanitize('SECRET_URL="https://user:pa55word@host.example"', { redactEmails: false });
+    assert.equal(res.sanitizedText, 'SECRET_URL="<ENV_SECRET_1>"');
+  });
+
+  test('does not re-redact a private key block that already holds a placeholder', function () {
+    var block = F.PEM.replace('TESTONLYKEYMATERIAL', '<OPENAI_KEY_1>');
+    var res = Core.createVault().sanitize(block);
+    assert.equal(res.sanitizedText, block);
+    assert.equal(res.totalRedactions, 0);
+  });
+
+  test('is idempotent: sanitizing sanitized text changes nothing', function () {
+    var vault = Core.createVault();
+    var first = vault.sanitize('OPENAI_API_KEY=' + F.OPENAI_KEY + '\nAuthorization: Bearer ' + F.BEARER + '\nhost 10.0.0.9');
+    var second = vault.sanitize(first.sanitizedText);
+    assert.equal(second.sanitizedText, first.sanitizedText);
+    assert.equal(second.totalRedactions, 0);
+  });
+
+  test('maps a repeated secret to one placeholder and keeps numbering across calls', function () {
+    var vault = Core.createVault();
+    var res = vault.sanitize(F.EMAIL + ' cc ' + F.EMAIL + ' cc ops@example.org');
+    assert.equal(res.sanitizedText, '<EMAIL_1> cc <EMAIL_1> cc <EMAIL_2>');
+    assert.equal(res.totalRedactions, 3);
+    assert.deepEqual(res.countsByCategory, { EMAIL: 3 });
+    assert.deepEqual(res.placeholdersUsed, ['<EMAIL_1>', '<EMAIL_2>']);
+    assert.equal(vault.sanitize('again ' + F.EMAIL).sanitizedText, 'again <EMAIL_1>');
+    assert.equal(vault.sanitize('new team@example.net').sanitizedText, 'new <EMAIL_3>');
+  });
+
+  test('can keep emails and internal IPs when asked', function () {
+    var input = 'mail ' + F.EMAIL + ' at 10.0.0.1';
+    var res = Core.createVault().sanitize(input, { redactEmails: false, redactInternalIps: false });
+    assert.equal(res.sanitizedText, input);
+  });
+
+  test('returns an empty result for empty or missing input', function () {
+    [undefined, null, ''].forEach(function (input) {
+      assert.deepEqual(Core.createVault().sanitize(input), {
+        sanitizedText: '',
+        changed: false,
+        totalRedactions: 0,
+        countsByCategory: {},
+        placeholdersUsed: [],
+        proActive: false,
+        proGatedCustomRules: 0
+      });
+    });
+  });
+
+  test('stringifies non-string input', function () {
+    var res = Core.createVault().sanitize(1234567);
+    assert.equal(res.sanitizedText, '1234567');
+    assert.equal(res.changed, false);
+  });
+});
+
+test.describe('sanitize: Pro custom rules', function () {
+  test('without a verified license, custom rules are skipped and counted as gated', function () {
+    var vault = Core.createVault();
+    var input = 'see https://api.corp.example and TCK-1234';
+    var res = vault.sanitize(input, { companyDomains: ['corp.example'], customPatterns: ['TICKET::TCK-\\d{4}', 'x.example'] });
+    assert.equal(res.sanitizedText, input);
+    assert.equal(res.proActive, false);
+    assert.equal(res.proGatedCustomRules, 3);
+  });
+
+  test('a non-array customPatterns option is ignored', function () {
+    var res = Core.createVault().sanitize('plain', { customPatterns: 'TICKET::T\\d' });
+    assert.equal(res.proGatedCustomRules, 0);
+  });
+
+  test('redacts company domains (wildcards, any subdomain, any case) after emails', async function () {
+    var vault = await proVault();
+    var res = vault.sanitize('ops@corp.example calls https://PAY.Corp.Example/v1 and db.acme.internal', {
+      companyDomains: ['*.corp.example', '  ', null, 'acme.internal']
+    });
+    assert.equal(res.sanitizedText, '<EMAIL_1> calls https://<COMPANY_DOMAIN_1>/v1 and <COMPANY_DOMAIN_2>');
+    assert.equal(res.proActive, true);
+    assert.equal(res.proGatedCustomRules, 0);
+  });
+
+  test('applies NAME::regex rules, plain domain strings and rule objects', async function () {
+    var vault = await proVault();
+    var res = vault.sanitize('TCK-1234 X9 legacy.example EMP007 bdg-77 ZZ5', {
+      customPatterns: [
+        'ticket-id::TCK-\\d{4}',
+        '9lives::X\\d',
+        'legacy.example',
+        { name: 'emp id', pattern: 'EMP\\d{3}', flags: 'x' },
+        { category: 'badge', pattern: 'BDG-\\d+', flags: 'i' },
+        { pattern: 'ZZ\\d' }
+      ]
+    });
+    assert.equal(res.sanitizedText, '<TICKET_ID_1> <CUSTOM_RULE_1> <COMPANY_DOMAIN_1> <EMP_ID_1> <BADGE_1> <CUSTOM_RULE_2>');
+    assert.deepEqual(res.countsByCategory, { TICKET_ID: 1, CUSTOM_RULE: 2, COMPANY_DOMAIN: 1, EMP_ID: 1, BADGE: 1 });
+  });
+
+  test('truncates long rule labels to 32 characters', async function () {
+    var vault = await proVault();
+    var res = vault.sanitize('Q7', { customPatterns: ['a very long label name that exceeds the limit::Q\\d'] });
+    assert.equal(res.sanitizedText, '<A_VERY_LONG_LABEL_NAME_THAT_EXCE_1>');
+  });
+
+  test('skips invalid, empty and unusable rules without failing', async function () {
+    var vault = await proVault();
+    var input = 'keep this text';
+    var res = vault.sanitize(input, {
+      customPatterns: ['BROKEN::(', '   ', null, 42, { name: 'no pattern' }, { name: 'bad flags', pattern: 'keep', flags: 'gg' }, { name: 'bad', pattern: '[' }]
+    });
+    assert.equal(res.sanitizedText, input);
+    assert.equal(res.totalRedactions, 0);
+  });
+
+  test('ignores empty matches and never re-redacts an existing placeholder', async function () {
+    var vault = await proVault();
+    var res = vault.sanitize('mail <EMAIL_1> now', {
+      customPatterns: [{ name: 'maybe', pattern: 'q*' }, { name: 'angle', pattern: '<[A-Z_]+_\\d+>' }]
+    });
+    assert.equal(res.sanitizedText, 'mail <EMAIL_1> now');
+    assert.equal(res.totalRedactions, 0);
+  });
+});
+
+test.describe('restore', function () {
+  test('restores known placeholders and reports unknown ones once', function () {
+    var vault = Core.createVault();
+    var san = vault.sanitize('k=' + F.OPENAI_KEY);
+    var res = vault.restore('use <OPENAI_KEY_1> and <OPENAI_KEY_1>, not <EMAIL_9> or <EMAIL_9> or <NOT_A_TOKEN>');
+    assert.equal(san.sanitizedText, 'k=<OPENAI_KEY_1>');
+    assert.equal(res.restoredText, 'use ' + F.OPENAI_KEY + ' and ' + F.OPENAI_KEY + ', not <EMAIL_9> or <EMAIL_9> or <NOT_A_TOKEN>');
+    assert.equal(res.restoredCount, 2);
+    assert.equal(res.changed, true);
+    assert.deepEqual(res.unresolvedPlaceholders, ['<EMAIL_9>']);
+  });
+
+  test('returns an empty result for empty or missing input and leaves text without placeholders unchanged', function () {
+    var vault = Core.createVault();
+    [undefined, null, ''].forEach(function (input) {
+      assert.deepEqual(vault.restore(input), { restoredText: '', changed: false, restoredCount: 0, unresolvedPlaceholders: [] });
+    });
+    assert.deepEqual(vault.restore('plain'), { restoredText: 'plain', changed: false, restoredCount: 0, unresolvedPlaceholders: [] });
+  });
+});
+
+test.describe('session vault', function () {
+  test('size, entries, masked previews and clear', function () {
+    var vault = Core.createVault();
+    vault.sanitize('DATABASE_URL=' + F.DB_URI + ' owner ' + F.EMAIL);
+    assert.equal(vault.size(), 2);
+    assert.deepEqual(vault.entries(), [
+      { placeholder: '<DB_URI_1>', category: 'DB_URI', severity: 'CRITICAL', preview: 'post••••••••app', length: F.DB_URI.length },
+      { placeholder: '<EMAIL_1>', category: 'EMAIL', severity: 'MEDIUM', preview: 'devo••••••••.io', length: F.EMAIL.length }
+    ]);
+    assert.deepEqual(vault.getMaskedPreview('<EMAIL_1>'), { token: '<EMAIL_1>', category: 'EMAIL', maskedValue: 'devo••••••••.io' });
+    vault.clear();
+    assert.equal(vault.size(), 0);
+    assert.equal(vault.getMaskedPreview('<EMAIL_1>'), null);
+    assert.equal(vault.getMaskedPreview(''), null);
+    assert.equal(vault.sanitize('x ' + F.EMAIL).sanitizedText, 'x <EMAIL_1>', 'numbering restarts after clear()');
+  });
+
+  test('entries and previews fall back for placeholders loaded without metadata', function () {
+    var vault = Core.createVault();
+    vault.tokenToSecret['<LEGACY_TOKEN_3>'] = 'legacy-value-123';
+    vault.tokenToSecret['<DB_URI_7>'] = 'mysql://a:b@c';
+    vault.tokenMeta['<DB_URI_7>'] = { category: 'DB_URI' };
+    vault.tokenToSecret['<NOTE_1>'] = 'abc';
+    vault.tokenMeta['<NOTE_1>'] = { category: 'NOTE', severity: 'LOW' };
+    assert.deepEqual(vault.entries().map(function (e) { return [e.placeholder, e.category, e.severity, e.preview]; }), [
+      ['<LEGACY_TOKEN_3>', 'SECRET', 'HIGH', 'lega••••••••123'],
+      ['<DB_URI_7>', 'DB_URI', 'CRITICAL', 'mysq••••••••b@c'],
+      ['<NOTE_1>', 'NOTE', 'LOW', 'ab••••••']
+    ]);
+    assert.deepEqual(vault.getMaskedPreview('<LEGACY_TOKEN_3>'), { token: '<LEGACY_TOKEN_3>', category: 'LEGACY_TOKEN', maskedValue: 'lega••••••••123' });
+  });
+
+  test('new placeholders skip numbers already taken in a loaded vault and reuse a matching one', function () {
+    var vault = Core.createVault();
+    vault.tokenToSecret['<EMAIL_1>'] = 'someone@else.example';
+    vault.tokenToSecret['<EMAIL_2>'] = 'same@person.example';
+    assert.equal(vault.sanitize('new@person.example').sanitizedText, '<EMAIL_3>');
+    var reuse = Core.createVault();
+    reuse.tokenToSecret['<EMAIL_1>'] = 'same@person.example';
+    assert.equal(reuse.sanitize('same@person.example').sanitizedText, '<EMAIL_1>');
+    assert.equal(reuse.size(), 1);
+  });
+
+  test('maskSecretPreview never reveals more than the ends of a secret', function () {
+    assert.equal(Core.maskSecretPreview('abcdefghijklmnop'), 'abcd••••••••nop');
+    assert.equal(Core.maskSecretPreview('abcdefgh'), 'ab••••••');
+    assert.equal(Core.maskSecretPreview(undefined), '••••••');
+    assert.equal(Core.maskSecretPreview('-----BEGIN RSA PRIVATE KEY-----\r\nMIIE\r\n-----END'), '-----BEGIN RSA PRIVATE … [REDACTED BLOCK]');
+  });
+});
+
+test.describe('license verification (Gumroad, stubbed)', function () {
+  test('normalizes keys and refuses offline key checks', function () {
+    assert.equal(Core.normalizeLicenseKey('  KEY-1  '), 'KEY-1');
+    assert.equal(Core.normalizeLicenseKey(null), '');
+    assert.deepEqual(Core.verifyLicenseKey('   '), { valid: false, reason: 'empty' });
+    assert.deepEqual(Core.verifyLicenseKey('SHIELDPRO-OLD-OFFLINE-KEY'), { valid: false, reason: 'gumroad_verification_required' });
+  });
+
+  test('rejects empty and too-short keys and reports a missing fetch, without any request', async function () {
+    var gumroad = gumroadFake.createFakeGumroad();
+    var vault = Core.createVault();
+    await h.withFetch(gumroad.fetch, async function () {
+      assert.deepEqual(await vault.verifyGumroadLicense('  '), { valid: false, reason: 'empty' });
+      assert.deepEqual(await vault.verifyGumroadLicense('SHORT'), { valid: false, reason: 'invalid' });
+    });
+    await h.withFetch(undefined, async function () {
+      assert.deepEqual(await vault.verifyGumroadLicense(KEYS.PRO), { valid: false, reason: 'network_error' });
+    });
+    assert.equal(gumroad.calls.length, 0);
+    assert.equal(vault.isPro(), false);
+  });
+
+  test('a PasteShield Pro key unlocks Pro with one verify request carrying the canonical product_id', async function () {
+    var gumroad = gumroadFake.createFakeGumroad();
+    var vault = Core.createVault();
+    var res = await h.withFetch(gumroad.fetch, function () { return vault.verifyGumroadLicense('  ' + KEYS.PRO + '  '); });
+    assert.deepEqual(res, { valid: true, mode: 'gumroad', prefix: 'SHIELDPRO', tier: 'pro' });
+    assert.equal(vault.isPro(), true);
+    assert.deepEqual(vault.licenseStatus, res);
+    assert.deepEqual(gumroad.calls, [{
+      url: gumroadFake.VERIFY_URL,
+      method: 'POST',
+      contentType: 'application/x-www-form-urlencoded',
+      form: {
+        product_id: gumroadFake.PRODUCT_IDS['pasteshield-pro'],
+        product_permalink: 'pasteshield-pro',
+        license_key: KEYS.PRO,
+        increment_uses_count: 'false'
+      }
+    }]);
+  });
+
+  test('a CraftLeaf All-Access key unlocks Pro after the PasteShield Pro check fails', async function () {
+    var gumroad = gumroadFake.createFakeGumroad();
+    var vault = Core.createVault();
+    var res = await h.withFetch(gumroad.fetch, function () { return vault.verifyGumroadLicense(KEYS.ALL_ACCESS); });
+    assert.deepEqual(res, { valid: true, mode: 'gumroad', prefix: 'STUDIOALL', tier: 'all-access' });
+    assert.equal(vault.isPro(), true);
+    assert.deepEqual(gumroad.calls.map(function (c) { return [c.form.product_permalink, c.form.product_id]; }), [
+      ['pasteshield-pro', gumroadFake.PRODUCT_IDS['pasteshield-pro']],
+      ['craftleaf-all-access', gumroadFake.PRODUCT_IDS['craftleaf-all-access']]
+    ]);
+  });
+
+  test('an unknown key stays on the free tier', async function () {
+    var vault = Core.createVault();
+    var res = await h.withFetch(gumroadFake.createFakeGumroad().fetch, function () { return vault.verifyGumroadLicense(KEYS.UNKNOWN); });
+    assert.deepEqual(res, { valid: false, reason: 'invalid' });
+    assert.deepEqual(vault.licenseStatus, { valid: false, reason: 'invalid' });
+    assert.equal(vault.isPro(), false);
+  });
+
+  test('a refunded purchase revokes Pro', async function () {
+    var vault = await proVault();
+    var res = await h.withFetch(gumroadFake.createFakeGumroad().fetch, function () { return vault.verifyGumroadLicense(KEYS.REFUNDED); });
+    assert.deepEqual(res, { valid: false, reason: 'refunded' });
+    assert.equal(vault.isPro(), false);
+  });
+
+  test('charged-back or disputed purchases count as refunded, for either product', async function () {
+    var cases = [
+      ['pasteshield-pro', { chargebacked: true }],
+      ['pasteshield-pro', { disputed: true }],
+      ['craftleaf-all-access', { refunded: true }]
+    ];
+    for (var i = 0; i < cases.length; i++) {
+      var target = cases[i][0];
+      var flags = cases[i][1];
+      var stub = gumroadReplying(function (permalink) {
+        if (permalink !== target) return { success: false };
+        return { success: true, purchase: Object.assign({ product_id: gumroadFake.PRODUCT_IDS[permalink], permalink: permalink }, flags) };
+      });
+      var vault = await proVault();
+      var res = await h.withFetch(stub.fetch, function () { return vault.verifyGumroadLicense(KEYS.PRO); });
+      assert.deepEqual(res, { valid: false, reason: 'refunded' }, target + ' ' + JSON.stringify(flags));
+      assert.equal(vault.isPro(), false);
+    }
+  });
+
+  test('a purchase of another product is rejected, by product_id or (without one) by permalink', async function () {
+    var replies = [
+      function (permalink) { return { success: true, purchase: { product_id: 'OTHER-PRODUCT', permalink: permalink } }; },
+      function () { return { success: true, purchase: { permalink: 'some-other-product' } }; },
+      function () { return { success: false }; },
+      function () { return null; }
+    ];
+    for (var i = 0; i < replies.length; i++) {
+      var vault = Core.createVault();
+      var res = await h.withFetch(gumroadReplying(replies[i]).fetch, function () { return vault.verifyGumroadLicense(KEYS.PRO); });
+      assert.deepEqual(res, { valid: false, reason: 'invalid' }, 'reply #' + i);
+      assert.equal(vault.isPro(), false);
+    }
+  });
+
+  test('accepts a successful purchase identified only by its permalink, or without purchase details', async function () {
+    var replies = [
+      function (permalink) { return { success: true, purchase: { permalink: permalink } }; },
+      function () { return { success: true }; }
+    ];
+    for (var i = 0; i < replies.length; i++) {
+      var vault = Core.createVault();
+      var res = await h.withFetch(gumroadReplying(replies[i]).fetch, function () { return vault.verifyGumroadLicense(KEYS.PRO); });
+      assert.equal(res.valid, true, 'reply #' + i);
+      assert.equal(vault.isPro(), true);
+    }
+  });
+
+  test('a network failure reports network_error and keeps the current license state', async function () {
+    var vault = await proVault();
+    var before = vault.licenseStatus;
+    var res = await h.withFetch(async function () { throw new TypeError('fetch failed'); }, function () {
+      return vault.verifyGumroadLicense(KEYS.PRO);
+    });
+    assert.deepEqual(res, { valid: false, reason: 'network_error' });
+    assert.equal(vault.licenseStatus, before);
+    assert.equal(vault.isPro(), true);
+  });
+
+  test('activateLicense (offline) and deactivateLicense always end Pro', async function () {
+    var vault = await proVault();
+    assert.deepEqual(vault.activateLicense('SHIELDPRO-OFFLINE'), { valid: false, reason: 'gumroad_verification_required' });
+    assert.equal(vault.isPro(), false);
+    var other = await proVault();
+    other.deactivateLicense();
+    assert.equal(other.isPro(), false);
+    assert.deepEqual(other.licenseStatus, { valid: false, reason: 'deactivated' });
+  });
+});
+
+test.describe('buildContextPack (Pro)', function () {
+  test('requires a verified Pro license', function () {
+    assert.deepEqual(Core.createVault().buildContextPack([{ path: 'a.js', content: 'x' }]), {
+      allowed: false,
+      reason: 'PRO_LICENSE_REQUIRED',
+      markdown: ''
+    });
+  });
+
+  test('bundles files with shared placeholders, fence languages and a redaction summary', async function () {
+    var vault = await proVault();
+    var pack = vault.buildContextPack([
+      { path: 'src/config.ts', content: 'export const key = "' + F.OPENAI_KEY + '";\n\n' },
+      { path: '.env.local', content: 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nOWNER=' + F.EMAIL },
+      { path: 'Dockerfile', content: 'FROM node:22' },
+      { path: 'notes.unknownext', content: 'plain notes', language: 'markdown' },
+      null,
+      { content: 'host 10.0.0.7' }
+    ]);
+    assert.equal(pack.allowed, true);
+    assert.equal(pack.filesCount, 6);
+    assert.equal(pack.totalRedactions, 4);
+    assert.deepEqual(Object.assign({}, pack.countsByCategory), { OPENAI_KEY: 2, EMAIL: 1, INTERNAL_IP: 1 });
+    var md = pack.markdown;
+    assert.match(md, /^# PasteShield Sanitized AI Context Pack\n/);
+    assert.match(md, /- \*\*Files Bundled:\*\* 6\n- \*\*Total Secrets Redacted Locally:\*\* 4\n/);
+    assert.ok(md.includes('| `src/config.ts` | 1 | `<OPENAI_KEY_1>` |'));
+    assert.ok(md.includes('| `.env.local` | 2 | `<OPENAI_KEY_1>`, `<EMAIL_1>` |'));
+    assert.ok(md.includes('| `Dockerfile` | 0 | _clean_ |'));
+    assert.ok(md.includes('| `file_5` | 0 | _clean_ |'));
+    assert.ok(md.includes('### File: `src/config.ts`\n\n```typescript\nexport const key = "<OPENAI_KEY_1>";\n```'));
+    assert.ok(md.includes('### File: `.env.local`\n\n```dotenv\nOPENAI_API_KEY=<OPENAI_KEY_1>\nOWNER=<EMAIL_1>\n```'));
+    assert.ok(md.includes('### File: `Dockerfile`\n\n```text\nFROM node:22\n```'));
+    assert.ok(md.includes('### File: `notes.unknownext`\n\n```markdown\nplain notes\n```'));
+    assert.ok(md.includes('### File: `file_6`\n\n```text\nhost <INTERNAL_IP_1>\n```'));
+    assert.ok(!md.includes(F.OPENAI_KEY) && !md.includes(F.EMAIL));
+    assert.equal(vault.restore('<OPENAI_KEY_1>').restoredText, F.OPENAI_KEY, 'the pack shares the session vault');
+  });
+
+  test('infers fence languages from file extensions', async function () {
+    var vault = await proVault();
+    var langs = { 'a.py': 'python', 'b.yml': 'yaml', 'c.go': 'go', 'd.rs': 'rust', 'e.mjs': 'javascript', f: 'text', '': 'text' };
+    // '' stands for a path value that stringifies to an empty name (here an empty array).
+    var files = Object.keys(langs).map(function (p) { return { path: p ? p : [], content: 'x' }; });
+    var md = vault.buildContextPack(files, {}).markdown;
+    Object.keys(langs).forEach(function (p) {
+      assert.ok(md.includes('### File: `' + p + '`\n\n```' + langs[p] + '\n'), p + ' -> ' + langs[p]);
+    });
+  });
+
+  test('an empty or invalid file list gives an empty pack', async function () {
+    var vault = await proVault();
+    var pack = vault.buildContextPack('not a list');
+    assert.equal(pack.filesCount, 0);
+    assert.equal(pack.totalRedactions, 0);
+  });
+});
+
+test.describe('buildSecretAuditReport (Pro)', function () {
+  test('requires a verified Pro license', function () {
+    assert.deepEqual(Core.createVault().buildSecretAuditReport([{ path: 'a', content: F.EMAIL }]), {
+      allowed: false,
+      reason: 'PRO_LICENSE_REQUIRED',
+      findings: [],
+      markdown: ''
+    });
+  });
+
+  test('lists masked findings per file and line, never the raw secret', async function () {
+    var vault = await proVault();
+    var tooLongToScan = 'x'.repeat(4000) + ' ' + F.EMAIL;
+    var report = vault.buildSecretAuditReport([
+      { path: 'deploy.yaml', content: 'name: app\n\nDATABASE_URL=' + F.DB_URI + '\n' + tooLongToScan },
+      { content: 'mail ' + F.EMAIL },
+      null
+    ]);
+    assert.equal(report.allowed, true);
+    assert.equal(report.scannedCount, 3);
+    assert.equal(report.findingsCount, 2);
+    assert.deepEqual(report.findings, [
+      { path: 'deploy.yaml', line: 3, category: 'DB_URI', severity: 'CRITICAL', placeholder: '<DB_URI_1>', maskedPreview: 'post••••••••app' },
+      { path: 'unknown', line: 1, category: 'EMAIL', severity: 'MEDIUM', placeholder: '<EMAIL_1>', maskedPreview: 'devo••••••••.io' }
+    ]);
+    assert.ok(report.markdown.includes('## Status: ACTION REQUIRED ⚠️'));
+    assert.ok(report.markdown.includes('| **CRITICAL** | `deploy.yaml:3` | `DB_URI` | `<DB_URI_1>` | `post••••••••app` |'));
+    assert.ok(report.markdown.includes('## Recommended Remediation Checklist'));
+    assert.ok(!report.markdown.includes(F.DB_URI));
+    assert.equal(vault.size(), 0, 'a scratch vault is used unless syncToSessionVault is set');
+  });
+
+  test('escapes pipes in masked previews so the Markdown table stays intact', async function () {
+    var vault = await proVault();
+    var report = vault.buildSecretAuditReport([{ path: 'p', content: 'API_SECRET=ab|cd|ef|gh' }]);
+    assert.equal(report.findings[0].maskedPreview, 'ab|c••••••••|gh');
+    assert.ok(report.markdown.includes('`ab\\|c••••••••\\|gh`'));
+  });
+
+  test('reports CLEAN when nothing is found', async function () {
+    var vault = await proVault();
+    var report = vault.buildSecretAuditReport([{ path: 'readme.md', content: 'nothing here' }], { licenseKey: 'ignored' });
+    assert.equal(report.findingsCount, 0);
+    assert.ok(report.markdown.includes('## Status: CLEAN ✅'));
+    assert.equal(vault.buildSecretAuditReport('not a list').scannedCount, 0);
+  });
+
+  test('in diff mode only added lines are scanned', async function () {
+    var vault = await proVault();
+    var diff = [
+      '--- a/owners.txt',
+      '+++ b/owners.txt',
+      '-owner old@example.org',
+      '+owner new@example.org'
+    ].join('\n');
+    var report = vault.buildSecretAuditReport([{ path: 'git-diff', content: diff }], { diffAddedOnly: true });
+    assert.deepEqual(report.findings.map(function (f) { return f.line; }), [4]);
+    var all = vault.buildSecretAuditReport([{ path: 'git-diff', content: diff }]);
+    assert.deepEqual(all.findings.map(function (f) { return f.line; }), [3, 4]);
+  });
+
+  test('syncToSessionVault scans with the session vault, so its Pro rules and placeholders apply', async function () {
+    var vault = await proVault();
+    var report = vault.buildSecretAuditReport([{ path: 'a.txt', content: 'id TCK-1234' }], {
+      syncToSessionVault: true,
+      customPatterns: ['TICKET::TCK-\\d{4}']
+    });
+    assert.deepEqual(report.findings.map(function (f) { return [f.category, f.severity, f.placeholder]; }), [['TICKET', 'HIGH', '<TICKET_1>']]);
+    assert.equal(vault.restore('<TICKET_1>').restoredText, 'TCK-1234');
+  });
+
+  test('copes with a session vault whose placeholders have lost their value and metadata', async function () {
+    var vault = await proVault();
+    vault.secretToToken['EMAIL\u0000' + F.EMAIL] = '<EMAIL_9>';
+    var report = vault.buildSecretAuditReport([{ path: 'a.txt', content: F.EMAIL }], { syncToSessionVault: true });
+    assert.deepEqual(report.findings, [
+      { path: 'a.txt', line: 1, category: 'SECRET', severity: 'HIGH', placeholder: '<EMAIL_9>', maskedPreview: '••••••' }
+    ]);
+  });
+});
+
+test.describe('parsePolicyConfig', function () {
+  test('reads a team policy from JSON text or an object', function () {
+    var policy = {
+      teamName: 'Payments',
+      redactEmails: false,
+      redactInternalIps: true,
+      blockPreCommitOnSecret: false,
+      companyDomains: [' corp.example ', '', null, 'acme.internal'],
+      customPatterns: ['T::T\\d', { name: 'X', pattern: 'X\\d' }]
+    };
+    var expected = {
+      valid: true,
+      teamName: 'Payments',
+      redactEmails: false,
+      redactInternalIps: true,
+      blockPreCommitOnSecret: false,
+      companyDomains: ['corp.example', 'acme.internal'],
+      customPatterns: policy.customPatterns
+    };
+    assert.deepEqual(Core.parsePolicyConfig(JSON.stringify(policy)), expected);
+    var fromObject = Core.parsePolicyConfig(policy);
+    assert.deepEqual(fromObject, expected);
+    assert.notEqual(fromObject.customPatterns, policy.customPatterns, 'patterns are copied');
+  });
+
+  test('defaults: no team name, flags left to the caller, pre-commit blocking on', function () {
+    assert.deepEqual(Core.parsePolicyConfig({ redactEmails: 'yes', companyDomains: 'corp.example', customPatterns: {} }), {
+      valid: true,
+      teamName: '',
+      redactEmails: undefined,
+      redactInternalIps: undefined,
+      blockPreCommitOnSecret: true,
+      companyDomains: [],
+      customPatterns: []
+    });
+  });
+
+  test('marks unparsable or non-object policies invalid', function () {
+    var invalid = { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined };
+    ['{not json', 'null', '42', null, 7].forEach(function (raw) {
+      assert.deepEqual(Core.parsePolicyConfig(raw), invalid, String(raw));
+    });
+  });
+});
+
+test.describe('module environments', function () {
+  test('registers itself as globalThis.PasteShieldCore and as the CommonJS export', function () {
+    var fresh = h.loadFresh(h.CORE_PATH);
+    assert.equal(globalThis.PasteShieldCore, fresh);
+    assert.equal(typeof fresh.createVault, 'function');
+    assert.equal(fresh.VERSION, JSON.parse(fs.readFileSync(path.join(h.ROOT, 'package.json'), 'utf8')).version);
+  });
+
+  test('attaches to window when globalThis is missing (older browsers)', function () {
+    var win = {};
+    var fresh = h.loadFresh(h.CORE_PATH, { hideGlobals: ['globalThis'], defineGlobals: { window: win } });
+    assert.equal(win.PasteShieldCore, fresh);
+  });
+
+  test('falls back to the script `this` when neither globalThis nor window exists', function () {
+    var before = globalThis.PasteShieldCore;
+    var fresh = h.loadFresh(h.CORE_PATH, { hideGlobals: ['globalThis'] });
+    assert.equal(typeof fresh.createVault, 'function');
+    assert.equal(globalThis.PasteShieldCore, before, 'the real global object is left alone');
+  });
+
+  test('without WeakMap, Pro can never unlock (fails closed) and license calls still work', async function () {
+    var fresh = h.loadFresh(h.CORE_PATH, { hideGlobals: ['WeakMap'] });
+    var vault = fresh.createVault();
+    var gumroad = gumroadFake.createFakeGumroad();
+    await h.withFetch(gumroad.fetch, async function () {
+      assert.equal((await vault.verifyGumroadLicense(KEYS.PRO)).valid, true);
+      assert.equal(vault.isPro(), false);
+      assert.equal((await vault.verifyGumroadLicense(KEYS.ALL_ACCESS)).valid, true);
+      assert.equal(vault.isPro(), false);
+      assert.deepEqual(await vault.verifyGumroadLicense(KEYS.REFUNDED), { valid: false, reason: 'refunded' });
+      var stub = gumroadReplying(function (permalink) {
+        return permalink === 'craftleaf-all-access' ? { success: true, purchase: { refunded: true } } : { success: false };
+      });
+      await h.withFetch(stub.fetch, async function () {
+        assert.deepEqual(await vault.verifyGumroadLicense(KEYS.ALL_ACCESS), { valid: false, reason: 'refunded' });
+      });
+    });
+    vault.activateLicense('x');
+    vault.deactivateLicense();
+    assert.equal(vault.isPro(), false);
+    var res = vault.sanitize('see corp.example', { companyDomains: ['corp.example'] });
+    assert.equal(res.proGatedCustomRules, 1);
+  });
+});

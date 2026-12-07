@@ -1,0 +1,348 @@
+'use strict';
+
+// MCP server tests. Each session loads a fresh bin/pasteshield-mcp.js (own vault, license and framing
+// state), feeds JSON-RPC through a fake stdin and reads the replies written to stdout. The Gumroad API
+// is the fake one; the real entry point is also started once as a child process.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+var EventEmitter = require('node:events');
+
+var h = require('./helpers/harness');
+var F = require('./helpers/fixtures');
+var gumroadFake = require('./helpers/fake-gumroad');
+
+var KEYS = gumroadFake.KEYS;
+var SCRATCH = h.scratchDir('mcp');
+var VERSION = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'package.json'), 'utf8')).version;
+
+delete process.env.PASTESHIELD_LICENSE; // the developer's own key must never change test results
+
+/** Splits stdout into JSON-RPC messages, newline-delimited or Content-Length framed (byte lengths). */
+function parseMessages(text) {
+  var buf = Buffer.from(text, 'utf8');
+  var out = [];
+  while (buf.length) {
+    var head = /^Content-Length: (\d+)\r\n\r\n/.exec(buf.toString('latin1', 0, Math.min(buf.length, 64)));
+    if (head) {
+      var end = head[0].length + Number(head[1]);
+      if (buf.length < end) break;
+      out.push(JSON.parse(buf.slice(head[0].length, end).toString('utf8')));
+      buf = buf.slice(end);
+    } else {
+      var nl = buf.indexOf('\n');
+      if (nl === -1) break;
+      out.push(JSON.parse(buf.slice(0, nl).toString('utf8')));
+      buf = buf.slice(nl + 1);
+    }
+  }
+  return out;
+}
+
+/** Runs `fn(io)` against a fresh server instance; io.replies(n) waits for n replies. */
+function session(fn) {
+  var mcp = h.loadFresh(h.MCP_PATH);
+  var stdin = new EventEmitter();
+  mcp.startMcpServer(stdin);
+  return h.captureOutput(function (capture) {
+    var io = {
+      chunk: function (data) { stdin.emit('data', data); },
+      write: function (text) { stdin.emit('data', Buffer.from(text, 'utf8')); },
+      send: function (msg) { io.write(JSON.stringify(msg) + '\n'); },
+      call: function (id, name, args) {
+        io.send({ jsonrpc: '2.0', id: id, method: 'tools/call', params: { name: name, arguments: args } });
+      },
+      raw: function () { return capture.stdout; },
+      replies: async function (n) {
+        await capture.until(function () { return parseMessages(capture.stdout).length >= n; });
+        return parseMessages(capture.stdout);
+      }
+    };
+    return fn(io);
+  });
+}
+
+function toolPayload(reply) {
+  return JSON.parse(reply.result.content[0].text);
+}
+
+function framed(msg) {
+  var body = JSON.stringify(msg);
+  return 'Content-Length: ' + Buffer.byteLength(body, 'utf8') + '\r\n\r\n' + body;
+}
+
+test.describe('JSON-RPC protocol', function () {
+  test('initialize echoes the client protocol version (default 2024-11-05) and names the server', async function () {
+    await session(async function (io) {
+      io.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+      io.send({ jsonrpc: '2.0', id: 2, method: 'initialize' });
+      var replies = await io.replies(2);
+      assert.deepEqual(replies[0], {
+        jsonrpc: '2.0',
+        id: 1,
+        result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'pasteshield-mcp', version: VERSION } }
+      });
+      assert.equal(replies[1].result.protocolVersion, '2024-11-05');
+    });
+  });
+
+  test('ping, tools/list and unknown methods', async function () {
+    await session(async function (io) {
+      io.send({ jsonrpc: '2.0', id: 'a', method: 'ping' });
+      io.send({ jsonrpc: '2.0', id: 'b', method: 'tools/list' });
+      io.send({ jsonrpc: '2.0', id: 'c', method: 'resources/list' });
+      var replies = await io.replies(3);
+      assert.deepEqual(replies[0], { jsonrpc: '2.0', id: 'a', result: {} });
+      var tools = replies[1].result.tools;
+      assert.deepEqual(tools.map(function (t) { return t.name; }), ['sanitize_snippet', 'restore_snippet', 'audit_workspace_secrets']);
+      assert.deepEqual(tools[0].inputSchema.required, ['text']);
+      assert.deepEqual(tools[1].inputSchema.required, ['text']);
+      assert.equal(tools[2].inputSchema.required, undefined);
+      assert.deepEqual(replies[2], { jsonrpc: '2.0', id: 'c', error: { code: -32601, message: 'Method not found: resources/list' } });
+    });
+  });
+
+  test('notifications, null ids, non-objects, malformed JSON and blank lines get no reply', async function () {
+    await session(async function (io) {
+      io.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+      io.send({ jsonrpc: '2.0', id: null, method: 'ping' });
+      io.write('42\nnull\n{oops\n\n   \n');
+      io.send({ jsonrpc: '2.0', id: 9, method: 'ping' });
+      var replies = await io.replies(1);
+      assert.deepEqual(replies, [{ jsonrpc: '2.0', id: 9, result: {} }]);
+    });
+  });
+
+  test('a line-delimited request split across chunks (bytes or strings) is answered once complete', async function () {
+    await session(async function (io) {
+      io.write('{"jsonrpc":"2.0","id":1,');
+      io.chunk('"method":"ping"}');
+      assert.equal(io.raw(), '', 'no reply before the newline');
+      io.write('\n');
+      assert.deepEqual(await io.replies(1), [{ jsonrpc: '2.0', id: 1, result: {} }]);
+    });
+  });
+
+  test('Content-Length framing: header and body may arrive in pieces, and replies use the same framing', async function () {
+    await session(async function (io) {
+      var request = framed({ jsonrpc: '2.0', id: 7, method: 'ping' });
+      var headerEnd = request.indexOf('\r\n\r\n');
+      io.write(request.slice(0, headerEnd + 2));
+      io.write(request.slice(headerEnd + 2, headerEnd + 10));
+      assert.equal(io.raw(), '', 'no reply before the whole body arrived');
+      io.write(request.slice(headerEnd + 10) + framed({ jsonrpc: '2.0', id: 8, method: 'ping' }));
+      var replies = await io.replies(2);
+      assert.deepEqual(replies.map(function (r) { return r.id; }), [7, 8]);
+      assert.ok(io.raw().startsWith('Content-Length: 36\r\n\r\n{"jsonrpc":"2.0","id":7,"result":{}}'));
+    });
+  });
+
+  test('Content-Length replies count bytes, not characters', async function () {
+    await session(async function (io) {
+      io.write(framed({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sanitize_snippet', arguments: { text: 'owner ' + F.EMAIL } } }));
+      io.write(framed({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'restore_snippet', arguments: { text: 'ünïcödé <EMAIL_1>' } } }));
+      var replies = await io.replies(2);
+      assert.equal(toolPayload(replies[1]).restoredText, 'ünïcödé ' + F.EMAIL);
+    });
+  });
+
+  test('a framed message with a bad length header or a non-JSON body is skipped', async function () {
+    await session(async function (io) {
+      io.write('Content-Length: abc\r\n\r\n' + 'Content-Length: 5\r\n\r\n{oops' + framed({ jsonrpc: '2.0', id: 3, method: 'ping' }));
+      assert.deepEqual(await io.replies(1), [{ jsonrpc: '2.0', id: 3, result: {} }]);
+    });
+  });
+
+  test('unknown tools and calls without params are reported as JSON-RPC errors', async function () {
+    await session(async function (io) {
+      io.call(1, 'nope', {});
+      io.send({ jsonrpc: '2.0', id: 2, method: 'tools/call' });
+      var replies = await io.replies(2);
+      assert.deepEqual(replies[0].error, { code: -32603, message: 'Unknown tool: nope' });
+      assert.deepEqual(replies[1].error, { code: -32603, message: 'Unknown tool: undefined' });
+    });
+  });
+});
+
+test.describe('sanitize_snippet and restore_snippet', function () {
+  test('redact into the session vault and restore from it', async function () {
+    await session(async function (io) {
+      io.call(1, 'sanitize_snippet', { text: 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nowner ' + F.EMAIL + ' at 10.1.2.3' });
+      io.call(2, 'sanitize_snippet', { text: 'cc ops@example.net at 10.9.9.9', redactEmails: false, redactInternalIps: false });
+      io.call(3, 'restore_snippet', { text: 'key=<OPENAI_KEY_1> to <EMAIL_1>, unknown <EMAIL_7>' });
+      io.send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sanitize_snippet' } });
+      io.call(5, 'restore_snippet', {});
+      var replies = await io.replies(5);
+      var first = toolPayload(replies[0]);
+      assert.equal(first.sanitizedText, 'OPENAI_API_KEY=<OPENAI_KEY_1>\nowner <EMAIL_1> at <INTERNAL_IP_1>');
+      assert.equal(first.redactionCount, 3);
+      assert.equal(first.proActive, false);
+      assert.equal(first.activeVaultPlaceholders, 3);
+      var second = toolPayload(replies[1]);
+      assert.equal(second.sanitizedText, 'cc ops@example.net at 10.9.9.9');
+      assert.equal(second.activeVaultPlaceholders, 3);
+      assert.deepEqual(toolPayload(replies[2]), {
+        restoredText: 'key=' + F.OPENAI_KEY + ' to ' + F.EMAIL + ', unknown <EMAIL_7>',
+        restoredCount: 2,
+        unresolvedPlaceholders: ['<EMAIL_7>']
+      });
+      assert.equal(toolPayload(replies[3]).sanitizedText, '');
+      assert.equal(toolPayload(replies[4]).restoredText, '');
+    });
+  });
+
+  test('Pro rules need a verified license; a verified key is not re-checked on every call', async function () {
+    var gumroad = gumroadFake.createFakeGumroad();
+    await h.withFetch(gumroad.fetch, function () {
+      return session(async function (io) {
+        var args = { text: 'HOST=api.corp.example TCK-42', companyDomains: ['corp.example'], customPatterns: ['TICKET::TCK-\\d+'] };
+        io.call(1, 'sanitize_snippet', args);
+        io.call(2, 'sanitize_snippet', Object.assign({ licenseKey: KEYS.UNKNOWN }, args));
+        io.call(3, 'sanitize_snippet', Object.assign({ licenseKey: KEYS.PRO }, args));
+        io.call(4, 'sanitize_snippet', Object.assign({ licenseKey: KEYS.PRO }, args));
+        var replies = (await io.replies(4)).map(toolPayload);
+        assert.deepEqual(replies.map(function (r) { return [r.proActive, r.sanitizedText]; }), [
+          [false, 'HOST=api.corp.example TCK-42'],
+          [false, 'HOST=api.corp.example TCK-42'],
+          [true, 'HOST=<COMPANY_DOMAIN_1> <TICKET_1>'],
+          [true, 'HOST=<COMPANY_DOMAIN_1> <TICKET_1>']
+        ]);
+      });
+    });
+    assert.deepEqual(gumroad.calls.map(function (c) { return [c.form.license_key, c.form.product_permalink]; }), [
+      [KEYS.UNKNOWN, 'pasteshield-pro'],
+      [KEYS.UNKNOWN, 'craftleaf-all-access'],
+      [KEYS.PRO, 'pasteshield-pro']
+    ]);
+  });
+
+  test('$PASTESHIELD_LICENSE unlocks Pro without a licenseKey argument', async function () {
+    await h.withFetch(gumroadFake.createFakeGumroad().fetch, function () {
+      return h.withEnv({ PASTESHIELD_LICENSE: KEYS.ALL_ACCESS }, function () {
+        return session(async function (io) {
+          io.call(1, 'sanitize_snippet', { text: 'db.acme.internal', companyDomains: ['acme.internal'] });
+          var reply = toolPayload((await io.replies(1))[0]);
+          assert.equal(reply.proActive, true);
+          assert.equal(reply.sanitizedText, '<COMPANY_DOMAIN_1>');
+        });
+      });
+    });
+  });
+});
+
+test.describe('audit_workspace_secrets', function () {
+  function workspace(label) {
+    var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, label + '-')), {
+      'app/.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nOWNER=' + F.EMAIL + '\nHOST=10.1.2.3\n',
+      'app/deploy.yaml': 'ingress: https://billing.corp.example/settle\nticket: FINOPS-4096\n',
+      'node_modules/pkg/index.js': 'const k = "' + F.GITHUB_PAT + '";',
+      '.git/config': 'url = ' + F.DB_URI,
+      'logo.png': 'PNG\u0000' + F.AWS_ACCESS_KEY
+    });
+    fs.writeFileSync(path.join(dir, 'big.log'), 'x'.repeat(512 * 1024) + F.AWS_ACCESS_KEY);
+    return dir;
+  }
+
+  test('reports masked credential findings and skips dependencies, VCS data, binaries and big files', async function () {
+    var dir = workspace('audit');
+    await session(async function (io) {
+      io.call(1, 'audit_workspace_secrets', { targetPath: dir });
+      var reply = (await io.replies(1))[0];
+      var audit = toolPayload(reply);
+      assert.equal(audit.scannedFiles, 3);
+      assert.equal(audit.proActive, false);
+      assert.deepEqual(audit.findings, [{
+        file: path.join('app', '.env'),
+        category: 'OPENAI_KEY',
+        severity: 'CRITICAL',
+        maskedPreview: 'sk-p••••••••789',
+        placeholder: '<OPENAI_KEY_1>'
+      }]);
+      assert.equal(audit.findingsCount, 1);
+      assert.match(audit.proUpgradeNote, /extensions\/pasteshield\//);
+      assert.ok(!reply.result.content[0].text.includes(F.OPENAI_KEY), 'raw secrets never leave the server');
+    });
+  });
+
+  test('with a verified license also reports company domains and custom patterns', async function () {
+    var dir = workspace('audit-pro');
+    var gumroad = gumroadFake.createFakeGumroad();
+    await h.withFetch(gumroad.fetch, function () {
+      return session(async function (io) {
+        io.call(1, 'audit_workspace_secrets', {
+          targetPath: path.join(dir, 'app'),
+          licenseKey: KEYS.PRO,
+          companyDomains: ['corp.example'],
+          customPatterns: ['CORP_TICKET::FINOPS-\\d{4}']
+        });
+        io.call(2, 'audit_workspace_secrets', { targetPath: path.join(dir, 'app'), companyDomains: 'not-a-list', customPatterns: 'nope' });
+        var replies = (await io.replies(2)).map(toolPayload);
+        assert.equal(replies[0].proActive, true);
+        assert.deepEqual(replies[0].findings.map(function (f) { return [f.file, f.category]; }).sort(), [
+          [path.join('.env'), 'OPENAI_KEY'],
+          [path.join('deploy.yaml'), 'COMPANY_DOMAIN'],
+          [path.join('deploy.yaml'), 'CORP_TICKET']
+        ]);
+        assert.equal(replies[1].proActive, true, 'the session license carries over to later audits');
+        assert.deepEqual(replies[1].findings.map(function (f) { return f.category; }), ['OPENAI_KEY']);
+      });
+    });
+  });
+
+  test('audits a single file, the working directory by default, and nothing for a missing path', async function () {
+    var dir = workspace('audit-targets');
+    await h.withReplaced(process, 'cwd', function () { return path.join(dir, 'app'); }, function () {
+      return session(async function (io) {
+        io.call(1, 'audit_workspace_secrets', { targetPath: path.join(dir, 'app', '.env') });
+        io.call(2, 'audit_workspace_secrets', {});
+        io.call(3, 'audit_workspace_secrets', { targetPath: path.join(dir, 'missing') });
+        var replies = (await io.replies(3)).map(toolPayload);
+        assert.deepEqual(replies[0].findings.map(function (f) { return f.file; }), ['.env']);
+        assert.equal(replies[1].scannedFiles, 2);
+        assert.equal(replies[2].scannedFiles, 0);
+        assert.deepEqual(replies[2].findings, []);
+      });
+    });
+  });
+
+  test('skips files it cannot read', async function () {
+    var dir = workspace('audit-unreadable');
+    var locked = path.join(dir, 'app', '.env');
+    var realRead = fs.readFileSync;
+    await h.withReplaced(fs, 'readFileSync', function (file) {
+      if (file === locked) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      return realRead.apply(fs, arguments);
+    }, function () {
+      return session(async function (io) {
+        io.call(1, 'audit_workspace_secrets', { targetPath: dir });
+        var audit = toolPayload((await io.replies(1))[0]);
+        assert.equal(audit.scannedFiles, 3);
+        assert.equal(audit.findingsCount, 0);
+      });
+    });
+  });
+
+  test('stops after 200 files', async function () {
+    var dir = fs.mkdtempSync(path.join(SCRATCH, 'many-'));
+    for (var i = 0; i < 205; i++) fs.writeFileSync(path.join(dir, 'f' + i + '.txt'), 'x');
+    await session(async function (io) {
+      io.call(1, 'audit_workspace_secrets', { targetPath: dir });
+      assert.equal(toolPayload((await io.replies(1))[0]).scannedFiles, 200);
+    });
+  });
+});
+
+test('the stdio entry point (Docker / Smithery: node bin/pasteshield-mcp.js) serves requests until stdin closes', function () {
+  var res = h.runNode([h.MCP_PATH], {
+    input: [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sanitize_snippet', arguments: { text: 'k=' + F.OPENAI_KEY } } }
+    ].map(function (m) { return JSON.stringify(m); }).join('\n') + '\n'
+  });
+  assert.equal(res.status, 0);
+  var replies = parseMessages(res.stdout);
+  assert.equal(replies[0].result.serverInfo.name, 'pasteshield-mcp');
+  assert.equal(toolPayload(replies[1]).sanitizedText, 'k=<OPENAI_KEY_1>');
+});
