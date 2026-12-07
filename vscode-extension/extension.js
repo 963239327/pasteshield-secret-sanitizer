@@ -58,7 +58,7 @@ function shouldNotify() {
   return cfg.get('showNotificationSummary', true);
 }
 
-async function promptProUpgrade(featureTitle) {
+async function promptProUpgrade(featureTitle, utmContent) {
   var choice = await vscode.window.showInformationMessage(
     featureTitle + ' unlocks with PasteShield Pro ($9 Solo / $29 5-Seat Team Policy Pack, one-time Gumroad license) or CraftLeaf All-Access ($19).',
     'Activate License Key',
@@ -68,9 +68,9 @@ async function promptProUpgrade(featureTitle) {
   if (choice === 'Activate License Key') {
     await vscode.commands.executeCommand('pasteshield.activateProLicense');
   } else if (choice === 'Get Pro ($9) / Team ($29)') {
-    await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_PORTAL_URL + '&utm_content=pro_gate'));
+    await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_PORTAL_URL + '&utm_content=' + utmContent));
   } else if (choice === 'All-Access Pass ($19)') {
-    await vscode.env.openExternal(vscode.Uri.parse(ALL_ACCESS_PORTAL_URL + '&utm_content=pro_gate'));
+    await vscode.env.openExternal(vscode.Uri.parse(ALL_ACCESS_PORTAL_URL + '&utm_content=' + utmContent));
   }
 }
 
@@ -220,7 +220,7 @@ function activate(context) {
         'Activate Pro ($9)'
       );
       if (act === 'Activate Pro ($9)') {
-        await promptProUpgrade('Custom Regex & Company Domain Rules');
+        await promptProUpgrade('Custom Regex & Company Domain Rules', 'pro_gate_rules');
       }
       return;
     }
@@ -397,7 +397,7 @@ function activate(context) {
   // 3d. Initialize Team .pasteshield.json Policy & Git Pre-Commit Hook
   var initTeamPolicyCmd = vscode.commands.registerCommand('pasteshield.initTeamPolicy', async function () {
     if (!vault.isPro()) {
-      await promptProUpgrade('Team .pasteshield.json Policy & Git Pre-Commit Gate ($29 5-Seat Team Pack / $9 Solo Pro)');
+      await promptProUpgrade('Team .pasteshield.json Policy & Git Pre-Commit Gate ($29 5-Seat Team Pack / $9 Solo Pro)', 'pro_gate_team');
       return;
     }
     var starterPolicy = JSON.stringify({
@@ -459,7 +459,7 @@ function activate(context) {
 
     if (rawInput === undefined) return;
     if (!rawInput.trim()) {
-      await promptProUpgrade('PasteShield Pro');
+      await promptProUpgrade('PasteShield Pro', 'pro_gate_activate');
       return;
     }
 
@@ -490,7 +490,7 @@ function activate(context) {
   // 5. [Pro] Export Multi-File Sanitized AI Markdown Context Pack
   var exportContextPackCmd = vscode.commands.registerCommand('pasteshield.exportContextPack', async function (clickedUri) {
     if (!vault.isPro()) {
-      await promptProUpgrade('Multi-File Sanitized AI Context Pack');
+      await promptProUpgrade('Multi-File Sanitized AI Context Pack', 'pro_gate_pack');
       return;
     }
 
@@ -612,12 +612,41 @@ function activate(context) {
   });
 
   // 6. [Pro] Scan Workspace / Git Diff for Secret Leaks
-  var scanSecretLeaksCmd = vscode.commands.registerCommand('pasteshield.scanSecretLeaks', async function () {
-    if (!vault.isPro()) {
-      await promptProUpgrade('Workspace & Git Diff Secret Leak Audit');
+  // Free users get a preview (how many secrets, in which files); the line-by-line report is Pro (experiment #1).
+  async function showScanPreview(targets) {
+    var previewVault = PasteShieldCore.createVault();
+    var options = getSanitizerOptions(vault);
+    var total = 0;
+    var hits = [];
+    for (var t = 0; t < targets.length; t++) {
+      var res = previewVault.sanitize(targets[t].content, options);
+      if (res.totalRedactions > 0) {
+        total += res.totalRedactions;
+        hits.push(targets[t].path + ' (' + Object.keys(res.countsByCategory).join(', ') + ')');
+      }
+    }
+    if (total === 0) {
+      vscode.window.showInformationMessage(
+        'PasteShield: No secrets found by the built-in detectors in ' + targets.length +
+          ' target(s). PasteShield Pro also checks your company domains and custom regex rules.'
+      );
       return;
     }
+    var pick = await vscode.window.showWarningMessage(
+      'PasteShield found ' + total + ' potential secret(s) in ' + hits.length + ' of ' + targets.length + ' target(s): ' +
+        hits.slice(0, 3).join('; ') + (hits.length > 3 ? '; +' + (hits.length - 3) + ' more' : '') +
+        '. PasteShield Pro opens the full masked report with every file, line and severity.',
+      'Full Report — Pro ($9)',
+      'Activate License Key'
+    );
+    if (pick === 'Full Report — Pro ($9)') {
+      await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_PORTAL_URL + '&utm_content=scan_preview'));
+    } else if (pick === 'Activate License Key') {
+      await vscode.commands.executeCommand('pasteshield.activateProLicense');
+    }
+  }
 
+  var scanSecretLeaksCmd = vscode.commands.registerCommand('pasteshield.scanSecretLeaks', async function () {
     var wsFolder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
     if (!wsFolder) {
       vscode.window.showWarningMessage('PasteShield: Open a workspace folder first to run a Secret Leak Audit.');
@@ -637,7 +666,7 @@ function activate(context) {
           id: 'workspace'
         }
       ],
-      { placeHolder: 'PasteShield Pro: Choose Secret Leak Scan Scope' }
+      { placeHolder: 'PasteShield: Choose Secret Leak Scan Scope' }
     );
     if (!scanChoice) return;
 
@@ -648,7 +677,7 @@ function activate(context) {
       var diffText = await execGitDiff(rootFs);
       targets = parseGitDiffByFile(diffText);
       if (targets.length === 0) {
-        vscode.window.showInformationMessage('PasteShield Pro: No uncommitted added lines found in git diff.');
+        vscode.window.showInformationMessage('PasteShield: No uncommitted added lines found in git diff.');
         return;
       }
     } else {
@@ -670,6 +699,11 @@ function activate(context) {
           });
         } catch (_e) {}
       }
+    }
+
+    if (!vault.isPro()) {
+      await showScanPreview(targets);
+      return;
     }
 
     var report = vault.buildSecretAuditReport(targets, getSanitizerOptions(vault));
@@ -724,7 +758,7 @@ function activate(context) {
       },
       {
         label: '$(shield) Scan Workspace / Git Diff for Secret Leaks',
-        description: isPro ? 'Pro Active' : 'Pro ($9 Solo / $29 Team)',
+        description: isPro ? 'Pro Active' : 'Free preview · full report with Pro',
         cmd: 'pasteshield.scanSecretLeaks'
       },
       {

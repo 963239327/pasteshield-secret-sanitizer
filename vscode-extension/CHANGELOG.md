@@ -2,6 +2,12 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.2] - 2026-12-07
+
+### Changed
+- **Free Secret Leak Scan preview**: `PasteShield: Scan Workspace / Git Diff for Secret Leaks` now runs for everyone. Free users see how many potential secrets the built-in detectors found and in which files (values stay masked); PasteShield Pro opens the full Markdown report with every file, line and severity, plus your company domains and custom rules.
+- Upgrade links now say which prompt they came from, so we can tell which Pro features people actually want (no tracking inside the extension; only the Gumroad link carries a `utm_content` tag).
+
 ## [1.2.1] - 2026-12-07
 
 ### Fixed

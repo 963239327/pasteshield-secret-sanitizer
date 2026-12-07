@@ -118,7 +118,7 @@ test('copy sanitized selection: Free users with custom rules get the built-in re
   await app.vscode.run('pasteshield.copySanitizedSelection');
   assert.match(app.vscode.shown.info[0], /1 built-in redaction\(s\)\. \(1 custom rule\(s\) in settings require PasteShield Pro\.\)/);
   assert.match(app.vscode.shown.info[1], /Custom Regex & Company Domain Rules unlocks with PasteShield Pro/);
-  assert.match(app.vscode.shown.external[0], /utm_content=pro_gate$/);
+  assert.match(app.vscode.shown.external[0], /utm_content=pro_gate_rules$/);
 
   app.vscode.shown.info.length = 0;
   await app.vscode.run('pasteshield.copySanitizedSelection');
@@ -134,12 +134,12 @@ test('the Pro offer: activate a key, buy Pro, buy All-Access, or dismiss', async
 
   app.vscode.answers.info.push('All-Access Pass ($19)');
   await app.vscode.run('pasteshield.exportContextPack');
-  assert.match(app.vscode.shown.external.pop(), /craftleaf-all-access\?.*utm_content=pro_gate$/);
+  assert.match(app.vscode.shown.external.pop(), /craftleaf-all-access\?.*utm_content=pro_gate_pack$/);
 
   app.vscode.answers.info.push(undefined);
-  await app.vscode.run('pasteshield.scanSecretLeaks');
+  await app.vscode.run('pasteshield.initTeamPolicy');
   assert.deepEqual(app.vscode.shown.external, []);
-  assert.match(app.vscode.shown.info.pop(), /Workspace & Git Diff Secret Leak Audit unlocks/);
+  assert.match(app.vscode.shown.info.pop(), /Team \.pasteshield\.json Policy .* unlocks/);
 });
 
 test('value milestones: a one-time Pro offer at 10 and 50 protected secrets, never for Pro users', async function () {
@@ -659,4 +659,56 @@ test('clear vault and the status bar menu', async function () {
   assert.equal(proMenu.items.length, 9);
   assert.match(proMenu.items[7].label, /Manage \/ Change Pro License Key/);
   assert.match(proMenu.options.placeHolder, /^PasteShield \(Pro\)/);
+});
+
+test('secret leak scan for Free users: a preview with counts and files, the full report is Pro', async function () {
+  var root = folder('scan-free', {
+    '.env': 'DB_PASSWORD=' + 'TestOnlyPass!9' + '\nAPI_KEY=' + F.OPENAI_KEY + '\n',
+    'a.js': 'const k = "' + F.GITHUB_PAT + '";\n',
+    'b.js': 'const k = "' + F.AWS_ACCESS_KEY + '";\n',
+    'c.js': 'const k = "' + F.STRIPE_KEY + '";\n',
+    'clean.txt': 'nothing here\n'
+  });
+  var names = ['.env', 'a.js', 'b.js', 'c.js', 'clean.txt'];
+  var app = await start({
+    workspaceFolders: [{ uri: uri(root) }],
+    findFiles: function () { return names.map(function (f) { return uri(path.join(root, f)); }); }
+  });
+  var workspace = function (items) { return items[1]; };
+
+  app.vscode.answers.pick.push(workspace);
+  app.vscode.answers.warning.push('Full Report — Pro ($9)');
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  var msg = app.vscode.shown.warning.pop();
+  assert.match(msg, /^PasteShield found 5 potential secret\(s\) in 4 of 5 target\(s\): \.env \(OPENAI_KEY, ENV_SECRET\); a\.js \(GITHUB_TOKEN\); b\.js \(AWS_ACCESS_KEY\); \+1 more\. PasteShield Pro opens/);
+  assert.doesNotMatch(msg, /TestOnly/);
+  assert.match(app.vscode.shown.external.pop(), /pasteshield-pro\?.*utm_content=scan_preview$/);
+  assert.equal(app.vscode.shown.documents.length, 0);
+
+  names = ['.env', 'clean.txt'];
+  app.vscode.answers.pick.push(workspace);
+  app.vscode.answers.warning.push('Activate License Key');
+  app.vscode.answers.input.push(undefined);
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.match(app.vscode.shown.warning.pop(), /in 1 of 2 target\(s\): \.env \(OPENAI_KEY, ENV_SECRET\)\. PasteShield Pro/);
+  assert.equal(app.vscode.shown.inputs.length, 1);
+
+  app.vscode.answers.pick.push(workspace);
+  app.vscode.answers.warning.push(undefined);
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.deepEqual(app.vscode.shown.external, []);
+
+  names = ['clean.txt'];
+  app.vscode.answers.pick.push(workspace);
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.match(app.vscode.shown.info.pop(), /No secrets found by the built-in detectors in 1 target\(s\)\. PasteShield Pro also checks/);
+
+  app.vscode.answers.pick.push(function (items) { return items[0]; });
+  await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
+    cb(null, 'diff --git a/x b/x\n+TOKEN=' + F.GITHUB_PAT + '\n');
+  }, async function () {
+    app.vscode.answers.warning.push(undefined);
+    await app.vscode.run('pasteshield.scanSecretLeaks');
+  });
+  assert.match(app.vscode.shown.warning.pop(), /in 1 of 1 target\(s\): x \(git diff \+\) \(GITHUB_TOKEN\)/);
 });

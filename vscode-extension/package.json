@@ -2,7 +2,7 @@
   "name": "pasteshield-ai-secret-sanitizer",
   "displayName": "PasteShield — AI Prompt & Clipboard Secret Sanitizer",
   "description": "Reversible zero-cloud secret sanitizer for ChatGPT, Claude, Cursor & Copilot prompts. Redacts API keys, JWTs, DB URIs & internal domains into <OPENAI_KEY_1> tokens with 1-hotkey AI reply auto-unmask (Cmd+Alt+V), hover previews & .pasteshield.json team policies.",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "publisher": "craftleaf-studio",
   "license": "MIT",
   "icon": "icon.png",
@@ -217,7 +217,7 @@
           "default": 250,
           "minimum": 10,
           "maximum": 2000,
-          "description": "[Pro] Maximum number of workspace files scanned during Workspace Secret Leak Audit."
+          "description": "Maximum number of workspace files scanned by the Secret Leak Audit (free preview and Pro report)."
         }
       }
     }

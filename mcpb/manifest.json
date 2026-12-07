@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "pasteshield-secret-sanitizer",
   "display_name": "PasteShield Reversible Secret Sanitizer",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Reversible local secret sanitizer & placeholder vault for AI coding prompts (zero cloud uploads).",
   "author": {
     "name": "CraftLeaf Studio",

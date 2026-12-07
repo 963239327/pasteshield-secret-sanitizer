@@ -54,7 +54,7 @@
 | `PasteShield: Restore Original Values from Clipboard / Selection` | `Cmd+Alt+R` | `Ctrl+Alt+R` | Free |
 | `PasteShield: Restore Placeholders from Session Vault` | Command Palette | Command Palette | Free |
 | `PasteShield: Export Multi-File Sanitized AI Markdown Context Pack` | Explorer / Palette | Explorer / Palette | **Pro** |
-| `PasteShield: Scan Workspace / Git Diff for Secret Leaks` | Command Palette | Command Palette | **Pro** |
+| `PasteShield: Scan Workspace / Git Diff for Secret Leaks` | Command Palette | Command Palette | Free preview · **Pro** report |
 | `PasteShield: Activate Pro License Key` | Command Palette | Command Palette | **Pro** |
 
 ---
@@ -65,7 +65,7 @@ Upgrade once with a lifetime Gumroad license key (from PasteShield Pro or the Cr
 
 - **Custom Regex & Company Domain Rules (`pasteshield.companyDomains` / `pasteshield.customPatterns`)**: Automatically redact internal hostnames (`*.corp.acme.internal` -> `<COMPANY_DOMAIN_1>`), Jira/Linear project codes, customer IDs, or proprietary token formats.
 - **Multi-File Sanitized AI Markdown Context Pack**: Bundle all open editor tabs or any Explorer folder into one LLM-ready Markdown prompt where shared secrets receive identical cross-file placeholders.
-- **Workspace & Git Diff Secret Leak Audit Report**: Scan uncommitted `git diff` lines or your entire workspace and generate a masked severity audit table before pushing commits.
+- **Workspace & Git Diff Secret Leak Audit Report**: Scan uncommitted `git diff` lines or your entire workspace and generate a masked severity audit table before pushing commits. Free users can run the same scan and see how many secrets were found and in which files.
 
 Live Interactive Browser Playground & Pro Keys: [https://963239327.github.io/craftleaf-studio/extensions/pasteshield/](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/)
 

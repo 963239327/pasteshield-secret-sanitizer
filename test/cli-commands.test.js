@@ -17,7 +17,7 @@ var cli = require('../bin/pasteshield-cli');
 
 var KEYS = gumroadFake.KEYS;
 var SCRATCH = h.scratchDir('cli');
-var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro';
+var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=cli&utm_medium=terminal&utm_campaign=pasteshield_cli';
 
 delete process.env.PASTESHIELD_LICENSE; // the developer's own key must never change test results
 
