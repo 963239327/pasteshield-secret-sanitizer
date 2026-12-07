@@ -180,9 +180,11 @@ test.describe('sanitize_snippet and restore_snippet', function () {
       assert.equal(first.redactionCount, 3);
       assert.equal(first.proActive, false);
       assert.equal(first.activeVaultPlaceholders, 3);
+      assert.deepEqual(first.categoriesDetected, { OPENAI_KEY: 1, EMAIL: 1, INTERNAL_IP: 1 }, '#3');
       var second = toolPayload(replies[1]);
       assert.equal(second.sanitizedText, 'cc ops@example.net at 10.9.9.9');
       assert.equal(second.activeVaultPlaceholders, 3);
+      assert.deepEqual(second.categoriesDetected, {}, '#3');
       assert.deepEqual(toolPayload(replies[2]), {
         restoredText: 'key=' + F.OPENAI_KEY + ' to ' + F.EMAIL + ', unknown <EMAIL_7>',
         restoredCount: 2,

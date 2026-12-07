@@ -105,7 +105,7 @@ async function handleToolCall(params) {
       redactionCount: res.totalRedactions,
       proActive: res.proActive,
       activeVaultPlaceholders: sessionVault.size(),
-      categoriesDetected: res.summary
+      categoriesDetected: res.countsByCategory
     };
     return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
   }
