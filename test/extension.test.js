@@ -1,0 +1,662 @@
+'use strict';
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+var cp = require('node:child_process');
+
+var h = require('./helpers/harness');
+var F = require('./helpers/fixtures');
+var gumroad = require('./helpers/fake-gumroad');
+var fv = require('./helpers/fake-vscode');
+
+var KEYS = gumroad.KEYS;
+var LICENSE_KEY = 'pasteshield.proLicenseKey';
+var COUNT_KEY = 'pasteshield.totalProtectedCount';
+var MILESTONE_KEY = 'pasteshield.lastMilestoneShown';
+var SCRATCH = h.scratchDir('extension');
+var SECRET_TEXT = 'key = "' + F.OPENAI_KEY + '"\n';
+var FIVE_SECRETS = [F.OPENAI_KEY, F.AWS_ACCESS_KEY, F.GITHUB_PAT, F.STRIPE_KEY, F.SLACK_TOKEN].join('\n');
+
+/** Activates a fresh copy of the extension. `opts.key` is a saved license key, checked with the fake Gumroad API. */
+async function start(setup, opts) {
+  opts = opts || {};
+  var vscode = fv.createVscode(setup);
+  var ext = fv.loadExtension(vscode);
+  var context = fv.createContext(opts.globalState);
+  if (opts.key) context.store.set(LICENSE_KEY, opts.key);
+  await h.withFetch(opts.fetch || gumroad.createFakeGumroad().fetch, async function () {
+    ext.activate(context);
+    await fv.settle();
+    await fv.settle();
+  });
+  return { vscode: vscode, ext: ext, context: context };
+}
+
+function folder(name, files) {
+  var dir = path.join(SCRATCH, name);
+  fs.mkdirSync(dir, { recursive: true });
+  h.writeTree(dir, files || {});
+  return dir;
+}
+
+function uri(p) {
+  return { fsPath: p, scheme: 'file' };
+}
+
+/** Puts a secret into the session vault by copying it, and returns its placeholder. */
+async function vaultSecret(app) {
+  var saved = app.vscode.window.activeTextEditor;
+  app.vscode.window.activeTextEditor = fv.createEditor(SECRET_TEXT);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  app.vscode.window.activeTextEditor = saved;
+  app.vscode.shown.info.length = 0;
+  return app.vscode.clipboard.text.match(/<[A-Z_]+_1>/)[0];
+}
+
+test('activate registers every command, the hover provider and a status bar item', async function () {
+  var app = await start();
+  assert.equal(app.context.subscriptions.length, 13);
+  assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
+  assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
+  assert.equal(app.vscode.window.statusBar.visible, true);
+  assert.equal(app.ext.deactivate(), undefined);
+});
+
+test('a saved license key is checked on start: valid keeps Pro, invalid is removed, a network error keeps it', async function () {
+  var pro = await start({}, { key: KEYS.PRO });
+  assert.match(pro.vscode.window.statusBar.text, /PasteShield Pro/);
+  assert.match(pro.vscode.window.statusBar.tooltip, /Pro Unlocked/);
+  assert.equal(pro.context.store.get(LICENSE_KEY), KEYS.PRO);
+
+  var bad = await start({}, { key: KEYS.UNKNOWN });
+  assert.equal(bad.context.store.get(LICENSE_KEY), '');
+
+  var offline = await start({}, {
+    key: KEYS.PRO,
+    fetch: function () { return Promise.reject(new Error('offline')); }
+  });
+  assert.equal(offline.context.store.get(LICENSE_KEY), KEYS.PRO);
+  assert.doesNotMatch(offline.vscode.window.statusBar.text, /Pro/);
+});
+
+test('copy sanitized selection: needs an editor, copies the selection or the document', async function () {
+  var app = await start({ config: { showNotificationSummary: true } }, { globalState: { [COUNT_KEY]: 'not a number', [MILESTONE_KEY]: 'x' } });
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.shown.warning[0], /Open a text editor first/);
+
+  app.vscode.window.activeTextEditor = fv.createEditor('plain text\n' + SECRET_TEXT, [0, 5]);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(app.vscode.clipboard.text, 'plain');
+  assert.match(app.vscode.shown.info.pop(), /Copied selection \(no secrets detected\)/);
+
+  app.vscode.window.activeTextEditor = fv.createEditor(SECRET_TEXT);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.clipboard.text, /<OPENAI_KEY_1>/);
+  assert.match(app.vscode.shown.info.pop(), /Copied sanitized document \(1 secret\(s\) -> <OPENAI_KEY_1>\)\. Safe to paste/);
+  assert.equal(app.context.store.get(COUNT_KEY), 1);
+  assert.match(app.vscode.window.statusBar.text, /\(1\)$/);
+  assert.match(app.vscode.window.statusBar.tooltip, /Cumulative Secrets Protected Locally: 1/);
+
+  app.vscode.window.activeTextEditor = fv.createEditor(FIVE_SECRETS);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.shown.info.pop(), /secret\(s\) -> (<[A-Z_]+_\d+>, ){3}<[A-Z_]+_\d+>…\)/);
+});
+
+test('copy sanitized selection: notifications can be turned off', async function () {
+  var app = await start({ config: { showNotificationSummary: false, customPatterns: null }, editor: fv.createEditor(SECRET_TEXT) });
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.clipboard.text, /<OPENAI_KEY_1>/);
+  assert.deepEqual(app.vscode.shown.info, []);
+});
+
+test('copy sanitized selection: Free users with custom rules get the built-in redactions and a Pro offer', async function () {
+  var config = { customPatterns: [{ name: 'CORP_TICKET', pattern: 'SEC-[0-9]{4}' }], companyDomains: null };
+  var app = await start({ config: config, editor: fv.createEditor(SECRET_TEXT + 'SEC-1234\n') });
+  app.vscode.answers.info.push('Activate Pro ($9)', 'Get Pro ($9) / Team ($29)');
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.shown.info[0], /1 built-in redaction\(s\)\. \(1 custom rule\(s\) in settings require PasteShield Pro\.\)/);
+  assert.match(app.vscode.shown.info[1], /Custom Regex & Company Domain Rules unlocks with PasteShield Pro/);
+  assert.match(app.vscode.shown.external[0], /utm_content=pro_gate$/);
+
+  app.vscode.shown.info.length = 0;
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(app.vscode.shown.info.length, 1);
+});
+
+test('the Pro offer: activate a key, buy Pro, buy All-Access, or dismiss', async function () {
+  var app = await start({ config: { customPatterns: ['SEC-[0-9]{4}'] } });
+  app.vscode.answers.info.push('Activate License Key');
+  app.vscode.answers.input.push(undefined);
+  await app.vscode.run('pasteshield.initTeamPolicy');
+  assert.equal(app.vscode.shown.inputs.length, 1);
+
+  app.vscode.answers.info.push('All-Access Pass ($19)');
+  await app.vscode.run('pasteshield.exportContextPack');
+  assert.match(app.vscode.shown.external.pop(), /craftleaf-all-access\?.*utm_content=pro_gate$/);
+
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.deepEqual(app.vscode.shown.external, []);
+  assert.match(app.vscode.shown.info.pop(), /Workspace & Git Diff Secret Leak Audit unlocks/);
+});
+
+test('value milestones: a one-time Pro offer at 10 and 50 protected secrets, never for Pro users', async function () {
+  var editor = fv.createEditor(SECRET_TEXT);
+  var app = await start({ editor: editor }, { globalState: { [COUNT_KEY]: 9 } });
+  app.vscode.answers.info.push('Get Pro Key ($9)');
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.shown.info[0], /has protected 10 secrets locally/);
+  assert.match(app.vscode.shown.external[0], /utm_content=milestone_10$/);
+  assert.equal(app.context.store.get(MILESTONE_KEY), 10);
+  assert.equal(app.vscode.shown.info.length, 1);
+
+  app.context.store.set(COUNT_KEY, 49);
+  app.vscode.answers.info.push('Activate License Key');
+  app.vscode.answers.input.push(undefined);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.match(app.vscode.shown.info[1], /has protected 50 secrets/);
+  assert.equal(app.vscode.shown.inputs.length, 1);
+
+  app.context.store.set(MILESTONE_KEY, 0);
+  app.vscode.answers.info.push("Don't Remind Me");
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(app.context.store.get(MILESTONE_KEY), 999999);
+
+  app.context.store.set(MILESTONE_KEY, 0);
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(app.context.store.get(MILESTONE_KEY), 50);
+
+  var pro = await start({ editor: fv.createEditor(SECRET_TEXT) }, { key: KEYS.PRO, globalState: { [COUNT_KEY]: 9 } });
+  await pro.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(pro.context.store.get(COUNT_KEY), 10);
+  assert.match(pro.vscode.shown.info[0], /Copied sanitized document/);
+});
+
+test('sanitize current editor: needs an editor, reports clean text, redacts in place', async function () {
+  var app = await start();
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.match(app.vscode.shown.warning[0], /No active editor/);
+
+  app.vscode.window.activeTextEditor = fv.createEditor('nothing here', [0, 7]);
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.match(app.vscode.shown.info.pop(), /No secrets detected in current selection\./);
+
+  app.vscode.window.activeTextEditor = fv.createEditor('nothing here');
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.match(app.vscode.shown.info.pop(), /No secrets detected in current editor\./);
+
+  var editor = fv.createEditor('x ' + SECRET_TEXT);
+  app.vscode.window.activeTextEditor = editor;
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.equal(editor.document.text, 'x key = "<OPENAI_KEY_1>"\n');
+  assert.match(app.vscode.shown.info.pop(), /Redacted 1 secret\(s\) in-place/);
+
+  var selected = fv.createEditor('a ' + F.AWS_ACCESS_KEY + ' b', [2, 2 + F.AWS_ACCESS_KEY.length]);
+  app.vscode.window.activeTextEditor = selected;
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.equal(selected.document.text, 'a <AWS_ACCESS_KEY_1> b');
+});
+
+test('sanitize current editor: quiet when notifications are off or a milestone was shown', async function () {
+  var app = await start({ config: { showNotificationSummary: false }, editor: fv.createEditor(SECRET_TEXT) });
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.deepEqual(app.vscode.shown.info, []);
+
+  var milestone = await start({ editor: fv.createEditor(SECRET_TEXT) }, { globalState: { [COUNT_KEY]: 9 } });
+  await milestone.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.equal(milestone.vscode.shown.info.length, 1);
+  assert.match(milestone.vscode.shown.info[0], /has protected 10 secrets/);
+});
+
+test('restore: an empty vault only warns', async function () {
+  var app = await start();
+  await app.vscode.run('pasteshield.restorePlaceholders');
+  assert.match(app.vscode.shown.warning[0], /Session vault is currently empty/);
+});
+
+test('restore: a selection with known placeholders is restored in place', async function () {
+  var app = await start();
+  var token = await vaultSecret(app);
+  var text = 'a ' + token + ' b';
+  var editor = fv.createEditor(text, [0, text.length]);
+  app.vscode.window.activeTextEditor = editor;
+  await app.vscode.run('pasteshield.restorePlaceholders');
+  assert.equal(editor.document.text, 'a ' + F.OPENAI_KEY + ' b');
+  assert.match(app.vscode.shown.info.pop(), /Restored 1 placeholder\(s\) in selection/);
+});
+
+test('restore: falls back from the selection to the document, then to the clipboard', async function () {
+  var app = await start();
+  var token = await vaultSecret(app);
+
+  // a selection with an unknown placeholder and a document with the known one
+  var doc = '<UNKNOWN_9> then ' + token;
+  var editor = fv.createEditor(doc, [0, 11]);
+  app.vscode.window.activeTextEditor = editor;
+  app.vscode.clipboard.text = '';
+  await app.vscode.run('pasteshield.restorePlaceholders');
+  assert.equal(editor.document.text, '<UNKNOWN_9> then ' + F.OPENAI_KEY);
+  assert.match(app.vscode.shown.info.pop(), /in active editor/);
+
+  // a selection without placeholders, a document with only unknown ones, a clipboard with the known one
+  app.vscode.window.activeTextEditor = fv.createEditor('plain <UNKNOWN_9>', [0, 5]);
+  app.vscode.clipboard.text = 'reply ' + token;
+  await app.vscode.run('pasteshield.restorePlaceholders');
+  assert.equal(app.vscode.clipboard.text, 'reply ' + F.OPENAI_KEY);
+  assert.match(app.vscode.shown.info.pop(), /inside your clipboard/);
+
+  // no editor, a clipboard with only unknown placeholders
+  app.vscode.window.activeTextEditor = undefined;
+  app.vscode.clipboard.text = 'reply <UNKNOWN_9>';
+  await app.vscode.run('pasteshield.restorePlaceholders');
+  assert.match(app.vscode.shown.info.pop(), /No matching session vault placeholders/);
+
+  // an editor without placeholders and an empty clipboard
+  app.vscode.window.activeTextEditor = fv.createEditor('plain');
+  app.vscode.clipboard.text = '';
+  await app.vscode.run('pasteshield.restorePlaceholders');
+  assert.match(app.vscode.shown.info.pop(), /No matching session vault placeholders/);
+});
+
+test('restore from clipboard: restores the clipboard first and offers to paste it', async function () {
+  var app = await start();
+  var token = await vaultSecret(app);
+  var editor = fv.createEditor('[]', [1, 1]);
+  app.vscode.window.activeTextEditor = editor;
+
+  app.vscode.clipboard.text = 'use ' + token;
+  app.vscode.answers.info.push('Paste at Cursor');
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(app.vscode.clipboard.text, 'use ' + F.OPENAI_KEY);
+  assert.equal(editor.document.text, '[use ' + F.OPENAI_KEY + ']');
+
+  app.vscode.clipboard.text = 'use ' + token;
+  app.vscode.answers.info.push('Paste at Cursor');
+  app.vscode.window.activeTextEditor = editor;
+  var before = editor.document.text;
+  app.vscode.answers.info[0] = function () {
+    app.vscode.window.activeTextEditor = undefined;
+    return 'Paste at Cursor';
+  };
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(editor.document.text, before);
+
+  app.vscode.window.activeTextEditor = editor;
+  app.vscode.clipboard.text = 'use ' + token;
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(editor.document.text, before);
+
+  app.vscode.window.activeTextEditor = undefined;
+  app.vscode.clipboard.text = 'use ' + token;
+  var shownBefore = app.vscode.shown.info.length;
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(app.vscode.clipboard.text, 'use ' + F.OPENAI_KEY);
+  assert.equal(app.vscode.shown.info.length, shownBefore);
+
+  app.vscode.clipboard.text = 'use <UNKNOWN_3>';
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.match(app.vscode.shown.info.pop(), /No matching session vault placeholders/);
+});
+
+test('paste & auto-unmask: needs an editor and clipboard text, restores known placeholders', async function () {
+  var app = await start();
+  await app.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.match(app.vscode.shown.warning[0], /Focus a text editor first/);
+
+  var editor = fv.createEditor('', [0, 0]);
+  app.vscode.window.activeTextEditor = editor;
+  app.vscode.clipboard.text = '';
+  await app.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.equal(editor.document.text, '');
+
+  app.vscode.clipboard.text = 'as is <OPENAI_KEY_1>';
+  await app.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.equal(editor.document.text, 'as is <OPENAI_KEY_1>');
+  assert.deepEqual(app.vscode.shown.info, []);
+
+  var token = await vaultSecret(app);
+  var target = fv.createEditor('', [0, 0]);
+  app.vscode.window.activeTextEditor = target;
+  app.vscode.clipboard.text = 'reply ' + token;
+  await app.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.equal(target.document.text, 'reply ' + F.OPENAI_KEY);
+  assert.match(app.vscode.shown.info.pop(), /auto-unmasked 1 vaulted secret/);
+
+  app.vscode.clipboard.text = 'nothing vaulted';
+  await app.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.deepEqual(app.vscode.shown.info, []);
+
+  var quiet = await start({ config: { showNotificationSummary: false } });
+  var quietToken = await vaultSecret(quiet);
+  quiet.vscode.window.activeTextEditor = fv.createEditor('', [0, 0]);
+  quiet.vscode.clipboard.text = quietToken;
+  await quiet.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.deepEqual(quiet.vscode.shown.info, []);
+});
+
+test('team policy: Pro writes .pasteshield.json once, without a folder it opens a preview', async function () {
+  var free = await start();
+  free.vscode.answers.info.push(undefined);
+  await free.vscode.run('pasteshield.initTeamPolicy');
+  assert.match(free.vscode.shown.info[0], /Team \.pasteshield\.json Policy/);
+
+  var dir = folder('team');
+  var pro = await start({ workspaceFolders: [{ uri: uri(dir) }] }, { key: KEYS.PRO });
+  await pro.vscode.run('pasteshield.initTeamPolicy');
+  var policyFile = path.join(dir, '.pasteshield.json');
+  assert.match(fs.readFileSync(policyFile, 'utf8'), /"blockPreCommitOnSecret": true/);
+  assert.equal(pro.vscode.shown.documents[0].path, policyFile);
+  assert.match(pro.vscode.shown.info[0], /Team Policy initialized/);
+
+  fs.writeFileSync(policyFile, '{"teamName":"Mine"}');
+  await pro.vscode.run('pasteshield.initTeamPolicy');
+  assert.equal(fs.readFileSync(policyFile, 'utf8'), '{"teamName":"Mine"}');
+
+  var noFolder = await start({}, { key: KEYS.PRO });
+  await noFolder.vscode.run('pasteshield.initTeamPolicy');
+  assert.equal(noFolder.vscode.shown.documents[0].language, 'json');
+  assert.match(noFolder.vscode.shown.documents[0].content, /INTERNAL_TICKET_TOKEN/);
+});
+
+test('workspace policy: merged into the settings; missing, broken or unreadable policies are ignored', async function () {
+  var policy = {
+    redactEmails: false,
+    redactInternalIps: false,
+    companyDomains: ['corp.example', 'dup.example'],
+    customPatterns: [{ name: 'CORP_TICKET', pattern: 'SEC-[0-9]{4}' }]
+  };
+  var dir = folder('policy', { '.pasteshield.json': JSON.stringify(policy) });
+  var text = 'mail dev@example-corp.io ip 10.1.2.3 host api.corp.example ticket SEC-1234';
+  var app = await start({
+    workspaceFolders: [{ uri: uri(dir) }],
+    config: { companyDomains: ['dup.example'] },
+    editor: fv.createEditor(text)
+  }, { key: KEYS.PRO });
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(app.vscode.clipboard.text, 'mail dev@example-corp.io ip 10.1.2.3 host <COMPANY_DOMAIN_1> ticket <CORP_TICKET_1>');
+
+  var cases = [
+    [{ uri: uri(folder('no-policy')) }],
+    [{ uri: uri(folder('broken-policy', { '.pasteshield.json': '{ nope' })) }],
+    [{ uri: uri(folder('dir-policy', { '.pasteshield.json/x': '' })) }],
+    [{ uri: {} }],
+    [{ uri: uri(folder('half-policy', { '.pasteshield.json': '{"teamName":"T"}' })) }]
+  ];
+  for (var i = 0; i < cases.length; i++) {
+    var other = await start({ workspaceFolders: cases[i], editor: fv.createEditor('mail dev@example-corp.io') });
+    await other.vscode.run('pasteshield.copySanitizedSelection');
+    assert.equal(other.vscode.clipboard.text, 'mail <EMAIL_1>', 'case ' + i);
+  }
+});
+
+test('hover: shows a masked preview for vaulted placeholders only', async function () {
+  var app = await start();
+  var provider = app.vscode.hoverProviders[0];
+  function doc(range) {
+    return {
+      getWordRangeAtPosition: function () { return range; },
+      getText: function () { return range && range.text; }
+    };
+  }
+  assert.equal(provider.provideHover(doc({ text: '<OPENAI_KEY_1>' }), 0), null);
+
+  var token = await vaultSecret(app);
+  assert.equal(provider.provideHover(doc(null), 0), null);
+  assert.equal(provider.provideHover(doc({ text: '<UNKNOWN_1>' }), 0), null);
+  var hover = provider.provideHover(doc({ text: token }), 0);
+  assert.match(hover.contents.value, /Token: `<OPENAI_KEY_1>` → Masked Preview: `sk-p/);
+  assert.doesNotMatch(hover.contents.value, new RegExp(F.OPENAI_KEY));
+  assert.equal(hover.range.text, token);
+});
+
+test('activate Pro: cancel, empty, valid, invalid and offline keys', async function () {
+  var app = await start();
+  app.vscode.answers.input.push(undefined);
+  await app.vscode.run('pasteshield.activateProLicense');
+  assert.equal(app.vscode.shown.inputs[0].title, 'PasteShield Pro — Lifetime License Activation');
+
+  app.vscode.answers.input.push('   ');
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.activateProLicense');
+  assert.match(app.vscode.shown.info.pop(), /PasteShield Pro unlocks with/);
+
+  await h.withFetch(gumroad.createFakeGumroad().fetch, async function () {
+    app.vscode.answers.input.push(KEYS.UNKNOWN, undefined);
+    app.vscode.answers.error.push('Try Again');
+    await app.vscode.run('pasteshield.activateProLicense');
+    assert.match(app.vscode.shown.error.pop(), /Invalid or refunded Gumroad license key \(invalid\)/);
+    assert.equal(app.vscode.shown.inputs.length, 4);
+
+    app.vscode.answers.input.push(KEYS.REFUNDED);
+    app.vscode.answers.error.push('Get Pro Key ($9)');
+    await app.vscode.run('pasteshield.activateProLicense');
+    assert.match(app.vscode.shown.error.pop(), /\(refunded\)/);
+    assert.match(app.vscode.shown.external.pop(), /pasteshield-pro\?utm_source=vscode_ext/);
+
+    app.vscode.answers.input.push(' ' + KEYS.PRO + ' ');
+    await app.vscode.run('pasteshield.activateProLicense');
+    assert.equal(app.context.store.get(LICENSE_KEY), KEYS.PRO);
+    assert.match(app.vscode.shown.info.pop(), /PasteShield Pro unlocked \(SHIELDPRO\)/);
+    assert.match(app.vscode.window.statusBar.text, /PasteShield Pro/);
+
+    app.vscode.answers.input.push(undefined);
+    await app.vscode.run('pasteshield.activateProLicense');
+    assert.match(app.vscode.shown.inputs.pop().title, /\(Pro already active\)$/);
+  });
+
+  app.vscode.answers.input.push(KEYS.PRO);
+  app.vscode.answers.error.push(undefined);
+  await app.vscode.run('pasteshield.activateProLicense');
+  assert.match(app.vscode.shown.error.pop(), /Network unreachable/);
+});
+
+test('context pack from the Explorer: bundles readable text files and skips the rest', async function () {
+  var root = folder('pack-root', {
+    'src/app.js': 'const key = "' + F.OPENAI_KEY + '";\n',
+    'src/big.txt': 'x'.repeat(256 * 1024 + 1),
+    'src/blob.bin': 'ab\u0000cd'
+  });
+  var outside = folder('pack-outside', { 'notes.md': 'contact ' + F.EMAIL });
+  var files = [
+    uri(path.join(root, 'src/app.js')),
+    uri(path.join(root, 'src/big.txt')),
+    uri(path.join(root, 'src/blob.bin')),
+    uri(path.join(root, 'src/missing.js')),
+    uri(path.join(outside, 'notes.md'))
+  ];
+  var app = await start({
+    workspaceFolders: [{ uri: uri(root) }],
+    findFiles: function (pattern) {
+      return pattern.base.fsPath === root ? files : [];
+    }
+  }, { key: KEYS.PRO });
+  await app.vscode.run('pasteshield.exportContextPack', uri(root));
+  var md = app.vscode.clipboard.text;
+  assert.match(md, /src\/app\.js/);
+  assert.match(md, /notes\.md/);
+  assert.doesNotMatch(md, /big\.txt|blob\.bin|missing\.js/);
+  assert.doesNotMatch(md, new RegExp(F.OPENAI_KEY));
+  assert.equal(app.vscode.shown.documents[0].language, 'markdown');
+  assert.match(app.vscode.shown.info.pop(), /Bundled 2 file\(s\) with 2 cross-referenced/);
+
+  // nothing found under a clicked file: the file itself; a clicked file equal to the workspace root
+  var single = path.join(root, 'src/app.js');
+  var rootFile = await start({ workspaceFolders: [{ uri: uri(single) }] }, { key: KEYS.PRO });
+  await rootFile.vscode.run('pasteshield.exportContextPack', uri(single));
+  assert.match(rootFile.vscode.clipboard.text, /app\.js/);
+
+  var nothing = await start({}, { key: KEYS.PRO });
+  await nothing.vscode.run('pasteshield.exportContextPack', uri(path.join(root, 'src/blob.bin')));
+  assert.match(nothing.vscode.shown.warning[0], /No eligible text files/);
+});
+
+test('context pack from the menu: open documents or picked workspace files', async function () {
+  var root = folder('pack-menu', {
+    'a.env': 'TOKEN=' + F.GITHUB_PAT + '\n',
+    'big.txt': 'y'.repeat(256 * 1024 + 1),
+    'blob.bin': '\u0000'
+  });
+  function docOf(scheme, fsPath, text, extra) {
+    return Object.assign({
+      isClosed: false,
+      uri: { scheme: scheme, fsPath: fsPath },
+      fileName: 'Untitled-1',
+      languageId: 'plaintext',
+      getText: function () { return text; }
+    }, extra);
+  }
+  var app = await start({
+    workspaceFolders: [{ uri: uri(root) }],
+    textDocuments: [
+      docOf('file', path.join(root, 'a.env'), 'TOKEN=' + F.GITHUB_PAT),
+      docOf('untitled', '', 'mail ' + F.EMAIL),
+      docOf('file', path.join(root, 'closed.txt'), 'x', { isClosed: true }),
+      docOf('git', path.join(root, 'a.env'), 'x'),
+      docOf('file', path.join(root, 'empty.txt'), '   ')
+    ],
+    findFiles: function () {
+      return ['a.env', 'big.txt', 'blob.bin', 'gone.txt'].map(function (f) { return uri(path.join(root, f)); });
+    }
+  }, { key: KEYS.PRO });
+
+  app.vscode.answers.pick.push(undefined);
+  await app.vscode.run('pasteshield.exportContextPack');
+  assert.equal(app.vscode.shown.documents.length, 0);
+
+  app.vscode.answers.pick.push(function (items) { return items[0]; });
+  await app.vscode.run('pasteshield.exportContextPack');
+  assert.match(app.vscode.clipboard.text, /a\.env/);
+  assert.match(app.vscode.clipboard.text, /Untitled-1/);
+  assert.doesNotMatch(app.vscode.clipboard.text, /closed\.txt|empty\.txt/);
+
+  app.vscode.answers.pick.push(function (items) { return items[1]; }, undefined);
+  await app.vscode.run('pasteshield.exportContextPack');
+  app.vscode.answers.pick.push(function (items) { return items[1]; }, []);
+  await app.vscode.run('pasteshield.exportContextPack');
+  assert.equal(app.vscode.shown.documents.length, 1);
+
+  app.vscode.answers.pick.push(function (items) { return items[1]; }, function (items) { return items; });
+  await app.vscode.run('pasteshield.exportContextPack');
+  assert.equal(app.vscode.shown.picks.pop().items.map(function (i) { return i.label; }).join(','), 'a.env,big.txt,blob.bin,gone.txt');
+  assert.match(app.vscode.shown.info.pop(), /Bundled 1 file\(s\)/);
+});
+
+test('secret leak scan: needs Pro and a folder; scans the git diff or the workspace files', async function () {
+  var noFolder = await start({}, { key: KEYS.PRO });
+  await noFolder.vscode.run('pasteshield.scanSecretLeaks');
+  assert.match(noFolder.vscode.shown.warning[0], /Open a workspace folder first/);
+
+  var root = folder('scan', {
+    '.env': 'DB_PASSWORD=' + 'TestOnlyPass!9' + '\n',
+    'big.txt': 'z'.repeat(256 * 1024 + 1),
+    'blob.bin': '\u0000'
+  });
+  var maxSeen = [];
+  var app = await start({
+    workspaceFolders: [{ uri: uri(root) }],
+    config: { auditMaxFiles: 7 },
+    findFiles: function (pattern, exclude, max) {
+      maxSeen.push(max);
+      return ['.env', 'big.txt', 'blob.bin', 'gone.txt'].map(function (f) { return uri(path.join(root, f)); });
+    }
+  }, { key: KEYS.PRO });
+
+  app.vscode.answers.pick.push(undefined);
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.equal(app.vscode.shown.documents.length, 0);
+
+  app.vscode.answers.pick.push(function (items) { return items[1]; });
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.deepEqual(maxSeen, [7]);
+  assert.match(app.vscode.shown.documents[0].content, /\.env/);
+  assert.match(app.vscode.shown.info.pop(), /Scanned 1 target\(s\), found 1 potential/);
+
+  var diff = [
+    'diff --git a/.env b/.env',
+    '--- a/.env',
+    '+++ b/.env',
+    '+API_KEY=' + F.OPENAI_KEY,
+    ' unchanged',
+    'diff --git weird-header',
+    '+DB_PASSWORD=TestOnlyPass!9',
+    'diff --git a/removed.txt b/removed.txt',
+    '-gone',
+    'diff --git a/no-newline b/no-newline'
+  ].join('\n');
+  var calls = [];
+  await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
+    calls.push(cmd);
+    if (cmd === 'git --no-pager diff HEAD') cb(new Error('no HEAD yet'), '');
+    else cb(null, diff);
+  }, async function () {
+    app.vscode.answers.pick.push(function (items) { return items[0]; });
+    await app.vscode.run('pasteshield.scanSecretLeaks');
+  });
+  assert.deepEqual(calls, ['git --no-pager diff HEAD', 'git --no-pager diff']);
+  var report = app.vscode.shown.documents.pop().content;
+  assert.match(report, /\.env \(git diff \+\)/);
+  assert.match(report, /git-diff-chunk-2 \(git diff \+\)/);
+  assert.doesNotMatch(report, /removed\.txt|no-newline/);
+  assert.match(app.vscode.shown.info.pop(), /Scanned 2 target\(s\), found 2 potential/);
+
+  await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
+    if (cmd === 'git --no-pager diff HEAD') cb(null, 'diff --git a/x b/x\n-only removed\n');
+    else throw new Error('not reached');
+  }, async function () {
+    app.vscode.answers.pick.push(function (items) { return items[0]; });
+    await app.vscode.run('pasteshield.scanSecretLeaks');
+  });
+  assert.match(app.vscode.shown.info.pop(), /No uncommitted added lines/);
+
+  await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
+    cb(new Error('not a git repository'), cmd === 'git --no-pager diff HEAD' ? '' : undefined);
+  }, async function () {
+    app.vscode.answers.pick.push(function (items) { return items[0]; });
+    await app.vscode.run('pasteshield.scanSecretLeaks');
+  });
+  assert.match(app.vscode.shown.info.pop(), /No uncommitted added lines/);
+
+  await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
+    cb(null, '   ');
+  }, async function () {
+    app.vscode.answers.pick.push(function (items) { return items[0]; });
+    await app.vscode.run('pasteshield.scanSecretLeaks');
+  });
+  assert.match(app.vscode.shown.info.pop(), /No uncommitted added lines/);
+});
+
+test('clear vault and the status bar menu', async function () {
+  var app = await start();
+  await vaultSecret(app);
+  await app.vscode.run('pasteshield.clearSessionVault');
+  assert.match(app.vscode.shown.info.pop(), /Cleared 1 vaulted placeholder/);
+  assert.match(app.vscode.window.statusBar.text, /PasteShield$/);
+
+  app.vscode.answers.pick.push(function (items) {
+    return items.filter(function (i) { return i.url; })[0];
+  });
+  await app.vscode.run('pasteshield.showMenu');
+  var freeMenu = app.vscode.shown.picks.pop();
+  assert.equal(freeMenu.items.length, 10);
+  assert.match(freeMenu.options.placeHolder, /^PasteShield \(Free\) — 0 secret/);
+  assert.match(app.vscode.shown.external.pop(), /utm_campaign=pasteshield_team_v120&utm_content=status_menu$/);
+
+  app.vscode.answers.pick.push(function (items) { return items[items.length - 1]; });
+  await app.vscode.run('pasteshield.showMenu');
+  assert.match(app.vscode.shown.info.pop(), /Cleared 0 vaulted/);
+
+  app.vscode.answers.pick.push(undefined);
+  await app.vscode.run('pasteshield.showMenu');
+
+  var pro = await start({}, { key: KEYS.PRO });
+  pro.vscode.answers.pick.push(undefined);
+  await pro.vscode.run('pasteshield.showMenu');
+  var proMenu = pro.vscode.shown.picks.pop();
+  assert.equal(proMenu.items.length, 9);
+  assert.match(proMenu.items[7].label, /Manage \/ Change Pro License Key/);
+  assert.match(proMenu.options.placeHolder, /^PasteShield \(Pro\)/);
+});

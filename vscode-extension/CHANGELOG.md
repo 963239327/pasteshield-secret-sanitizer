@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
+
+## [1.2.1] - 2026-12-07
+
+### Fixed
+- **Pro Secret Leak Audit applies your custom rules**: `PasteShield: Scan Workspace / Git Diff for Secret Leaks` (and the CLI `scan` / `pre-commit`) now redact and report your company domains and custom patterns from settings and `.pasteshield.json`, not only the built-in detectors ([#1](https://github.com/963239327/pasteshield-secret-sanitizer/issues/1)).
+- **Unquoted `.env` assignments in diffs**: the CLI `pre-commit` and `scan --git-diff` now catch added lines such as `+DB_PASSWORD=…` ([#2](https://github.com/963239327/pasteshield-secret-sanitizer/issues/2)).
+- **MCP `sanitize_snippet`** returns `categoriesDetected` again ([#3](https://github.com/963239327/pasteshield-secret-sanitizer/issues/3)).
+
+### Changed
+- The extension, the `.mcpb` bundle and the MCP registry entry are now built and published from the public repository by one tagged GitHub Actions release ([#4](https://github.com/963239327/pasteshield-secret-sanitizer/issues/4)).
+
+## [1.2.0] - 2026-11-17
+
+### Added & Improved
+- **1-Hotkey Round-Trip AI Auto-Unmask (`Cmd+Alt+V` / `Ctrl+Alt+V`)**: New `PasteShield: Paste & Auto-Unmask AI Reply at Cursor` command restores all session-vault `<CATEGORY_N>` placeholders inside clipboard AI code replies and pastes directly at your active cursor in `<1ms`.
+- **Live Masked Hover Preview over `<CATEGORY_N>` Placeholders**: Hovering any vaulted placeholder token in VS Code or Cursor displays its category and masked preview (e.g. `sk-p••••abcd`) from local RAM without exposing raw secrets.
+- **Team `.pasteshield.json` Policy & Git `pre-commit` Gate (`$29` 5-Seat Team Pack / `$9` Solo Pro)**: Workspace `.pasteshield.json` policy loader + `PasteShield: Initialize Team .pasteshield.json & Git Pre-Commit Gate` command and CLI `init-policy` / `pre-commit` commands.
+- **Official Model Context Protocol Registry (`io.github.963239327/pasteshield-secret-sanitizer`)**: Published `.mcpb` + `server.json` via GitHub Actions OIDC.
+
+## [1.1.2] - 2026-11-17
+
+### Added & Improved
+- **Local Protection Counter & Non-Intrusive Value Milestones**: Status bar tooltip now shows cumulative secrets protected strictly in local storage (zero secret values persisted), with a polite one-time Pro upgrade option at 10 and 50 protected secrets (including permanent `"Don't Remind Me"` dismissal) plus direct `Get PasteShield Pro` / `All-Access Pass` quick-menu links.
+- **MCP & AI IDE Discovery**: Linked directly to `https://github.com/963239327/pasteshield-secret-sanitizer` and added `mcp`, `claude`, and `chatgpt` marketplace keywords.
+
+## [1.1.1] - 2026-11-16
+
+### Fixed & Hardened
+- **Gumroad 2026+ `product_id` License Verification**: Passes canonical Gumroad `product_id` alongside `product_permalink` to `api.gumroad.com/v2/licenses/verify` so newly created 2026+ Gumroad SKUs and All-Access Pass keys verify reliably without hitting Gumroad's deprecated permalink-only cutoff.
+
+## [1.1.0] - 2026-11-15
+
+### Added & Changed
+- **Hardened Gumroad License Verification (`v1.1.0`)**: Upgraded Pro activation across VS Code, Cursor, CLI, and Local MCP Server to verify Gumroad license keys directly via `api.gumroad.com/v2/licenses/verify` while keeping 100% of code/secret vault operations strictly in local RAM.
+- **Local stdio Model Context Protocol (`--mcp`) Companion**: Zero-dependency MCP server (`sanitize_snippet`, `restore_snippet`, `audit_workspace_secrets`) available in the public repository.
+
+## [1.0.0] - 2026-11-13
+
+### Added
+- **Reversible Deterministic Sanitizer Engine (`sanitizer-core.js`)**: Detects and redacts 10 core credential & PII classes (`OPENAI_KEY`, `AWS_ACCESS_KEY`, `GITHUB_TOKEN`, `BEARER_JWT`, `AZURE_CONN_STR`, `DB_URI`, `PRIVATE_KEY_BLOCK`, `INTERNAL_IP`, `EMAIL`, `ENV_SECRET`) into numbered semantic placeholders while preserving an in-memory bidirectional session vault.
+- **1-Click Clipboard & Selection Restoration**: Seamlessly restores `<PLACEHOLDER_N>` tokens from AI code responses back to exact original values locally.
+- **Status Bar Shield Indicator & Quick Menu**: Live count of vaulted session tokens and rapid access to all PasteShield workflows.
+- **PasteShield Pro Lifetime Gumroad License Unlock**:
+  - Custom regular expression & internal company domain redaction rules (`pasteshield.customPatterns`, `pasteshield.companyDomains`).
+  - Multi-File Sanitized AI Markdown Context Pack exporter across open editor tabs or selected Explorer directories.
+  - Workspace & uncommitted `git diff` Secret Leak Audit Markdown report with masked previews.

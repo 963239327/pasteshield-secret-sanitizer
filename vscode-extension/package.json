@@ -1,0 +1,225 @@
+{
+  "name": "pasteshield-ai-secret-sanitizer",
+  "displayName": "PasteShield — AI Prompt & Clipboard Secret Sanitizer",
+  "description": "Reversible zero-cloud secret sanitizer for ChatGPT, Claude, Cursor & Copilot prompts. Redacts API keys, JWTs, DB URIs & internal domains into <OPENAI_KEY_1> tokens with 1-hotkey AI reply auto-unmask (Cmd+Alt+V), hover previews & .pasteshield.json team policies.",
+  "version": "1.2.1",
+  "publisher": "craftleaf-studio",
+  "license": "MIT",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "ai",
+    "security",
+    "sanitizer",
+    "redact",
+    "secrets",
+    "clipboard",
+    "prompt",
+    "privacy",
+    "cursor",
+    "copilot",
+    "mcp",
+    "claude",
+    "chatgpt",
+    "dotenv",
+    "jwt"
+  ],
+  "homepage": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/963239327/pasteshield-secret-sanitizer"
+  },
+  "bugs": {
+    "url": "https://github.com/963239327/pasteshield-secret-sanitizer/issues"
+  },
+  "galleryBanner": {
+    "color": "#0B1220",
+    "theme": "dark"
+  },
+  "extensionKind": [
+    "ui",
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "pasteshield.copySanitizedSelection",
+        "title": "PasteShield: Copy Sanitized Selection for AI",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.sanitizeCurrentEditor",
+        "title": "PasteShield: Sanitize Current Editor",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.restorePlaceholders",
+        "title": "PasteShield: Restore Placeholders from Session Vault",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.restoreFromClipboard",
+        "title": "PasteShield: Restore Original Values from Clipboard / Selection",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.pasteAndRestoreClipboard",
+        "title": "PasteShield: Paste & Auto-Unmask AI Reply at Cursor",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.initTeamPolicy",
+        "title": "PasteShield: Initialize Team .pasteshield.json & Git Pre-Commit Gate",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.exportContextPack",
+        "title": "PasteShield: Export Multi-File Sanitized AI Markdown Context Pack",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.scanSecretLeaks",
+        "title": "PasteShield: Scan Workspace / Git Diff for Secret Leaks",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.activateProLicense",
+        "title": "PasteShield: Activate Pro License Key",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.clearSessionVault",
+        "title": "PasteShield: Clear Session Vault",
+        "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.showMenu",
+        "title": "PasteShield: Open Shield Menu & Session Vault",
+        "category": "PasteShield"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "pasteshield.copySanitizedSelection",
+        "key": "ctrl+alt+c",
+        "mac": "cmd+alt+c",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "pasteshield.sanitizeCurrentEditor",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "pasteshield.restoreFromClipboard",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "pasteshield.pasteAndRestoreClipboard",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+v",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "pasteshield.copySanitizedSelection",
+          "group": "9_cutcopypaste@1"
+        },
+        {
+          "command": "pasteshield.pasteAndRestoreClipboard",
+          "group": "9_cutcopypaste@2"
+        },
+        {
+          "command": "pasteshield.restoreFromClipboard",
+          "group": "9_cutcopypaste@3"
+        },
+        {
+          "command": "pasteshield.sanitizeCurrentEditor",
+          "group": "9_cutcopypaste@4"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "pasteshield.exportContextPack",
+          "group": "7_modification@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PasteShield",
+      "properties": {
+        "pasteshield.redactEmails": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact email addresses into deterministic <EMAIL_N> placeholders."
+        },
+        "pasteshield.redactInternalIps": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact RFC1918 and CGNAT/Tailscale private IPv4 addresses into <INTERNAL_IP_N> placeholders."
+        },
+        "pasteshield.showNotificationSummary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show concise notification toast summarizing redacted or restored placeholders."
+        },
+        "pasteshield.companyDomains": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "[Pro] Internal company domains or host suffixes (e.g. \"corp.acme.internal\") to deterministically redact into <COMPANY_DOMAIN_N>."
+        },
+        "pasteshield.customPatterns": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Uppercase placeholder prefix, e.g. \"CORP_TICKET\" -> <CORP_TICKET_1>"
+              },
+              "pattern": {
+                "type": "string",
+                "description": "JavaScript regular expression pattern to redact"
+              },
+              "flags": {
+                "type": "string",
+                "default": "g",
+                "description": "Optional RegExp flags (defaults to \"g\")"
+              }
+            }
+          },
+          "description": "[Pro] Custom regular expression or domain redaction rules stored in the reversible session vault."
+        },
+        "pasteshield.auditMaxFiles": {
+          "type": "number",
+          "default": 250,
+          "minimum": 10,
+          "maximum": 2000,
+          "description": "[Pro] Maximum number of workspace files scanned during Workspace Secret Leak Audit."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,131 @@
+'use strict';
+
+// Release tooling (scripts/release.mjs, issue #4): every version in the repository agrees, a bump moves all
+// of them, and the .mcpb bundle is reproducible so its SHA-256 in server.json can be trusted.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+var childProcess = require('node:child_process');
+
+var h = require('./helpers/harness');
+
+var SCRATCH = h.scratchDir('release');
+var load = function () { return import('../scripts/release.mjs'); };
+
+/** A copy of every file the release script reads or writes. */
+function copyRepo(name) {
+  var dir = path.join(SCRATCH, name);
+  ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js',
+    'mcpb/manifest.json', 'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.copyFileSync(path.join(h.ROOT, f), path.join(dir, f));
+  });
+  return dir;
+}
+
+test('every version in the repository agrees with package.json', async function () {
+  var r = await load();
+  var res = r.checkVersions();
+  assert.deepEqual(res.problems, []);
+  assert.equal(res.version, require('../package.json').version);
+  assert.equal(require('../sanitizer-core').VERSION, res.version);
+  assert.equal(require('../vscode-extension/package.json').version, res.version);
+  var server = require('../server.json');
+  assert.equal(server.packages[0].identifier, r.mcpbUrl(res.version));
+  assert.ok(r.findVersions().length >= r.VERSION_SITES.length);
+});
+
+test('a tag that disagrees with the repository fails the check', async function () {
+  var r = await load();
+  var version = require('../package.json').version;
+  assert.deepEqual(r.checkVersions(h.ROOT, 'v' + version).problems, []);
+  var res = r.checkVersions(h.ROOT, 'v9.9.9');
+  assert.ok(res.problems.length >= r.VERSION_SITES.length);
+  assert.match(res.problems[0], /expected 9\.9\.9/);
+  assert.match(r.checkVersions(h.ROOT, 'release-1').problems[0], /is not v<major>/);
+});
+
+test('a missing or stale version site is reported', async function () {
+  var r = await load();
+  var dir = copyRepo('stale');
+  fs.writeFileSync(path.join(dir, 'bin/pasteshield-cli.js'), '// no download link\n');
+  var readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+  fs.writeFileSync(path.join(dir, 'README.md'), readme.replace(/v(\d+\.\d+\.\d+)_Live/, 'v0.0.1_Live'));
+  var problems = r.checkVersions(dir).problems;
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /bin\/pasteshield-cli\.js: no version found/);
+  assert.match(problems[1], /README\.md: 0\.0\.1/);
+});
+
+test('bump writes the new version everywhere and adds one CHANGELOG stub', async function () {
+  var r = await load();
+  var dir = copyRepo('bump');
+  assert.deepEqual(r.bumpVersion('7.8.9', dir, '2030-01-02').problems, []);
+  var changelog = fs.readFileSync(path.join(dir, 'vscode-extension/CHANGELOG.md'), 'utf8');
+  assert.match(changelog, /## \[7\.8\.9\] - 2030-01-02\n\n### Fixed\n- TODO/);
+  var server = JSON.parse(fs.readFileSync(path.join(dir, 'server.json'), 'utf8'));
+  assert.equal(server.version, '7.8.9');
+  assert.equal(server.packages[0].fileSha256, r.sha256(r.buildMcpb(dir, '7.8.9')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'mcpb/manifest.json'), 'utf8')).version, '7.8.9');
+
+  r.bumpVersion('7.8.9', dir, '2030-01-03');
+  assert.equal(fs.readFileSync(path.join(dir, 'vscode-extension/CHANGELOG.md'), 'utf8'), changelog);
+  assert.match(r.releaseNotes('7.8.9', dir), /^### Fixed\n- TODO/);
+  assert.throws(function () { r.bumpVersion('next', dir); }, /not a version/);
+  assert.throws(function () { r.releaseNotes('0.0.0', dir); }, /no entry for 0\.0\.0/);
+});
+
+test('the .mcpb is a reproducible zip that unzip can read', async function () {
+  var r = await load();
+  var a = r.buildMcpb();
+  assert.equal(r.sha256(a), r.sha256(r.buildMcpb()));
+  assert.equal(r.crc32(Buffer.from('123456789')), 0xcbf43926);
+  var file = path.join(SCRATCH, 'bundle.mcpb');
+  fs.writeFileSync(file, a);
+  var list = childProcess.spawnSync('unzip', ['-Z1', file], { encoding: 'utf8' });
+  if (list.error) return; // no unzip on this machine; the CI runner has one
+  assert.equal(list.status, 0, list.stderr);
+  assert.deepEqual(list.stdout.trim().split('\n'), ['manifest.json'].concat(r.MCPB_FILES));
+  var manifest = childProcess.spawnSync('unzip', ['-p', file, 'manifest.json'], { encoding: 'utf8' });
+  assert.equal(JSON.parse(manifest.stdout).server.entry_point, 'bin/pasteshield-mcp.js');
+});
+
+test('build writes the bundle, server.json and release notes, and packages the extension with the real core', async function () {
+  var r = await load();
+  var dir = copyRepo('build');
+  ['vscode-extension/extension.js', 'vscode-extension/README.md', 'vscode-extension/LICENSE.txt', 'vscode-extension/icon.png'].forEach(function (f) {
+    fs.copyFileSync(path.join(h.ROOT, f), path.join(dir, f));
+  });
+  var version = require('../package.json').version;
+  var res = r.build({ root: dir, tag: 'v' + version, vsix: false });
+  var server = JSON.parse(fs.readFileSync(path.join(res.dist, 'server.json'), 'utf8'));
+  assert.equal(server.packages[0].fileSha256, res.mcpbSha256);
+  assert.equal(server.packages[0].identifier, r.mcpbUrl(version));
+  assert.equal(fs.readFileSync(path.join(res.dist, 'release-notes.md'), 'utf8'), r.releaseNotes(version, dir));
+  assert.throws(function () { r.build({ root: dir, tag: 'v0.0.1', vsix: false }); }, /versions disagree/);
+
+  var seen;
+  var out = r.buildVsix(dir, version, res.dist, function (cmd, args, opts) {
+    seen = { cmd: cmd, args: args, files: fs.readdirSync(opts.cwd).sort() };
+    assert.equal(fs.readFileSync(path.join(opts.cwd, 'sanitizer-core.js'), 'utf8'), fs.readFileSync(path.join(dir, 'sanitizer-core.js'), 'utf8'));
+    return { status: 0 };
+  });
+  assert.equal(out, path.join(res.dist, r.vsixName(version)));
+  assert.deepEqual(seen.args.slice(0, 4), ['-y', r.VSCE, 'package', '--no-dependencies']);
+  assert.deepEqual(seen.files, r.VSIX_FILES.concat('sanitizer-core.js').sort());
+  assert.throws(function () { r.buildVsix(dir, version, res.dist, function () { return { status: 1 }; }); }, /vsce package failed/);
+});
+
+test('the command line: check passes, a bad command prints usage', async function () {
+  var script = path.join(h.ROOT, 'scripts/release.mjs');
+  var ok = childProcess.spawnSync(process.execPath, [script, 'check'], { encoding: 'utf8' });
+  assert.equal(ok.status, 0, ok.stderr);
+  var bad = childProcess.spawnSync(process.execPath, [script, 'check', '--tag', 'v0.0.1'], { encoding: 'utf8' });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /versions disagree/);
+  var usage = childProcess.spawnSync(process.execPath, [script], { encoding: 'utf8' });
+  assert.equal(usage.status, 2);
+  assert.match(usage.stderr, /usage:/);
+});

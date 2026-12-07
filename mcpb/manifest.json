@@ -1,0 +1,26 @@
+{
+  "manifest_version": "0.2",
+  "name": "pasteshield-secret-sanitizer",
+  "display_name": "PasteShield Reversible Secret Sanitizer",
+  "version": "1.2.1",
+  "description": "Reversible local secret sanitizer & placeholder vault for AI coding prompts (zero cloud uploads).",
+  "author": {
+    "name": "CraftLeaf Studio",
+    "url": "https://963239327.github.io/craftleaf-studio/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/963239327/pasteshield-secret-sanitizer"
+  },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "bin/pasteshield-mcp.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/bin/pasteshield-mcp.js"
+      ]
+    }
+  }
+}

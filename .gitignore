@@ -4,3 +4,4 @@ node_modules/
 .pasteshield-vault*.json
 *.vault.json
 test/.scratch-*/
+dist/

@@ -1,0 +1,207 @@
+'use strict';
+
+// A small in-memory stand-in for the `vscode` module, enough to drive vscode-extension/extension.js in
+// unit tests. Dialog answers come from queues (`answers.info`, `answers.pick`…); an answer may be a
+// function that receives the dialog's arguments. Everything shown is recorded in `shown`.
+
+var fs = require('node:fs');
+var Module = require('node:module');
+var path = require('node:path');
+
+var EXTENSION_PATH = path.join(__dirname, '..', '..', 'vscode-extension', 'extension.js');
+
+function Range(start, end) {
+  this.start = start;
+  this.end = end;
+  this.isEmpty = start === end;
+}
+
+/** A text editor over a string; positions are plain offsets. */
+function createEditor(text, selection, opts) {
+  var doc = {
+    text: text,
+    getText: function (range) {
+      return range ? doc.text.slice(range.start, range.end) : doc.text;
+    },
+    positionAt: function (offset) {
+      return offset;
+    }
+  };
+  var editor = {
+    document: doc,
+    selection: selection ? new Range(selection[0], selection[1]) : new Range(0, 0),
+    edit: async function (callback) {
+      callback({
+        replace: function (range, value) {
+          doc.text = doc.text.slice(0, range.start) + value + doc.text.slice(range.end);
+          if (!(opts && opts.keepSelection)) editor.selection = new Range(range.start, range.start + value.length);
+        }
+      });
+      return true;
+    }
+  };
+  return editor;
+}
+
+function createVscode(setup) {
+  setup = setup || {};
+  var answers = Object.assign({ info: [], warning: [], error: [], input: [], pick: [] }, setup.answers);
+  var shown = { info: [], warning: [], error: [], external: [], documents: [], picks: [], inputs: [] };
+  var commands = {};
+  var hoverProviders = [];
+  var clipboard = { text: setup.clipboard || '' };
+  var config = setup.config || {};
+
+  function answer(queue, args) {
+    var next = answers[queue].shift();
+    return typeof next === 'function' ? next.apply(null, args) : next;
+  }
+  function dialog(kind) {
+    return async function () {
+      var args = Array.prototype.slice.call(arguments);
+      shown[kind].push(args[0]);
+      return answer(kind, args);
+    };
+  }
+
+  var vscode = {
+    shown: shown,
+    answers: answers,
+    commands: {
+      registerCommand: function (id, fn) {
+        commands[id] = fn;
+        return { id: id };
+      },
+      executeCommand: function (id) {
+        return commands[id].apply(null, Array.prototype.slice.call(arguments, 1));
+      }
+    },
+    run: function (id) {
+      return commands[id].apply(null, Array.prototype.slice.call(arguments, 1));
+    },
+    hoverProviders: hoverProviders,
+    clipboard: clipboard,
+    env: {
+      clipboard: {
+        readText: async function () { return clipboard.text; },
+        writeText: async function (value) { clipboard.text = value; }
+      },
+      openExternal: async function (uri) {
+        shown.external.push(uri.value);
+        return true;
+      }
+    },
+    Uri: {
+      parse: function (value) { return { value: value }; },
+      file: function (p) { return { fsPath: p, scheme: 'file' }; }
+    },
+    Range: Range,
+    RelativePattern: function (base, pattern) {
+      this.base = base;
+      this.pattern = pattern;
+    },
+    MarkdownString: function (value) { this.value = value; },
+    Hover: function (contents, range) {
+      this.contents = contents;
+      this.range = range;
+    },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    languages: {
+      registerHoverProvider: function (selector, provider) {
+        hoverProviders.push(provider);
+        return { hover: true };
+      }
+    },
+    window: {
+      activeTextEditor: setup.editor,
+      statusBar: null,
+      createStatusBarItem: function () {
+        var item = { visible: false, show: function () { item.visible = true; } };
+        vscode.window.statusBar = item;
+        return item;
+      },
+      showInformationMessage: dialog('info'),
+      showWarningMessage: dialog('warning'),
+      showErrorMessage: dialog('error'),
+      showInputBox: async function (options) {
+        shown.inputs.push(options);
+        return answer('input', [options]);
+      },
+      showQuickPick: async function (items, options) {
+        shown.picks.push({ items: items, options: options });
+        return answer('pick', [items, options]);
+      },
+      showTextDocument: async function (doc) {
+        shown.documents.push(doc);
+      }
+    },
+    workspace: {
+      workspaceFolders: setup.workspaceFolders,
+      textDocuments: setup.textDocuments || [],
+      getConfiguration: function () {
+        return {
+          get: function (key, fallback) {
+            return Object.prototype.hasOwnProperty.call(config, key) ? config[key] : fallback;
+          }
+        };
+      },
+      findFiles: async function (pattern, exclude, max) {
+        return setup.findFiles ? setup.findFiles(pattern, exclude, max) : [];
+      },
+      fs: {
+        readFile: async function (uri) {
+          return new Uint8Array(fs.readFileSync(uri.fsPath));
+        }
+      },
+      openTextDocument: async function (arg) {
+        return typeof arg === 'string' ? { path: arg, content: fs.readFileSync(arg, 'utf8') } : arg;
+      }
+    }
+  };
+  return vscode;
+}
+
+/** A fresh copy of extension.js that sees `vscode` as its `vscode` module. */
+function loadExtension(vscode) {
+  var realLoad = Module._load;
+  var previous = require.cache[EXTENSION_PATH];
+  delete require.cache[EXTENSION_PATH];
+  Module._load = function (request) {
+    if (request === 'vscode') return vscode;
+    return realLoad.apply(this, arguments);
+  };
+  try {
+    return require(EXTENSION_PATH);
+  } finally {
+    Module._load = realLoad;
+    if (previous) require.cache[EXTENSION_PATH] = previous;
+    else delete require.cache[EXTENSION_PATH];
+  }
+}
+
+function createContext(globalState) {
+  var store = new Map(Object.entries(globalState || {}));
+  return {
+    store: store,
+    subscriptions: [],
+    globalState: {
+      get: function (key, fallback) { return store.has(key) ? store.get(key) : fallback; },
+      update: async function (key, value) { store.set(key, value); }
+    }
+  };
+}
+
+/** Lets pending promise callbacks (license checks started by activate) run. */
+function settle() {
+  return new Promise(function (resolve) { setImmediate(resolve); });
+}
+
+module.exports = {
+  EXTENSION_PATH: EXTENSION_PATH,
+  Range: Range,
+  createEditor: createEditor,
+  createVscode: createVscode,
+  createContext: createContext,
+  loadExtension: loadExtension,
+  settle: settle
+};

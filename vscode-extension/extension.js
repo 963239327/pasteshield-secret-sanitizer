@@ -1,0 +1,784 @@
+'use strict';
+
+var vscode = require('vscode');
+var fs = require('fs');
+var path = require('path');
+var cp = require('child_process');
+var PasteShieldCore = require('./sanitizer-core');
+
+var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
+var GLOBAL_PROTECTED_COUNT_KEY = 'pasteshield.totalProtectedCount';
+var GLOBAL_MILESTONE_SHOWN_KEY = 'pasteshield.lastMilestoneShown';
+var PRODUCT_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_v120';
+var TEAM_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_team_v120';
+var ALL_ACCESS_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/craftleaf-all-access?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_v120';
+var PLACEHOLDER_DETECT_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
+
+function loadWorkspacePolicy() {
+  try {
+    var wsFolder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+    if (!wsFolder || !wsFolder.uri || !wsFolder.uri.fsPath) {
+      return null;
+    }
+    var policyPath = path.join(wsFolder.uri.fsPath, '.pasteshield.json');
+    if (!fs.existsSync(policyPath)) return null;
+    var parsed = PasteShieldCore.parsePolicyConfig(fs.readFileSync(policyPath, 'utf8'));
+    return parsed && parsed.valid ? parsed : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function getSanitizerOptions(vault) {
+  var cfg = vscode.workspace.getConfiguration('pasteshield');
+  var policy = loadWorkspacePolicy();
+  var customPatterns = (cfg.get('customPatterns', []) || []).slice();
+  var companyDomains = (cfg.get('companyDomains', []) || []).slice();
+  if (policy) {
+    for (var i = 0; i < policy.customPatterns.length; i++) {
+      customPatterns.push(policy.customPatterns[i]);
+    }
+    for (var j = 0; j < policy.companyDomains.length; j++) {
+      if (companyDomains.indexOf(policy.companyDomains[j]) === -1) {
+        companyDomains.push(policy.companyDomains[j]);
+      }
+    }
+  }
+  return {
+    redactEmails: policy && typeof policy.redactEmails === 'boolean' ? policy.redactEmails : cfg.get('redactEmails', true),
+    redactInternalIps: policy && typeof policy.redactInternalIps === 'boolean' ? policy.redactInternalIps : cfg.get('redactInternalIps', true),
+    customPatterns: customPatterns,
+    companyDomains: companyDomains,
+    licenseKey: vault.licenseStatus && vault.licenseStatus.valid ? vault.licenseStatus.key : ''
+  };
+}
+
+function shouldNotify() {
+  var cfg = vscode.workspace.getConfiguration('pasteshield');
+  return cfg.get('showNotificationSummary', true);
+}
+
+async function promptProUpgrade(featureTitle) {
+  var choice = await vscode.window.showInformationMessage(
+    featureTitle + ' unlocks with PasteShield Pro ($9 Solo / $29 5-Seat Team Policy Pack, one-time Gumroad license) or CraftLeaf All-Access ($19).',
+    'Activate License Key',
+    'Get Pro ($9) / Team ($29)',
+    'All-Access Pass ($19)'
+  );
+  if (choice === 'Activate License Key') {
+    await vscode.commands.executeCommand('pasteshield.activateProLicense');
+  } else if (choice === 'Get Pro ($9) / Team ($29)') {
+    await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_PORTAL_URL + '&utm_content=pro_gate'));
+  } else if (choice === 'All-Access Pass ($19)') {
+    await vscode.env.openExternal(vscode.Uri.parse(ALL_ACCESS_PORTAL_URL + '&utm_content=pro_gate'));
+  }
+}
+
+function execGitDiff(cwd) {
+  return new Promise(function (resolve) {
+    cp.exec(
+      'git --no-pager diff HEAD',
+      { cwd: cwd, maxBuffer: 4 * 1024 * 1024 },
+      function (err, stdout) {
+        if (!err && typeof stdout === 'string') {
+          resolve(stdout);
+          return;
+        }
+        cp.exec(
+          'git --no-pager diff',
+          { cwd: cwd, maxBuffer: 4 * 1024 * 1024 },
+          function (_err2, stdout2) {
+            resolve(typeof stdout2 === 'string' ? stdout2 : '');
+          }
+        );
+      }
+    );
+  });
+}
+
+function parseGitDiffByFile(rawDiff) {
+  var targets = [];
+  if (!rawDiff || !rawDiff.trim()) return targets;
+  var chunks = rawDiff.split(/^diff --git /m);
+  for (var i = 0; i < chunks.length; i++) {
+    var chunk = chunks[i];
+    if (!chunk.trim()) continue;
+    var firstLineEnd = chunk.indexOf('\n');
+    var header = firstLineEnd !== -1 ? chunk.slice(0, firstLineEnd) : chunk;
+    var match = header.match(/b\/(.+)$/);
+    var filePath = match ? match[1].trim() : 'git-diff-chunk-' + i;
+    var addedLines = [];
+    var lines = chunk.split(/\r?\n/);
+    for (var j = 0; j < lines.length; j++) {
+      var ln = lines[j];
+      if (ln.charAt(0) === '+' && ln.slice(0, 3) !== '+++') {
+        addedLines.push(ln.slice(1));
+      }
+    }
+    if (addedLines.length > 0) {
+      targets.push({
+        path: filePath + ' (git diff +)',
+        content: addedLines.join('\n')
+      });
+    }
+  }
+  return targets;
+}
+
+function isLikelyBinary(text) {
+  var sample = text.slice(0, 2048);
+  return sample.indexOf('\u0000') !== -1;
+}
+
+function activate(context) {
+  var savedKey = context.globalState.get(GLOBAL_LICENSE_KEY, '');
+  var vault = PasteShieldCore.createVault();
+  if (savedKey) {
+    vault.verifyGumroadLicense(savedKey).then(function (res) {
+      if (!res.valid && res.reason !== 'network_error') {
+        context.globalState.update(GLOBAL_LICENSE_KEY, '');
+      }
+      updateStatusBar();
+    });
+  }
+
+  var statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBarItem.command = 'pasteshield.showMenu';
+
+  function updateStatusBar() {
+    var count = vault.size();
+    var isPro = vault.isPro();
+    var totalProtected = Number(context.globalState.get(GLOBAL_PROTECTED_COUNT_KEY, 0)) || 0;
+    statusBarItem.text = (isPro ? '$(verified-filled) PasteShield Pro' : '$(shield) PasteShield') +
+      (count > 0 ? ' (' + count + ')' : '');
+    statusBarItem.tooltip = 'PasteShield Local Session Vault: ' + count + ' secret(s) mapped in RAM\n' +
+      'Cumulative Secrets Protected Locally: ' + totalProtected + '\n' +
+      'Tier: ' + (isPro ? 'Pro Unlocked (Gumroad Verified · 100% Local Vault)' : 'Free Tier ($9 Lifetime Pro Upgrade Available)') + '\n' +
+      'Click for PasteShield Quick Actions';
+    statusBarItem.show();
+  }
+
+  async function recordValueMilestone(redactedNow) {
+    if (!redactedNow || redactedNow <= 0) return false;
+    var prevTotal = Number(context.globalState.get(GLOBAL_PROTECTED_COUNT_KEY, 0)) || 0;
+    var nextTotal = prevTotal + redactedNow;
+    await context.globalState.update(GLOBAL_PROTECTED_COUNT_KEY, nextTotal);
+    updateStatusBar();
+    if (vault.isPro()) return false;
+
+    var lastMilestone = Number(context.globalState.get(GLOBAL_MILESTONE_SHOWN_KEY, 0)) || 0;
+    var targetMilestone = 0;
+    if (nextTotal >= 50 && lastMilestone < 50) {
+      targetMilestone = 50;
+    } else if (nextTotal >= 10 && lastMilestone < 10) {
+      targetMilestone = 10;
+    }
+    if (!targetMilestone) return false;
+
+    await context.globalState.update(GLOBAL_MILESTONE_SHOWN_KEY, targetMilestone);
+    var pick = await vscode.window.showInformationMessage(
+      'PasteShield has protected ' + nextTotal + ' secrets locally! Need Multi-File AI Context Packs, Git Diff Leak Scans, or Custom Company Regex Rules? Unlock PasteShield Pro ($9 one-time, zero subscription).',
+      'Get Pro Key ($9)',
+      'Activate License Key',
+      "Don't Remind Me"
+    );
+    if (pick === 'Get Pro Key ($9)') {
+      await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_PORTAL_URL + '&utm_content=milestone_' + targetMilestone));
+    } else if (pick === 'Activate License Key') {
+      await vscode.commands.executeCommand('pasteshield.activateProLicense');
+    } else if (pick === "Don't Remind Me") {
+      await context.globalState.update(GLOBAL_MILESTONE_SHOWN_KEY, 999999);
+    }
+    return true;
+  }
+
+  updateStatusBar();
+  context.subscriptions.push(statusBarItem);
+
+  // 1. Copy Sanitized Selection (or Full Document) for AI
+  var copySanitizedCmd = vscode.commands.registerCommand('pasteshield.copySanitizedSelection', async function () {
+    var editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      vscode.window.showWarningMessage('PasteShield: Open a text editor first to copy sanitized code.');
+      return;
+    }
+
+    var doc = editor.document;
+    var hasSelection = !editor.selection.isEmpty;
+    var rawText = hasSelection ? doc.getText(editor.selection) : doc.getText();
+    var opts = getSanitizerOptions(vault);
+    var res = vault.sanitize(rawText, opts);
+
+    await vscode.env.clipboard.writeText(res.sanitizedText);
+    updateStatusBar();
+
+    if (res.proGatedCustomRules > 0) {
+      await recordValueMilestone(res.totalRedactions);
+      var act = await vscode.window.showInformationMessage(
+        'PasteShield copied with ' + res.totalRedactions + ' built-in redaction(s). (' +
+          res.proGatedCustomRules + ' custom rule(s) in settings require PasteShield Pro.)',
+        'Activate Pro ($9)'
+      );
+      if (act === 'Activate Pro ($9)') {
+        await promptProUpgrade('Custom Regex & Company Domain Rules');
+      }
+      return;
+    }
+
+    var milestoneShown = await recordValueMilestone(res.totalRedactions);
+
+    if (!milestoneShown && shouldNotify()) {
+      var scopeLabel = hasSelection ? 'selection' : 'document';
+      if (res.totalRedactions > 0) {
+        vscode.window.showInformationMessage(
+          'PasteShield: Copied sanitized ' + scopeLabel + ' (' + res.totalRedactions +
+            ' secret(s) -> ' + res.placeholdersUsed.slice(0, 4).join(', ') +
+            (res.placeholdersUsed.length > 4 ? '…' : '') + '). Safe to paste into AI!'
+        );
+      } else {
+        vscode.window.showInformationMessage('PasteShield: Copied ' + scopeLabel + ' (no secrets detected).');
+      }
+    }
+  });
+
+  // 2. Sanitize Current Editor In-Place
+  var sanitizeEditorCmd = vscode.commands.registerCommand('pasteshield.sanitizeCurrentEditor', async function () {
+    var editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      vscode.window.showWarningMessage('PasteShield: No active editor to sanitize.');
+      return;
+    }
+
+    var doc = editor.document;
+    var hasSelection = !editor.selection.isEmpty;
+    var targetRange = hasSelection
+      ? editor.selection
+      : new vscode.Range(
+          doc.positionAt(0),
+          doc.positionAt(doc.getText().length)
+        );
+    var rawText = doc.getText(targetRange);
+    var opts = getSanitizerOptions(vault);
+    var res = vault.sanitize(rawText, opts);
+
+    if (!res.changed) {
+      vscode.window.showInformationMessage('PasteShield: No secrets detected in current ' + (hasSelection ? 'selection.' : 'editor.'));
+      return;
+    }
+
+    await editor.edit(function (editBuilder) {
+      editBuilder.replace(targetRange, res.sanitizedText);
+    });
+    var editorMilestoneShown = await recordValueMilestone(res.totalRedactions);
+
+    if (!editorMilestoneShown && shouldNotify()) {
+      vscode.window.showInformationMessage(
+        'PasteShield: Redacted ' + res.totalRedactions + ' secret(s) in-place. Use "PasteShield: Restore Placeholders" anytime to revert.'
+      );
+    }
+  });
+
+  // Shared implementation for Restore Placeholders (Selection -> Editor -> Clipboard)
+  async function handleRestore(preferClipboard) {
+    if (vault.size() === 0) {
+      vscode.window.showWarningMessage('PasteShield: Session vault is currently empty. Sanitize text first during this session.');
+      return;
+    }
+
+    var editor = vscode.window.activeTextEditor;
+
+    // A. If user highlighted text containing placeholders, always restore selection in-place
+    if (editor && !editor.selection.isEmpty) {
+      var selText = editor.document.getText(editor.selection);
+      if (PLACEHOLDER_DETECT_RE.test(selText)) {
+        var selRestored = vault.restore(selText);
+        if (selRestored.changed) {
+          await editor.edit(function (eb) {
+            eb.replace(editor.selection, selRestored.restoredText);
+          });
+          vscode.window.showInformationMessage(
+            'PasteShield: Restored ' + selRestored.restoredCount + ' placeholder(s) in selection.'
+          );
+          return;
+        }
+      }
+    }
+
+    // B. Check clipboard if preferClipboard is true or active editor has no placeholders
+    var clipText = await vscode.env.clipboard.readText();
+    var clipHasPlaceholders = clipText && PLACEHOLDER_DETECT_RE.test(clipText);
+
+    if (preferClipboard && clipHasPlaceholders) {
+      var clipRes = vault.restore(clipText);
+      if (clipRes.changed) {
+        await vscode.env.clipboard.writeText(clipRes.restoredText);
+        var btn = editor
+          ? await vscode.window.showInformationMessage(
+              'PasteShield: Restored ' + clipRes.restoredCount + ' original value(s) in clipboard!',
+              'Paste at Cursor'
+            )
+          : null;
+        if (btn === 'Paste at Cursor' && vscode.window.activeTextEditor) {
+          var activeEd = vscode.window.activeTextEditor;
+          await activeEd.edit(function (eb) {
+            eb.replace(activeEd.selection, clipRes.restoredText);
+          });
+        }
+        return;
+      }
+    }
+
+    // C. Restore across current active document if it contains placeholders
+    if (editor) {
+      var fullText = editor.document.getText();
+      if (PLACEHOLDER_DETECT_RE.test(fullText)) {
+        var docRes = vault.restore(fullText);
+        if (docRes.changed) {
+          var fullRange = new vscode.Range(
+            editor.document.positionAt(0),
+            editor.document.positionAt(fullText.length)
+          );
+          await editor.edit(function (eb) {
+            eb.replace(fullRange, docRes.restoredText);
+          });
+          vscode.window.showInformationMessage(
+            'PasteShield: Restored ' + docRes.restoredCount + ' placeholder(s) in active editor.'
+          );
+          return;
+        }
+      }
+    }
+
+    // D. Fallback to clipboard restore
+    if (clipHasPlaceholders) {
+      var fallbackClip = vault.restore(clipText);
+      if (fallbackClip.changed) {
+        await vscode.env.clipboard.writeText(fallbackClip.restoredText);
+        vscode.window.showInformationMessage(
+          'PasteShield: Restored ' + fallbackClip.restoredCount + ' original value(s) inside your clipboard.'
+        );
+        return;
+      }
+    }
+
+    vscode.window.showInformationMessage('PasteShield: No matching session vault placeholders (<..._1>) found in selection, editor, or clipboard.');
+  }
+
+  // 3. Restore Placeholders from Session Vault
+  var restoreCmd = vscode.commands.registerCommand('pasteshield.restorePlaceholders', function () {
+    return handleRestore(false);
+  });
+
+  // 3b. Restore Original Values from Clipboard / Selection
+  var restoreClipCmd = vscode.commands.registerCommand('pasteshield.restoreFromClipboard', function () {
+    return handleRestore(true);
+  });
+
+  // 3c. 1-Hotkey Paste & Auto-Unmask AI Reply at Cursor (Cmd+Alt+V / Ctrl+Alt+V)
+  var pasteAndRestoreCmd = vscode.commands.registerCommand('pasteshield.pasteAndRestoreClipboard', async function () {
+    var editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      vscode.window.showWarningMessage('PasteShield: Focus a text editor first to paste & auto-unmask AI reply.');
+      return;
+    }
+    var clipText = await vscode.env.clipboard.readText();
+    if (!clipText) return;
+    var restored = vault.size() > 0 ? vault.restore(clipText) : { restoredText: clipText, restoredCount: 0 };
+    await editor.edit(function (eb) {
+      eb.replace(editor.selection, restored.restoredText);
+    });
+    if (shouldNotify() && restored.restoredCount > 0) {
+      vscode.window.showInformationMessage(
+        'PasteShield: Pasted AI reply & auto-unmasked ' + restored.restoredCount + ' vaulted secret(s) locally!'
+      );
+    }
+  });
+
+  // 3d. Initialize Team .pasteshield.json Policy & Git Pre-Commit Hook
+  var initTeamPolicyCmd = vscode.commands.registerCommand('pasteshield.initTeamPolicy', async function () {
+    if (!vault.isPro()) {
+      await promptProUpgrade('Team .pasteshield.json Policy & Git Pre-Commit Gate ($29 5-Seat Team Pack / $9 Solo Pro)');
+      return;
+    }
+    var starterPolicy = JSON.stringify({
+      "$comment": "PasteShield Team Redaction & Pre-Commit Policy — safe to commit to Git",
+      "teamName": "Engineering",
+      "redactEmails": true,
+      "redactInternalIps": true,
+      "blockPreCommitOnSecret": true,
+      "companyDomains": ["internal.company.example"],
+      "customPatterns": [
+        { "name": "INTERNAL_TICKET_TOKEN", "pattern": "SEC-[A-Z0-9]{12,}", "flags": "g" }
+      ]
+    }, null, 2) + '\n';
+    var wsFolder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+    if (wsFolder && wsFolder.uri && wsFolder.uri.fsPath) {
+      var policyTarget = path.join(wsFolder.uri.fsPath, '.pasteshield.json');
+      if (!fs.existsSync(policyTarget)) {
+        fs.writeFileSync(policyTarget, starterPolicy, 'utf8');
+      }
+      var doc = await vscode.workspace.openTextDocument(policyTarget);
+      await vscode.window.showTextDocument(doc, { preview: false });
+    } else {
+      var previewDoc = await vscode.workspace.openTextDocument({ language: 'json', content: starterPolicy });
+      await vscode.window.showTextDocument(previewDoc, { preview: false });
+    }
+    vscode.window.showInformationMessage(
+      'PasteShield Team Policy initialized! Run `npx github:963239327/pasteshield-secret-sanitizer init-policy --install-hook` to wire `.git/hooks/pre-commit`.'
+    );
+  });
+
+  // Live Hover Preview over <CATEGORY_N> Placeholders (shows safe masked preview from RAM vault)
+  var hoverDisposable = vscode.languages.registerHoverProvider({ scheme: '*' }, {
+    provideHover: function (document, position) {
+      if (vault.size() === 0) return null;
+      var range = document.getWordRangeAtPosition(position, /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/);
+      if (!range) return null;
+      var token = document.getText(range);
+      var info = vault.getMaskedPreview(token);
+      if (!info) return null;
+      var md = new vscode.MarkdownString(
+        '**🛡️ PasteShield Session Vault**  \n' +
+        'Token: `' + info.token + '` → Masked Preview: `' + info.maskedValue + '`  \n' +
+        '_Category: `' + info.category + '` · Stored strictly in local RAM · Press `Cmd+Alt+R` (`Ctrl+Alt+R`) to restore_'
+      );
+      return new vscode.Hover(md, range);
+    }
+  });
+  context.subscriptions.push(hoverDisposable);
+
+  // 4. Activate Pro License Key ($9 One-Time Gumroad License Key)
+  var activateProCmd = vscode.commands.registerCommand('pasteshield.activateProLicense', async function () {
+    var existing = vault.isPro() ? ' (Pro already active)' : '';
+    var rawInput = await vscode.window.showInputBox({
+      title: 'PasteShield Pro — Lifetime License Activation' + existing,
+      prompt: 'Enter the Gumroad License Key from your PasteShield Pro or CraftLeaf All-Access receipt',
+      placeHolder: 'XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX',
+      ignoreFocusOut: true
+    });
+
+    if (rawInput === undefined) return;
+    if (!rawInput.trim()) {
+      await promptProUpgrade('PasteShield Pro');
+      return;
+    }
+
+    var check = await vault.verifyGumroadLicense(rawInput);
+    if (check.valid) {
+      await context.globalState.update(GLOBAL_LICENSE_KEY, rawInput.trim());
+      updateStatusBar();
+      vscode.window.showInformationMessage(
+        'PasteShield Pro unlocked (' + check.prefix + ')! Custom Company Domain Rules, Multi-File AI Context Packs, and Secret Leak Audits are now active.'
+      );
+    } else {
+      var errText = check.reason === 'network_error'
+        ? 'Network unreachable while verifying Gumroad license key. Please check your connection and try again.'
+        : 'Invalid or refunded Gumroad license key (' + check.reason + '). Paste the License Key from your Gumroad receipt.';
+      var retry = await vscode.window.showErrorMessage(
+        errText,
+        'Try Again',
+        'Get Pro Key ($9)'
+      );
+      if (retry === 'Try Again') {
+        await vscode.commands.executeCommand('pasteshield.activateProLicense');
+      } else if (retry === 'Get Pro Key ($9)') {
+        await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_PORTAL_URL));
+      }
+    }
+  });
+
+  // 5. [Pro] Export Multi-File Sanitized AI Markdown Context Pack
+  var exportContextPackCmd = vscode.commands.registerCommand('pasteshield.exportContextPack', async function (clickedUri) {
+    if (!vault.isPro()) {
+      await promptProUpgrade('Multi-File Sanitized AI Context Pack');
+      return;
+    }
+
+    var filesToBundle = [];
+    var workspaceRoot = (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0])
+      ? vscode.workspace.workspaceFolders[0].uri.fsPath
+      : '';
+
+    function toDisplayPath(fsPath) {
+      if (workspaceRoot && fsPath.indexOf(workspaceRoot) === 0) {
+        var rel = path.relative(workspaceRoot, fsPath);
+        return rel || path.basename(fsPath);
+      }
+      return path.basename(fsPath);
+    }
+
+    if (clickedUri && clickedUri.fsPath) {
+      var pattern = new vscode.RelativePattern(clickedUri, '**/*');
+      var foundUris = await vscode.workspace.findFiles(
+        pattern,
+        '{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.vsix}',
+        60
+      );
+      if (foundUris.length === 0) {
+        foundUris = [clickedUri];
+      }
+      for (var u = 0; u < foundUris.length; u++) {
+        try {
+          var bytes = await vscode.workspace.fs.readFile(foundUris[u]);
+          if (bytes.byteLength > 256 * 1024) continue;
+          var contentStr = Buffer.from(bytes).toString('utf8');
+          if (isLikelyBinary(contentStr)) continue;
+          filesToBundle.push({
+            path: toDisplayPath(foundUris[u].fsPath),
+            content: contentStr
+          });
+        } catch (_e) {}
+      }
+    } else {
+      var mode = await vscode.window.showQuickPick(
+        [
+          {
+            label: '$(files) Bundle All Open Text Documents',
+            description: 'Sanitize and combine open workspace tabs into one AI Markdown prompt',
+            id: 'openDocs'
+          },
+          {
+            label: '$(folder-opened) Pick Files from Workspace…',
+            description: 'Choose specific source/config files to include in the sanitized pack',
+            id: 'pickFiles'
+          }
+        ],
+        { placeHolder: 'PasteShield Pro: Select files for Multi-File Sanitized AI Context Pack' }
+      );
+      if (!mode) return;
+
+      if (mode.id === 'openDocs') {
+        var docs = vscode.workspace.textDocuments.filter(function (d) {
+          return !d.isClosed && (d.uri.scheme === 'file' || d.uri.scheme === 'untitled') &&
+            d.getText().trim().length > 0;
+        });
+        for (var dIdx = 0; dIdx < docs.length; dIdx++) {
+          filesToBundle.push({
+            path: docs[dIdx].uri.scheme === 'file' ? toDisplayPath(docs[dIdx].uri.fsPath) : docs[dIdx].fileName,
+            language: docs[dIdx].languageId,
+            content: docs[dIdx].getText()
+          });
+        }
+      } else {
+        var allUris = await vscode.workspace.findFiles(
+          '**/*',
+          '{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.vsix}',
+          200
+        );
+        var items = allUris.map(function (uri) {
+          return {
+            label: toDisplayPath(uri.fsPath),
+            uri: uri
+          };
+        });
+        var picked = await vscode.window.showQuickPick(items, {
+          canPickMany: true,
+          placeHolder: 'Select one or more workspace files to sanitize & bundle'
+        });
+        if (!picked || picked.length === 0) return;
+        for (var pIdx = 0; pIdx < picked.length; pIdx++) {
+          try {
+            var rawBytes = await vscode.workspace.fs.readFile(picked[pIdx].uri);
+            if (rawBytes.byteLength > 256 * 1024) continue;
+            var str = Buffer.from(rawBytes).toString('utf8');
+            if (isLikelyBinary(str)) continue;
+            filesToBundle.push({
+              path: picked[pIdx].label,
+              content: str
+            });
+          } catch (_e2) {}
+        }
+      }
+    }
+
+    if (filesToBundle.length === 0) {
+      vscode.window.showWarningMessage('PasteShield: No eligible text files found to bundle.');
+      return;
+    }
+
+    var pack = vault.buildContextPack(filesToBundle, getSanitizerOptions(vault));
+    updateStatusBar();
+
+    await vscode.env.clipboard.writeText(pack.markdown);
+    var previewDoc = await vscode.workspace.openTextDocument({
+      language: 'markdown',
+      content: pack.markdown
+    });
+    await vscode.window.showTextDocument(previewDoc, { preview: false });
+    vscode.window.showInformationMessage(
+      'PasteShield Pro: Bundled ' + pack.filesCount + ' file(s) with ' + pack.totalRedactions +
+        ' cross-referenced secret redaction(s) and copied Markdown Context Pack to clipboard!'
+    );
+  });
+
+  // 6. [Pro] Scan Workspace / Git Diff for Secret Leaks
+  var scanSecretLeaksCmd = vscode.commands.registerCommand('pasteshield.scanSecretLeaks', async function () {
+    if (!vault.isPro()) {
+      await promptProUpgrade('Workspace & Git Diff Secret Leak Audit');
+      return;
+    }
+
+    var wsFolder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+    if (!wsFolder) {
+      vscode.window.showWarningMessage('PasteShield: Open a workspace folder first to run a Secret Leak Audit.');
+      return;
+    }
+
+    var scanChoice = await vscode.window.showQuickPick(
+      [
+        {
+          label: '$(git-commit) Scan Uncommitted Git Diff (Staged + Unstaged)',
+          description: 'Fast pre-commit check on added/modified lines via local git diff',
+          id: 'gitDiff'
+        },
+        {
+          label: '$(search) Scan Workspace Source & Config Files',
+          description: 'Audit workspace files (.env, .json, .yml, source code) with masked preview report',
+          id: 'workspace'
+        }
+      ],
+      { placeHolder: 'PasteShield Pro: Choose Secret Leak Scan Scope' }
+    );
+    if (!scanChoice) return;
+
+    var targets = [];
+    var rootFs = wsFolder.uri.fsPath;
+
+    if (scanChoice.id === 'gitDiff') {
+      var diffText = await execGitDiff(rootFs);
+      targets = parseGitDiffByFile(diffText);
+      if (targets.length === 0) {
+        vscode.window.showInformationMessage('PasteShield Pro: No uncommitted added lines found in git diff.');
+        return;
+      }
+    } else {
+      var maxFiles = vscode.workspace.getConfiguration('pasteshield').get('auditMaxFiles', 250);
+      var uris = await vscode.workspace.findFiles(
+        '**/*',
+        '{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/out/**,**/*.png,**/*.jpg,**/*.jpeg,**/*.gif,**/*.pdf,**/*.zip,**/*.vsix,**/*.woff*}',
+        maxFiles
+      );
+      for (var i = 0; i < uris.length; i++) {
+        try {
+          var data = await vscode.workspace.fs.readFile(uris[i]);
+          if (data.byteLength > 256 * 1024) continue;
+          var txt = Buffer.from(data).toString('utf8');
+          if (isLikelyBinary(txt)) continue;
+          targets.push({
+            path: path.relative(rootFs, uris[i].fsPath),
+            content: txt
+          });
+        } catch (_e) {}
+      }
+    }
+
+    var report = vault.buildSecretAuditReport(targets, getSanitizerOptions(vault));
+    var reportDoc = await vscode.workspace.openTextDocument({
+      language: 'markdown',
+      content: report.markdown
+    });
+    await vscode.window.showTextDocument(reportDoc, { preview: false });
+    vscode.window.showInformationMessage(
+      'PasteShield Pro Audit Complete: Scanned ' + report.scannedCount + ' target(s), found ' +
+        report.findingsCount + ' potential secret exposure(s).'
+    );
+  });
+
+  // 7. Clear Session Vault
+  var clearVaultCmd = vscode.commands.registerCommand('pasteshield.clearSessionVault', function () {
+    var prev = vault.size();
+    vault.clear();
+    updateStatusBar();
+    vscode.window.showInformationMessage('PasteShield: Cleared ' + prev + ' vaulted placeholder mapping(s) from memory.');
+  });
+
+  // 8. Status Bar Quick Menu
+  var showMenuCmd = vscode.commands.registerCommand('pasteshield.showMenu', async function () {
+    var entries = vault.entries();
+    var isPro = vault.isPro();
+    var items = [
+      {
+        label: '$(clippy) Copy Sanitized Selection / File for AI (Cmd+Alt+C)',
+        description: 'Redact secrets -> clipboard',
+        cmd: 'pasteshield.copySanitizedSelection'
+      },
+      {
+        label: '$(sparkle) Paste & Auto-Unmask AI Reply at Cursor (Cmd+Alt+V)',
+        description: '1-hotkey paste + restore ' + entries.length + ' vaulted token(s)',
+        cmd: 'pasteshield.pasteAndRestoreClipboard'
+      },
+      {
+        label: '$(Discard) Restore Original Values from Clipboard / Selection',
+        description: entries.length + ' reversible token(s) in RAM vault',
+        cmd: 'pasteshield.restoreFromClipboard'
+      },
+      {
+        label: '$(edit) Sanitize Current Editor In-Place',
+        description: 'Replace secrets in editor with <PLACEHOLDER_N>',
+        cmd: 'pasteshield.sanitizeCurrentEditor'
+      },
+      {
+        label: '$(package) Export Multi-File Sanitized AI Context Pack',
+        description: isPro ? 'Pro Active' : 'Pro ($9 Solo / $29 Team)',
+        cmd: 'pasteshield.exportContextPack'
+      },
+      {
+        label: '$(shield) Scan Workspace / Git Diff for Secret Leaks',
+        description: isPro ? 'Pro Active' : 'Pro ($9 Solo / $29 Team)',
+        cmd: 'pasteshield.scanSecretLeaks'
+      },
+      {
+        label: '$(organization) Initialize Team .pasteshield.json & Pre-Commit Gate',
+        description: isPro ? 'Team Policy Active' : 'Team Pack ($29 / 5 seats) or Pro ($9)',
+        cmd: 'pasteshield.initTeamPolicy'
+      },
+      {
+        label: '$(key) ' + (isPro ? 'Manage / Change Pro License Key' : 'Activate Pro / Team License Key'),
+        description: isPro ? 'Gumroad Pro License Active' : 'Already bought? Paste Gumroad License Key',
+        cmd: 'pasteshield.activateProLicense'
+      },
+      {
+        label: '$(trash) Clear In-Memory Session Vault',
+        description: entries.length + ' item(s)',
+        cmd: 'pasteshield.clearSessionVault'
+      }
+    ];
+    if (!isPro) {
+      items.splice(7, 0, {
+        label: '$(rocket) Get PasteShield Pro ($9 Solo) / 5-Seat Team Pack ($29)',
+        description: 'Zero subscription · Team .pasteshield.json, Context Packs & Git leak gate',
+        url: TEAM_PORTAL_URL + '&utm_content=status_menu'
+      });
+    }
+
+    var chosen = await vscode.window.showQuickPick(items, {
+      placeHolder: 'PasteShield (' + (isPro ? 'Pro' : 'Free') + ') — ' + entries.length + ' secret(s) currently vaulted in local RAM'
+    });
+    if (chosen && chosen.url) {
+      await vscode.env.openExternal(vscode.Uri.parse(chosen.url));
+    } else if (chosen && chosen.cmd) {
+      await vscode.commands.executeCommand(chosen.cmd);
+    }
+  });
+
+  context.subscriptions.push(
+    copySanitizedCmd,
+    sanitizeEditorCmd,
+    restoreCmd,
+    restoreClipCmd,
+    pasteAndRestoreCmd,
+    initTeamPolicyCmd,
+    activateProCmd,
+    exportContextPackCmd,
+    scanSecretLeaksCmd,
+    clearVaultCmd,
+    showMenuCmd
+  );
+}
+
+function deactivate() {}
+
+module.exports = {
+  activate: activate,
+  deactivate: deactivate
+};
