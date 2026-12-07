@@ -1,0 +1,15 @@
+{
+  "tests": [
+    "test/**/*.test.js"
+  ],
+  "include": [
+    "sanitizer-core.js",
+    "bin/**/*.js"
+  ],
+  "exclude": [],
+  "floor": {
+    "lines": 62.6,
+    "branches": 39.6,
+    "functions": 74.2
+  }
+}

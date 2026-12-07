@@ -10,7 +10,9 @@
     "pasteshield-mcp": "./bin/pasteshield-mcp.js"
   },
   "scripts": {
-    "test": "node ./test/cli.test.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:coverage": "node scripts/unit-coverage.mjs",
+    "check": "node scripts/unit-coverage.mjs --check",
     "demo": "node ./bin/pasteshield-cli.js demo"
   },
   "keywords": [
