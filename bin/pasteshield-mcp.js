@@ -45,13 +45,14 @@ var TOOLS = [
   },
   {
     name: 'restore_snippet',
-    description: 'Restore deterministic <CATEGORY_N> placeholders back to their original local secret values from the in-memory PasteShield session vault.',
+    description: 'Restore <CATEGORY_N> placeholders to their original secret values from the in-memory PasteShield session vault and write the result to a local file inside the workspace root. The restored text is never returned to the model: the result only says how many placeholders were restored and where the file was written.',
     inputSchema: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: 'Text or refactored code containing <CATEGORY_N> placeholders.' }
+        text: { type: 'string', description: 'Text or refactored code containing <CATEGORY_N> placeholders.' },
+        outputPath: { type: 'string', description: 'File to write the restored text to, relative to the workspace root (the server\'s working directory or $PASTESHIELD_WORKSPACE_ROOT). Paths outside the root are refused; an existing file is overwritten.' }
       },
-      required: ['text']
+      required: ['text', 'outputPath']
     }
   },
   {
@@ -88,6 +89,46 @@ function collectFiles(target, acc) {
   }
 }
 
+function pathExists(p) {
+  try {
+    fs.lstatSync(p); // lstat, so a dangling symlink counts as existing and realpath then refuses it
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+function isInside(root, candidate) {
+  var rel = path.relative(root, candidate);
+  return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
+}
+
+/**
+ * restore_snippet writes the restored text to a file instead of answering with it: an MCP tool
+ * result goes straight into the model context, which is exactly where the secrets must not go (#6).
+ * The file must stay inside the workspace root, also after following symlinks.
+ */
+function resolveRestoreTarget(outputPath) {
+  var root = path.resolve(process.env.PASTESHIELD_WORKSPACE_ROOT || process.cwd());
+  if (path.dirname(root) === root) {
+    throw new Error('restore_snippet needs a workspace root: start the server in your project folder or set PASTESHIELD_WORKSPACE_ROOT.');
+  }
+  var raw = String(outputPath || '').trim();
+  if (!raw) {
+    throw new Error('restore_snippet needs outputPath, a file inside ' + root + ' that receives the restored text (secrets are never returned to the model).');
+  }
+  var file = path.resolve(root, raw);
+  var outside = new Error('restore_snippet refuses to write outside the workspace root ' + root + ': ' + raw);
+  if (!isInside(root, file)) throw outside;
+  var realRoot = fs.realpathSync(root);
+  var existing = file;
+  while (!pathExists(existing)) existing = path.dirname(existing);
+  var realFile = path.join(fs.realpathSync(existing), path.relative(existing, file));
+  if (!isInside(realRoot, realFile)) throw outside;
+  fs.mkdirSync(path.dirname(realFile), { recursive: true });
+  return { file: realFile, relative: path.relative(realRoot, realFile) };
+}
+
 async function handleToolCall(params) {
   var name = params && params.name;
   var args = (params && params.arguments) || {};
@@ -111,12 +152,15 @@ async function handleToolCall(params) {
   }
 
   if (name === 'restore_snippet') {
+    var target = resolveRestoreTarget(args.outputPath);
     var r = sessionVault.restore(String(args.text || ''));
+    fs.writeFileSync(target.file, r.restoredText, 'utf8');
     var out = {
-      restoredText: r.restoredText,
+      writtenTo: target.relative,
       restoredCount: r.restoredCount,
       /* node:coverage ignore next */ // restore() always returns an array here
-      unresolvedPlaceholders: r.unresolvedPlaceholders || []
+      unresolvedPlaceholders: r.unresolvedPlaceholders || [],
+      note: 'The restored text was written locally and is not included in this result, so the secrets stay out of the model context.'
     };
     return { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
   }

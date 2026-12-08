@@ -19,6 +19,7 @@ var SCRATCH = h.scratchDir('mcp');
 var VERSION = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'package.json'), 'utf8')).version;
 
 delete process.env.PASTESHIELD_LICENSE; // the developer's own key must never change test results
+process.env.PASTESHIELD_WORKSPACE_ROOT = SCRATCH; // restore_snippet writes its files here
 
 /** Splits stdout into JSON-RPC messages, newline-delimited or Content-Length framed (byte lengths). */
 function parseMessages(text) {
@@ -98,7 +99,7 @@ test.describe('JSON-RPC protocol', function () {
       var tools = replies[1].result.tools;
       assert.deepEqual(tools.map(function (t) { return t.name; }), ['sanitize_snippet', 'restore_snippet', 'audit_workspace_secrets']);
       assert.deepEqual(tools[0].inputSchema.required, ['text']);
-      assert.deepEqual(tools[1].inputSchema.required, ['text']);
+      assert.deepEqual(tools[1].inputSchema.required, ['text', 'outputPath']);
       assert.equal(tools[2].inputSchema.required, undefined);
       assert.deepEqual(replies[2], { jsonrpc: '2.0', id: 'c', error: { code: -32601, message: 'Method not found: resources/list' } });
     });
@@ -142,9 +143,10 @@ test.describe('JSON-RPC protocol', function () {
   test('Content-Length replies count bytes, not characters', async function () {
     await session(async function (io) {
       io.write(framed({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sanitize_snippet', arguments: { text: 'owner ' + F.EMAIL } } }));
-      io.write(framed({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'restore_snippet', arguments: { text: 'ünïcödé <EMAIL_1>' } } }));
+      io.write(framed({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'restore_snippet', arguments: { text: 'ünïcödé <EMAIL_1>', outputPath: 'ünïcödé.txt' } } }));
       var replies = await io.replies(2);
-      assert.equal(toolPayload(replies[1]).restoredText, 'ünïcödé ' + F.EMAIL);
+      assert.equal(toolPayload(replies[1]).writtenTo, 'ünïcödé.txt');
+      assert.equal(fs.readFileSync(path.join(SCRATCH, 'ünïcödé.txt'), 'utf8'), 'ünïcödé ' + F.EMAIL);
     });
   });
 
@@ -171,9 +173,9 @@ test.describe('sanitize_snippet and restore_snippet', function () {
     await session(async function (io) {
       io.call(1, 'sanitize_snippet', { text: 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nowner ' + F.EMAIL + ' at 10.1.2.3' });
       io.call(2, 'sanitize_snippet', { text: 'cc ops@example.net at 10.9.9.9', redactEmails: false, redactInternalIps: false });
-      io.call(3, 'restore_snippet', { text: 'key=<OPENAI_KEY_1> to <EMAIL_1>, unknown <EMAIL_7>' });
+      io.call(3, 'restore_snippet', { text: 'key=<OPENAI_KEY_1> to <EMAIL_1>, unknown <EMAIL_7>', outputPath: 'out/restored.env' });
       io.send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sanitize_snippet' } });
-      io.call(5, 'restore_snippet', {});
+      io.call(5, 'restore_snippet', { outputPath: 'out/empty.txt' });
       var replies = await io.replies(5);
       var first = toolPayload(replies[0]);
       assert.equal(first.sanitizedText, 'OPENAI_API_KEY=<OPENAI_KEY_1>\nowner <EMAIL_1> at <INTERNAL_IP_1>');
@@ -186,13 +188,61 @@ test.describe('sanitize_snippet and restore_snippet', function () {
       assert.equal(second.activeVaultPlaceholders, 3);
       assert.deepEqual(second.categoriesDetected, {}, '#3');
       assert.deepEqual(toolPayload(replies[2]), {
-        restoredText: 'key=' + F.OPENAI_KEY + ' to ' + F.EMAIL + ', unknown <EMAIL_7>',
+        writtenTo: path.join('out', 'restored.env'),
         restoredCount: 2,
-        unresolvedPlaceholders: ['<EMAIL_7>']
+        unresolvedPlaceholders: ['<EMAIL_7>'],
+        note: 'The restored text was written locally and is not included in this result, so the secrets stay out of the model context.'
       });
+      assert.equal(fs.readFileSync(path.join(SCRATCH, 'out', 'restored.env'), 'utf8'), 'key=' + F.OPENAI_KEY + ' to ' + F.EMAIL + ', unknown <EMAIL_7>');
+      assert.ok(!io.raw().slice(io.raw().indexOf('"id":3')).includes(F.OPENAI_KEY), 'the restore reply never carries the secret (#6)');
       assert.equal(toolPayload(replies[3]).sanitizedText, '');
-      assert.equal(toolPayload(replies[4]).restoredText, '');
+      assert.equal(fs.readFileSync(path.join(SCRATCH, 'out', 'empty.txt'), 'utf8'), '');
     });
+  });
+
+  test('restore_snippet refuses targets outside the workspace root, symlink escapes and a filesystem-root workspace (#6)', async function () {
+    var outsideDir = fs.mkdtempSync(path.join(SCRATCH, 'outside-'));
+    var root = fs.mkdtempSync(path.join(SCRATCH, 'root-'));
+    fs.symlinkSync(outsideDir, path.join(root, 'link'));
+    fs.symlinkSync(path.join(outsideDir, 'gone.txt'), path.join(root, 'dangling.txt'));
+    fs.writeFileSync(path.join(root, 'keep.txt'), 'old');
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: root }, async function () {
+      await session(async function (io) {
+        io.call(1, 'sanitize_snippet', { text: 'OPENAI_API_KEY=' + F.OPENAI_KEY });
+        io.call(2, 'restore_snippet', { text: '<OPENAI_KEY_1>' });
+        io.call(3, 'restore_snippet', { text: '<OPENAI_KEY_1>', outputPath: '../escape.txt' });
+        io.call(4, 'restore_snippet', { text: '<OPENAI_KEY_1>', outputPath: '.' });
+        io.call(5, 'restore_snippet', { text: '<OPENAI_KEY_1>', outputPath: 'link/new/x.txt' });
+        io.call(6, 'restore_snippet', { text: '<OPENAI_KEY_1>', outputPath: 'dangling.txt' });
+        io.call(7, 'restore_snippet', { text: 'k=<OPENAI_KEY_1>', outputPath: path.join(root, 'keep.txt') });
+        var replies = await io.replies(7);
+        assert.match(replies[1].error.message, /needs outputPath/);
+        assert.match(replies[2].error.message, /refuses to write outside the workspace root/);
+        assert.match(replies[3].error.message, /refuses to write outside the workspace root/);
+        assert.match(replies[4].error.message, /refuses to write outside the workspace root/);
+        assert.match(replies[5].error.message, /ENOENT/);
+        assert.equal(toolPayload(replies[6]).writtenTo, 'keep.txt');
+        assert.ok(!io.raw().includes(F.OPENAI_KEY), 'no reply carries the secret');
+      });
+    });
+    assert.deepEqual(fs.readdirSync(outsideDir), []);
+    assert.equal(fs.existsSync(path.join(SCRATCH, 'escape.txt')), false);
+    assert.equal(fs.readFileSync(path.join(root, 'keep.txt'), 'utf8'), 'k=' + F.OPENAI_KEY);
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: path.parse(SCRATCH).root }, async function () {
+      await session(async function (io) {
+        io.call(1, 'restore_snippet', { text: 'x', outputPath: 'x.txt' });
+        assert.match((await io.replies(1))[0].error.message, /needs a workspace root/);
+      });
+    });
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined }, async function () {
+      await h.withReplaced(process, 'cwd', function () { return root; }, async function () {
+        await session(async function (io) {
+          io.call(1, 'restore_snippet', { text: 'y', outputPath: 'from-cwd.txt' });
+          assert.equal(toolPayload((await io.replies(1))[0]).writtenTo, 'from-cwd.txt');
+        });
+      });
+    });
+    assert.equal(fs.readFileSync(path.join(root, 'from-cwd.txt'), 'utf8'), 'y');
   });
 
   test('Pro rules need a verified license; a verified key is not re-checked on every call', async function () {
