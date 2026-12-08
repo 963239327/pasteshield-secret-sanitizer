@@ -50,7 +50,7 @@
 | Command | macOS | Windows / Linux | Tier |
 | :--- | :--- | :--- | :--- |
 | `PasteShield: Copy Sanitized Selection for AI` | `Cmd+Alt+C` | `Ctrl+Alt+C` | Free |
-| `PasteShield: Sanitize Current Editor` | `Cmd+Alt+S` | `Ctrl+Alt+S` | Free |
+| `PasteShield: Sanitize Current Editor` (asks before rewriting the whole file) | Palette / context menu | Palette / context menu | Free |
 | `PasteShield: Restore Original Values from Clipboard / Selection` | `Cmd+Alt+R` | `Ctrl+Alt+R` | Free |
 | `PasteShield: Restore Placeholders from Session Vault` | Command Palette | Command Palette | Free |
 | `PasteShield: Export Multi-File Sanitized AI Markdown Context Pack` | Explorer / Palette | Explorer / Palette | **Pro** |

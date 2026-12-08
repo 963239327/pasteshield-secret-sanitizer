@@ -190,22 +190,40 @@ test('sanitize current editor: needs an editor, reports clean text, redacts in p
 
   var editor = fv.createEditor('x ' + SECRET_TEXT);
   app.vscode.window.activeTextEditor = editor;
+  app.vscode.answers.warning.push(undefined);
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.match(app.vscode.shown.warning.pop(), /Replace 1 secret\(s\) in the whole file/, '#8: a whole-file rewrite asks first');
+  assert.equal(editor.document.text, 'x ' + SECRET_TEXT, 'dismissing the confirmation leaves the file alone');
+  app.vscode.answers.warning.push('Replace');
   await app.vscode.run('pasteshield.sanitizeCurrentEditor');
   assert.equal(editor.document.text, 'x key = "<OPENAI_KEY_1>"\n');
   assert.match(app.vscode.shown.info.pop(), /Redacted 1 secret\(s\) in-place/);
 
   var selected = fv.createEditor('a ' + F.AWS_ACCESS_KEY + ' b', [2, 2 + F.AWS_ACCESS_KEY.length]);
   app.vscode.window.activeTextEditor = selected;
+  var warningsBefore = app.vscode.shown.warning.length;
   await app.vscode.run('pasteshield.sanitizeCurrentEditor');
   assert.equal(selected.document.text, 'a <AWS_ACCESS_KEY_1> b');
+  assert.equal(app.vscode.shown.warning.length, warningsBefore, 'a selection is rewritten without asking');
+});
+
+test('no default keybinding takes over a VS Code built-in chord such as Save All (#8)', function () {
+  var manifest = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'package.json'), 'utf8'));
+  var builtIns = ['cmd+s', 'cmd+alt+s', 'cmd+shift+s', 'cmd+k s', 'ctrl+s', 'ctrl+shift+s', 'ctrl+k s', 'cmd+c', 'cmd+v', 'ctrl+c', 'ctrl+v'];
+  manifest.contributes.keybindings.forEach(function (kb) {
+    assert.ok(builtIns.indexOf(kb.key) === -1 && builtIns.indexOf(kb.mac) === -1, kb.command + ' uses a built-in chord');
+  });
+  assert.equal(manifest.contributes.keybindings.some(function (kb) { return kb.command === 'pasteshield.sanitizeCurrentEditor'; }), false);
 });
 
 test('sanitize current editor: quiet when notifications are off or a milestone was shown', async function () {
   var app = await start({ config: { showNotificationSummary: false }, editor: fv.createEditor(SECRET_TEXT) });
+  app.vscode.answers.warning.push('Replace');
   await app.vscode.run('pasteshield.sanitizeCurrentEditor');
   assert.deepEqual(app.vscode.shown.info, []);
 
   var milestone = await start({ editor: fv.createEditor(SECRET_TEXT) }, { globalState: { [COUNT_KEY]: 9 } });
+  milestone.vscode.answers.warning.push('Replace');
   await milestone.vscode.run('pasteshield.sanitizeCurrentEditor');
   assert.equal(milestone.vscode.shown.info.length, 1);
   assert.match(milestone.vscode.shown.info[0], /has protected 10 secrets/);

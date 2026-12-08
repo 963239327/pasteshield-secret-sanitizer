@@ -102,7 +102,7 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
    - **`Cmd+Alt+C`** (`Ctrl+Alt+C`) — **Copy Sanitized Selection for AI**
    - **`Cmd+Alt+V`** (`Ctrl+Alt+V`) — **Paste & Auto-Unmask AI Reply at Cursor**
    - **`Cmd+Alt+R`** (`Ctrl+Alt+R`) — **Restore Original Values from Clipboard / Selection**
-   - **`Cmd+Alt+S`** (`Ctrl+Alt+S`) — **Sanitize Current Editor In-Place**
+   - **`PasteShield: Sanitize Current Editor`** (Command Palette or editor context menu) — **Sanitize the selection, or the whole file after a confirmation, in place**
    - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••abcd`) from local RAM
    - **Team `.pasteshield.json` + Pre-Commit Gate** — Run `pasteshield init-policy --install-hook` to enforce repo-level redaction rules across your team (`$29` 5-Seat Team Policy Pack / `$9` Solo Pro)
 

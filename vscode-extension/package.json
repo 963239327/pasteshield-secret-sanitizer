@@ -116,12 +116,6 @@
         "when": "editorTextFocus"
       },
       {
-        "command": "pasteshield.sanitizeCurrentEditor",
-        "key": "ctrl+alt+s",
-        "mac": "cmd+alt+s",
-        "when": "editorTextFocus"
-      },
-      {
         "command": "pasteshield.restoreFromClipboard",
         "key": "ctrl+alt+r",
         "mac": "cmd+alt+r",

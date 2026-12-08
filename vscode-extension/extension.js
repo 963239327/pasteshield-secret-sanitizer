@@ -266,6 +266,15 @@ function activate(context) {
       return;
     }
 
+    if (!hasSelection) {
+      var confirmed = await vscode.window.showWarningMessage(
+        'PasteShield: Replace ' + res.totalRedactions + ' secret(s) in the whole file with placeholders? The real values are kept only in this window\'s memory.',
+        { modal: true },
+        'Replace'
+      );
+      if (confirmed !== 'Replace') return;
+    }
+
     await editor.edit(function (editBuilder) {
       editBuilder.replace(targetRange, res.sanitizedText);
     });
