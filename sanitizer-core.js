@@ -622,6 +622,7 @@
       var item = items[i] || {};
       var filePath = String(item.path || 'unknown');
       var lines = String(item.content || '').split(/\r?\n/);
+      var lineNumbers = Array.isArray(item.lineNumbers) ? item.lineNumbers : null;
 
       for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
         var rawLine = lines[lineIdx];
@@ -641,7 +642,7 @@
             var cat = meta.category || 'SECRET';
             findings.push({
               path: filePath,
-              line: lineIdx + 1,
+              line: lineNumbers ? lineNumbers[lineIdx] : lineIdx + 1,
               category: cat,
               severity: CATEGORY_SEVERITY[cat] || 'HIGH',
               placeholder: ph,
@@ -773,6 +774,112 @@
     return new SessionVault(initialLicenseKey);
   }
 
+  function cleanDiffPath(rawPath) {
+    var p = String(rawPath).split('\t')[0].trim();
+    var quoted = p.match(/^"(.*)"$/);
+    if (quoted) p = quoted[1];
+    if (p === '/dev/null') return null;
+    return p.replace(/^[ab]\//, '');
+  }
+
+  /**
+   * Splits a unified diff (`git diff`, `diff -u`) into files and returns the lines each one adds,
+   * numbered as they appear in the new file (from the `@@ -a,b +c,d @@` hunk headers).
+   * A diff without hunk headers counts from line 1 of each file.
+   */
+  function parseUnifiedDiff(diffText) {
+    var files = [];
+    var current = null;
+    var awaitingNewPath = false;
+    var newLine = 1;
+    var oldLeft = 0;
+    var newLeft = 0;
+
+    function startFile(filePath) {
+      current = { path: filePath, addedLines: [] };
+      files.push(current);
+      newLine = 1;
+      oldLeft = 0;
+      newLeft = 0;
+    }
+
+    var lines = String(diffText || '').split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      var mark = raw.charAt(0);
+
+      if (oldLeft > 0 || newLeft > 0) {
+        if (mark === '+') {
+          current.addedLines.push({ line: newLine, text: raw.slice(1) });
+          newLine++;
+          newLeft--;
+        } else if (mark === '-') {
+          oldLeft--;
+        } else if (mark !== '\\') {
+          newLine++;
+          oldLeft--;
+          newLeft--;
+        }
+        continue;
+      }
+
+      if (raw.indexOf('diff --git ') === 0) {
+        var gitHeader = raw.match(/ "?b\/(.+?)"?$/);
+        startFile(gitHeader ? gitHeader[1] : '');
+        awaitingNewPath = true;
+        continue;
+      }
+      if (raw.indexOf('+++ ') === 0) {
+        var newPath = cleanDiffPath(raw.slice(4));
+        if (awaitingNewPath) {
+          if (newPath !== null) current.path = newPath;
+        } else {
+          startFile(newPath === null ? '' : newPath);
+        }
+        awaitingNewPath = false;
+        continue;
+      }
+      var hunk = raw.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+      if (hunk) {
+        if (!current) startFile('');
+        awaitingNewPath = false;
+        newLine = Number(hunk[2]);
+        oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1]);
+        newLeft = hunk[3] === undefined ? 1 : Number(hunk[3]);
+        continue;
+      }
+      if (raw.indexOf('--- ') === 0) continue;
+      // Without hunk headers, read '+' lines as additions and ' ' lines as context.
+      if (mark === '+') {
+        if (!current) startFile('');
+        current.addedLines.push({ line: newLine, text: raw.slice(1) });
+        newLine++;
+      } else if (mark === ' ' && current) {
+        newLine++;
+      }
+    }
+    return files;
+  }
+
+  /**
+   * Turns a unified diff into scan targets, one per file with added lines:
+   * `{ path, content, lineNumbers }`, where `lineNumbers[i]` is the file line of `content` line i.
+   */
+  function diffToScanTargets(diffText, fallbackPath) {
+    var files = parseUnifiedDiff(diffText);
+    var targets = [];
+    for (var i = 0; i < files.length; i++) {
+      var added = files[i].addedLines;
+      if (added.length === 0) continue;
+      targets.push({
+        path: files[i].path || fallbackPath || 'diff',
+        content: added.map(function (a) { return a.text; }).join('\n'),
+        lineNumbers: added.map(function (a) { return a.line; })
+      });
+    }
+    return targets;
+  }
+
   var PasteShieldCore = {
     VERSION: '1.2.3',
     ALLOWED_PREFIXES: ALLOWED_PREFIXES,
@@ -781,6 +888,8 @@
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
     parsePolicyConfig: parsePolicyConfig,
+    parseUnifiedDiff: parseUnifiedDiff,
+    diffToScanTargets: diffToScanTargets,
     SessionVault: SessionVault,
     createVault: createVault
   };

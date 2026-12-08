@@ -392,7 +392,7 @@ async function runScan(opts) {
     var diffOut = typeof opts._stagedOverride === 'string'
       ? opts._stagedOverride
       : childProcess.execSync('git --no-pager diff HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    targets.push({ path: opts._stagedOverride ? 'git-diff-staged' : 'git-diff-HEAD', content: diffOut });
+    targets = PasteShieldCore.diffToScanTargets(diffOut, opts._stagedOverride ? 'git-diff-staged' : 'git-diff-HEAD');
   } else {
     var roots = opts.positionals.length > 0 ? opts.positionals : ['.'];
     var filePaths = [];
@@ -417,8 +417,7 @@ async function runScan(opts) {
       redactEmails: opts.redactEmails,
       redactInternalIps: opts.redactInternalIps,
       companyDomains: opts.companyDomains,
-      customPatterns: opts.customPatterns,
-      diffAddedOnly: opts.gitDiff
+      customPatterns: opts.customPatterns
     });
     if (opts.json) {
       process.stdout.write(JSON.stringify(proReport, null, 2) + '\n');
@@ -437,10 +436,7 @@ async function runScan(opts) {
     for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
       var rawLine = lines[lineIdx];
       if (!rawLine || rawLine.length > 4000) continue;
-      if (opts.gitDiff && rawLine.charAt(0) === '-' && rawLine.slice(0, 3) !== '---') continue;
-      // Read added diff lines without their '+' marker (but keep '+++' file headers as they are)
-      var scanLine = opts.gitDiff && rawLine.charAt(0) === '+' && rawLine.slice(0, 3) !== '+++' ? rawLine.slice(1) : rawLine;
-      var lineRes = scanVault.sanitize(scanLine, {
+      var lineRes = scanVault.sanitize(rawLine, {
         redactEmails: opts.redactEmails,
         redactInternalIps: opts.redactInternalIps
       });
@@ -452,7 +448,7 @@ async function runScan(opts) {
           var meta = scanVault.tokenMeta[ph] || {};
           findings.push({
             path: item.path,
-            line: lineIdx + 1,
+            line: item.lineNumbers ? item.lineNumbers[lineIdx] : lineIdx + 1,
             /* node:coverage ignore next 2 */ // intern() always records a category and a severity
             category: meta.category || 'SECRET',
             severity: meta.severity || 'HIGH',

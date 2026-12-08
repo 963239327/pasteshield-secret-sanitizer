@@ -597,6 +597,8 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
     'diff --git a/.env b/.env',
     '--- a/.env',
     '+++ b/.env',
+    '@@ -7,2 +7,3 @@',
+    ' unchanged',
     '+API_KEY=' + F.OPENAI_KEY,
     ' unchanged',
     'diff --git weird-header',
@@ -616,8 +618,8 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
   });
   assert.deepEqual(calls, ['git --no-pager diff HEAD', 'git --no-pager diff']);
   var report = app.vscode.shown.documents.pop().content;
-  assert.match(report, /\.env \(git diff \+\)/);
-  assert.match(report, /git-diff-chunk-2 \(git diff \+\)/);
+  assert.match(report, /`\.env:8`/);
+  assert.match(report, /`git diff:1`/);
   assert.doesNotMatch(report, /removed\.txt|no-newline/);
   assert.match(app.vscode.shown.info.pop(), /Scanned 2 target\(s\), found 2 potential/);
 
@@ -728,5 +730,5 @@ test('secret leak scan for Free users: a preview with counts and files, the full
     app.vscode.answers.warning.push(undefined);
     await app.vscode.run('pasteshield.scanSecretLeaks');
   });
-  assert.match(app.vscode.shown.warning.pop(), /in 1 of 1 target\(s\): x \(git diff \+\) \(GITHUB_TOKEN\)/);
+  assert.match(app.vscode.shown.warning.pop(), /in 1 of 1 target\(s\): x \(GITHUB_TOKEN\)/);
 });

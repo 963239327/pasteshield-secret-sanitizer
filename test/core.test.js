@@ -627,6 +627,13 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.deepEqual(report.findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [[3, 'ENV_SECRET', 'adde••••••••e22']]);
   });
 
+  test('reports file lines for diff scan targets (#7)', async function () {
+    var vault = await proVault();
+    var targets = Core.diffToScanTargets(['+++ b/src/app.js', '@@ -3,0 +4 @@', '+owner new@example.org'].join('\n'));
+    var report = vault.buildSecretAuditReport(targets);
+    assert.deepEqual(report.findings.map(function (f) { return [f.path, f.line]; }), [['src/app.js', 4]]);
+  });
+
   test('applies the verified Pro custom rules without touching the session vault (#1)', async function () {
     var vault = await proVault();
     var report = vault.buildSecretAuditReport([{ path: 'deploy.yaml', content: 'ingress: https://billing.corp.example/settle\nticket: FINOPS-4096' }], {
@@ -748,5 +755,73 @@ test.describe('module environments', function () {
     assert.equal(vault.isPro(), false);
     var res = vault.sanitize('see corp.example', { companyDomains: ['corp.example'] });
     assert.equal(res.proGatedCustomRules, 1);
+  });
+});
+
+test.describe('parseUnifiedDiff / diffToScanTargets (#7)', function () {
+  test('maps added lines of each file to their new-file line numbers', function () {
+    var diff = [
+      'diff --git a/src/app.js b/src/app.js',
+      'index 1111111..2222222 100644',
+      '--- a/src/app.js',
+      '+++ b/src/app.js',
+      '@@ -2,3 +2,4 @@ function main() {',
+      ' line2',
+      '-old3',
+      '+new3',
+      '+new4',
+      ' line5',
+      '\\ No newline at end of file',
+      '@@ -10,3 +11,3 @@',
+      ' ctx11',
+      '',
+      '+++ not a header: an added line that starts with ++',
+      '--- not a header: a removed line that starts with --',
+      'diff --git "a/sp ace.txt" "b/sp ace.txt"',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ "b/sp ace.txt"',
+      '@@ -0,0 +1 @@',
+      '+only',
+      'diff --git a/gone.txt b/gone.txt',
+      'deleted file mode 100644',
+      '--- a/gone.txt',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-bye',
+      'diff --git a/logo.png b/logo.png',
+      'Binary files differ'
+    ].join('\n');
+    assert.deepEqual(Core.parseUnifiedDiff(diff), [
+      { path: 'src/app.js', addedLines: [{ line: 3, text: 'new3' }, { line: 4, text: 'new4' }, { line: 13, text: '++ not a header: an added line that starts with ++' }] },
+      { path: 'sp ace.txt', addedLines: [{ line: 1, text: 'only' }] },
+      { path: 'gone.txt', addedLines: [] },
+      { path: 'logo.png', addedLines: [] }
+    ]);
+    assert.deepEqual(Core.diffToScanTargets(diff).map(function (t) { return [t.path, t.lineNumbers]; }), [
+      ['src/app.js', [3, 4, 13]],
+      ['sp ace.txt', [1]]
+    ]);
+  });
+
+  test('reads plain diff -u output, headerless additions and empty input', function () {
+    var plain = [
+      '--- old/a.txt\t2026-12-08 01:00:00',
+      '+++ new/a.txt\t2026-12-08 01:00:01',
+      ' keep',
+      '+added',
+      '--- old/b.txt',
+      '+++ /dev/null',
+      '-removed'
+    ].join('\n');
+    assert.deepEqual(Core.parseUnifiedDiff(plain), [
+      { path: 'new/a.txt', addedLines: [{ line: 2, text: 'added' }] },
+      { path: '', addedLines: [] }
+    ]);
+    assert.deepEqual(Core.parseUnifiedDiff('+loose\n@@ -1 +1 @@\n+x'), [{ path: '', addedLines: [{ line: 1, text: 'loose' }, { line: 1, text: 'x' }] }]);
+    assert.deepEqual(Core.parseUnifiedDiff('@@ -1 +5 @@\n+y'), [{ path: '', addedLines: [{ line: 5, text: 'y' }] }]);
+    assert.deepEqual(Core.parseUnifiedDiff(undefined), []);
+    assert.deepEqual(Core.diffToScanTargets('+z', 'staged'), [{ path: 'staged', content: 'z', lineNumbers: [1] }]);
+    assert.deepEqual(Core.diffToScanTargets('+z'), [{ path: 'diff', content: 'z', lineNumbers: [1] }]);
   });
 });

@@ -96,35 +96,6 @@ function execGitDiff(cwd) {
   });
 }
 
-function parseGitDiffByFile(rawDiff) {
-  var targets = [];
-  if (!rawDiff || !rawDiff.trim()) return targets;
-  var chunks = rawDiff.split(/^diff --git /m);
-  for (var i = 0; i < chunks.length; i++) {
-    var chunk = chunks[i];
-    if (!chunk.trim()) continue;
-    var firstLineEnd = chunk.indexOf('\n');
-    var header = firstLineEnd !== -1 ? chunk.slice(0, firstLineEnd) : chunk;
-    var match = header.match(/b\/(.+)$/);
-    var filePath = match ? match[1].trim() : 'git-diff-chunk-' + i;
-    var addedLines = [];
-    var lines = chunk.split(/\r?\n/);
-    for (var j = 0; j < lines.length; j++) {
-      var ln = lines[j];
-      if (ln.charAt(0) === '+' && ln.slice(0, 3) !== '+++') {
-        addedLines.push(ln.slice(1));
-      }
-    }
-    if (addedLines.length > 0) {
-      targets.push({
-        path: filePath + ' (git diff +)',
-        content: addedLines.join('\n')
-      });
-    }
-  }
-  return targets;
-}
-
 function isLikelyBinary(text) {
   var sample = text.slice(0, 2048);
   return sample.indexOf('\u0000') !== -1;
@@ -684,7 +655,7 @@ function activate(context) {
 
     if (scanChoice.id === 'gitDiff') {
       var diffText = await execGitDiff(rootFs);
-      targets = parseGitDiffByFile(diffText);
+      targets = PasteShieldCore.diffToScanTargets(diffText, 'git diff');
       if (targets.length === 0) {
         vscode.window.showInformationMessage('PasteShield: No uncommitted added lines found in git diff.');
         return;

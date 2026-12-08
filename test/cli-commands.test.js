@@ -297,7 +297,35 @@ test.describe('pre-commit', function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
     });
     assert.equal(res.result, 1);
-    assert.ok(res.stdout.includes('Status: FOUND 1 potential secret exposure(s):\n  [MEDIUM] git-diff-staged:5  EMAIL -> <EMAIL_1> (devo••••••••.io)\n'));
+    assert.ok(res.stdout.includes('Status: FOUND 1 potential secret exposure(s):\n  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (devo••••••••.io)\n'));
+  });
+
+  test('names the file and its line for each finding in a multi-file commit (#7)', async function () {
+    var diff = [
+      'diff --git a/config/db.yml b/config/db.yml',
+      '--- a/config/db.yml',
+      '+++ b/config/db.yml',
+      '@@ -4,2 +4,3 @@ services:',
+      ' a: 1',
+      ' b: 2',
+      '+db: postgres://u:TestOnlyDbPass9@10.0.0.5:5432/x',
+      'diff --git a/src/app.js b/src/app.js',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/src/app.js',
+      '@@ -0,0 +1,4 @@',
+      '+// one',
+      '+// two',
+      '+// three',
+      '+const k = "' + F.GITHUB_PAT + '";'
+    ].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 1);
+    assert.ok(res.stdout.includes('2 target(s) inspected'));
+    assert.match(res.stdout, / config\/db\.yml:6  DB_URI /);
+    assert.match(res.stdout, / src\/app\.js:4  GITHUB_TOKEN /);
   });
 
   test('lets a clean staged change through', async function () {
@@ -314,7 +342,7 @@ test.describe('pre-commit', function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
     });
     assert.equal(res.result, 1);
-    assert.ok(res.stdout.includes('  [HIGH] git-diff-staged:5  ENV_SECRET -> <ENV_SECRET_1> (hunt••••••••er2)\n'));
+    assert.ok(res.stdout.includes('  [HIGH] app.env:1  ENV_SECRET -> <ENV_SECRET_1> (hunt••••••••er2)\n'));
   });
 
   test('with a Pro license blocks a custom pattern from the team policy (#1)', async function () {
@@ -331,7 +359,7 @@ test.describe('pre-commit', function () {
       });
     });
     assert.equal(res.result, 1);
-    assert.ok(res.stdout.includes('| **HIGH** | `git-diff-staged:2` | `INTERNAL_TICKET_TOKEN` | `<INTERNAL_TICKET_TOKEN_1>` |'));
+    assert.ok(res.stdout.includes('| **HIGH** | `notes.txt:1` | `INTERNAL_TICKET_TOKEN` | `<INTERNAL_TICKET_TOKEN_1>` |'));
   });
 });
 
@@ -501,7 +529,7 @@ test.describe('scan', function () {
       return h.captureOutput(function () { return cli.runScan(args(['scan', '--git-diff', '--json'])); });
     });
     assert.deepEqual(commands, ['git --no-pager diff HEAD']);
-    assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.path, f.line, f.category]; }), [['git-diff-HEAD', 4, 'EMAIL']]);
+    assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.path, f.line, f.category]; }), [['owners.txt', 1, 'EMAIL']]);
   });
 
   test('--git-diff reads added lines without their + marker (#2)', async function () {
@@ -511,7 +539,7 @@ test.describe('scan', function () {
     });
     assert.equal(res.result, 2);
     assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [
-      [4, 'ENV_SECRET', 'adde••••••••e22']
+      [1, 'ENV_SECRET', 'adde••••••••e22']
     ]);
   });
 
