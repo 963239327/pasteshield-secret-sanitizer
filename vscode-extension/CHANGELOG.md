@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.5] - 2026-12-08
+
+### Fixed
+- **More secrets are caught**: a password inside a connection string (`Server=db;User Id=sa;Password=...;`), an API key in a quoted header (`curl -H "X-API-Key: ..."`) and secrets in URL query parameters (`?api_key=...`, `&access_token=...`, Azure SAS `&sig=...`) now become `<ENV_SECRET_N>`; the rest of the query string stays as it is ([#10](https://github.com/963239327/pasteshield-secret-sanitizer/issues/10)).
+
 ## [1.2.4] - 2026-12-08
 
 ### Fixed
