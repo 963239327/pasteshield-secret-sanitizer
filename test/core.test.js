@@ -103,6 +103,50 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(vault.restore(res.sanitizedText).restoredText, input);
   });
 
+  test('redacts any *_TOKEN and *_PASS assignment, quoted or not (#5)', function () {
+    var vault = Core.createVault();
+    var input = [
+      'DISCORD_TOKEN=MTE4OTk3NzQ1NjEyMzQ1Njc4OQ.GhIjKl.abcdefghijklmnop',
+      'SLACK_TOKEN=abcd1234efgh5678ijkl',
+      'HF_TOKEN="hf_aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"',
+      "VERCEL_TOKEN = 'Ab12Cd34Ef56Gh78Ij90Kl12'",
+      'GITHUB_TOKEN=v1.0123456789abcdef0123456789abcdef01234567',
+      '  token: 7f9c2ba4e88f827d616045507605853e',
+      '"githubToken": "abcdef123456"',
+      'DB_PASS=hunter2hunter2',
+      'pass: "s3cr3t-pass"'
+    ].join('\n');
+    var res = vault.sanitize(input, { redactEmails: false });
+    assert.equal(res.sanitizedText, [
+      'DISCORD_TOKEN=<ENV_SECRET_5>',
+      'SLACK_TOKEN=<ENV_SECRET_6>',
+      'HF_TOKEN="<ENV_SECRET_1>"',
+      "VERCEL_TOKEN = '<ENV_SECRET_2>'",
+      'GITHUB_TOKEN=<ENV_SECRET_7>',
+      '  token: <ENV_SECRET_8>',
+      '"githubToken": "<ENV_SECRET_3>"',
+      'DB_PASS=<ENV_SECRET_9>',
+      'pass: "<ENV_SECRET_4>"'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves keys that only contain TOKEN or PASS inside a longer word alone (#5)', function () {
+    var input = [
+      'TOKEN=$TOKEN',
+      'TOKEN=changeme',
+      'max_tokens: 1000000',
+      'tokenizer: gpt2-tokenizer',
+      'TOKEN_TYPE=Bearer-token',
+      'BYPASS_MODE=enabled',
+      'PASSPORT=strategy-local',
+      'compass: northwest'
+    ].join('\n');
+    var res = Core.createVault().sanitize(input, { redactEmails: false });
+    assert.equal(res.sanitizedText, input);
+    assert.equal(res.totalRedactions, 0);
+  });
+
   test('leaves placeholders, variables, templates, plain URLs, paths, dummy and short values in assignments alone', function () {
     var input = [
       'API_KEY="${DB_API_KEY}"',
