@@ -468,13 +468,21 @@
     });
 
     // 11b. Unquoted .env / YAML / INI secret assignments
-    var unquotedEnvRe = /(^|[ \t])([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    // The key may also follow ';' (Server=db;Password=...) or a quote ("X-API-Key: ..."), not just a line start or a space.
+    var unquotedEnvRe = /(^|[ \t;"'])([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
     });
 
-    // 11c. Standalone SaaS / Cloud API tokens (Stripe, Slack, Google API, SendGrid, npm, PyPI)
+    // 11c. URL query parameters (?api_key=...&q=1): the value stops at '&', so the rest of the query is kept.
+    var queryParamRe = /([?&][A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|TOKEN|SIG|SIGNATURE)=)([^&#\s"'<>]{6,})/gi;
+    text = text.replace(queryParamRe, function (full, paramPrefix, secretVal) {
+      if (isSkippableEnvValue(secretVal)) return full;
+      return paramPrefix + recordMatch('ENV_SECRET', secretVal);
+    });
+
+    // 11d. Standalone SaaS / Cloud API tokens (Stripe, Slack, Google API, SendGrid, npm, PyPI)
     applyWholeMatch(
       'ENV_SECRET',
       /\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{35}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{32,})\b/g

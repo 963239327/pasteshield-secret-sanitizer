@@ -147,6 +147,37 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(res.totalRedactions, 0);
   });
 
+  test('redacts secrets after ";", inside a quoted header and in URL query parameters (#10)', function () {
+    var vault = Core.createVault();
+    var input = [
+      'Server=db.internal;Database=app;User Id=sa;Password=TestOnlyPw99x;',
+      'curl -H "X-API-Key: TestOnlyKey12345abc" https://api.example.com',
+      "curl -H 'Auth-Token: TestOnlyTok12345abc'",
+      'GET https://api.example.com/v1/items?api_key=TestOnlyQuery12345&q=1',
+      'https://acct.blob.core.windows.net/c/f?sv=2022-11-02&sig=TestOnlySig12345%3D&se=1'
+    ].join('\n');
+    var res = vault.sanitize(input, { redactEmails: false });
+    assert.equal(res.sanitizedText, [
+      'Server=db.internal;Database=app;User Id=sa;Password=<ENV_SECRET_1>;',
+      'curl -H "X-API-Key: <ENV_SECRET_2>" https://api.example.com',
+      "curl -H 'Auth-Token: <ENV_SECRET_3>'",
+      'GET https://api.example.com/v1/items?api_key=<ENV_SECRET_4>&q=1',
+      'https://acct.blob.core.windows.net/c/f?sv=2022-11-02&sig=<ENV_SECRET_5>&se=1'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves ordinary query parameters and connection-string fields alone (#10)', function () {
+    var input = [
+      'https://api.example.com/search?page=2&sort=ascending&max_tokens=4096&model=gpt-4o&design=compact',
+      'Server=db;Database=application;Trusted_Connection=True;',
+      'https://api.example.com/?access_token=${ACCESS_TOKEN}&token=<ENV_SECRET_1>',
+      'print("password: " + pw)'
+    ].join('\n');
+    var res = Core.createVault().sanitize(input, { redactEmails: false });
+    assert.equal(res.sanitizedText, input);
+  });
+
   test('leaves placeholders, variables, templates, plain URLs, paths, dummy and short values in assignments alone', function () {
     var input = [
       'API_KEY="${DB_API_KEY}"',
