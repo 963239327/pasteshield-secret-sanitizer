@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.4] - 2026-12-08
+
+### Fixed
+- **Secret scans of a git diff name the file and line**: the pre-commit gate, `pasteshield scan --git-diff` and the extension's *Scan Uncommitted Git Diff* now report `src/app.js:4` instead of a line of the diff output (`git-diff-staged:22`), so you can find what to fix in a commit that touches many files. Only added lines are scanned ([#7](https://github.com/963239327/pasteshield-secret-sanitizer/issues/7)).
+
 ## [1.2.3] - 2026-12-08
 
 ### Fixed
