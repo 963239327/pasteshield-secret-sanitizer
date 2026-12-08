@@ -2,6 +2,13 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.3] - 2026-12-08
+
+### Fixed
+- **Every `*_TOKEN` and `*_PASS` variable is redacted**: `DISCORD_TOKEN`, `SLACK_TOKEN`, `HF_TOKEN`, `GITHUB_TOKEN`, a YAML `token:` key and `DB_PASS` now become `<ENV_SECRET_N>`, as the docs promised. Keys that only contain the word (`max_tokens`, `tokenizer`, `TOKEN_TYPE`, `BYPASS_MODE`) stay as they are ([#5](https://github.com/963239327/pasteshield-secret-sanitizer/issues/5)).
+- **MCP `restore_snippet` no longer hands secrets to the AI**: it now writes the restored text to a file inside the workspace root (`outputPath`, relative to the server's folder or `PASTESHIELD_WORKSPACE_ROOT`) and answers only with the file name and counts. Paths outside the root are refused ([#6](https://github.com/963239327/pasteshield-secret-sanitizer/issues/6)).
+- **⌥⌘S is Save All again on macOS**: `PasteShield: Sanitize Current Editor` no longer has a default shortcut (it is in the command palette and the editor context menu), and it asks before rewriting a whole file ([#8](https://github.com/963239327/pasteshield-secret-sanitizer/issues/8)).
+
 ## [1.2.2] - 2026-12-07
 
 ### Changed
