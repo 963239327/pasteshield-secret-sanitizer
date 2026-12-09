@@ -81,6 +81,39 @@ test('a saved license key is checked on start: valid keeps Pro, invalid is remov
   assert.doesNotMatch(offline.vscode.window.statusBar.text, /Pro/);
 });
 
+test('a saved key that could not be checked at startup unlocks Pro once Gumroad answers (#14)', async function () {
+  var offline = function () { return Promise.reject(new Error('offline')); };
+  var app = await start({ editor: fv.createEditor(SECRET_TEXT) }, { key: KEYS.PRO, fetch: offline, globalState: { [COUNT_KEY]: 9 } });
+  assert.doesNotMatch(app.vscode.window.statusBar.text, /Pro/);
+
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(app.context.store.get(COUNT_KEY), 10);
+  assert.equal(app.vscode.shown.info.length, 1, 'a buyer with a saved key gets no upgrade nudge');
+
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.initTeamPolicy');
+  assert.match(app.vscode.shown.info.pop(), /Team \.pasteshield\.json Policy .* unlocks/, 'still offline: the offer shows');
+  assert.equal(app.context.store.get(LICENSE_KEY), KEYS.PRO);
+
+  var api = gumroad.createFakeGumroad();
+  await h.withFetch(api.fetch, async function () {
+    await Promise.all([app.vscode.run('pasteshield.initTeamPolicy'), app.vscode.run('pasteshield.initTeamPolicy')]);
+  });
+  assert.equal(api.calls.length, 1, 'concurrent Pro commands share one check');
+  assert.equal(app.vscode.shown.documents.length, 2);
+  assert.match(app.vscode.shown.documents[0].content, /INTERNAL_TICKET_TOKEN/);
+  assert.match(app.vscode.window.statusBar.text, /PasteShield Pro/);
+
+  var refunded = await start({}, { key: KEYS.REFUNDED, fetch: offline });
+  assert.equal(refunded.context.store.get(LICENSE_KEY), KEYS.REFUNDED);
+  refunded.vscode.answers.info.push(undefined);
+  await h.withFetch(gumroad.createFakeGumroad().fetch, function () {
+    return refunded.vscode.run('pasteshield.initTeamPolicy');
+  });
+  assert.equal(refunded.context.store.get(LICENSE_KEY), '', 'a key Gumroad now rejects is removed');
+  assert.match(refunded.vscode.shown.info.pop(), /Team \.pasteshield\.json Policy .* unlocks/);
+});
+
 test('copy sanitized selection: needs an editor, copies the selection or the document', async function () {
   var app = await start({ config: { showNotificationSummary: true } }, { globalState: { [COUNT_KEY]: 'not a number', [MILESTONE_KEY]: 'x' } });
   await app.vscode.run('pasteshield.copySanitizedSelection');

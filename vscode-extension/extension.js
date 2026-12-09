@@ -102,16 +102,32 @@ function isLikelyBinary(text) {
 }
 
 function activate(context) {
-  var savedKey = context.globalState.get(GLOBAL_LICENSE_KEY, '');
   var vault = PasteShieldCore.createVault();
-  if (savedKey) {
-    vault.verifyGumroadLicense(savedKey).then(function (res) {
-      if (!res.valid && res.reason !== 'network_error') {
-        context.globalState.update(GLOBAL_LICENSE_KEY, '');
-      }
-      updateStatusBar();
-    });
+  var savedKeyCheck = null;
+
+  // A saved key that could not be verified (offline at startup, #14) is checked again whenever Pro is
+  // needed; callers share one request in flight.
+  function checkSavedKey() {
+    var savedKey = context.globalState.get(GLOBAL_LICENSE_KEY, '');
+    if (!savedKey) return Promise.resolve(false);
+    if (!savedKeyCheck) {
+      savedKeyCheck = vault.verifyGumroadLicense(savedKey).then(function (res) {
+        savedKeyCheck = null;
+        if (!res.valid && res.reason !== 'network_error') {
+          context.globalState.update(GLOBAL_LICENSE_KEY, '');
+        }
+        updateStatusBar();
+        return res.valid;
+      });
+    }
+    return savedKeyCheck;
   }
+
+  async function ensurePro() {
+    return vault.isPro() || checkSavedKey();
+  }
+
+  checkSavedKey();
 
   var statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBarItem.command = 'pasteshield.showMenu';
@@ -135,7 +151,7 @@ function activate(context) {
     var nextTotal = prevTotal + redactedNow;
     await context.globalState.update(GLOBAL_PROTECTED_COUNT_KEY, nextTotal);
     updateStatusBar();
-    if (vault.isPro()) return false;
+    if (vault.isPro() || context.globalState.get(GLOBAL_LICENSE_KEY, '')) return false;
 
     var lastMilestone = Number(context.globalState.get(GLOBAL_MILESTONE_SHOWN_KEY, 0)) || 0;
     var targetMilestone = 0;
@@ -376,7 +392,7 @@ function activate(context) {
 
   // 3d. Initialize Team .pasteshield.json Policy & Git Pre-Commit Hook
   var initTeamPolicyCmd = vscode.commands.registerCommand('pasteshield.initTeamPolicy', async function () {
-    if (!vault.isPro()) {
+    if (!(await ensurePro())) {
       await promptProUpgrade('Team .pasteshield.json Policy & Git Pre-Commit Gate ($29 5-Seat Team Pack / $9 Solo Pro)', 'pro_gate_team');
       return;
     }
@@ -469,7 +485,7 @@ function activate(context) {
 
   // 5. [Pro] Export Multi-File Sanitized AI Markdown Context Pack
   var exportContextPackCmd = vscode.commands.registerCommand('pasteshield.exportContextPack', async function (clickedUri) {
-    if (!vault.isPro()) {
+    if (!(await ensurePro())) {
       await promptProUpgrade('Multi-File Sanitized AI Context Pack', 'pro_gate_pack');
       return;
     }
@@ -681,7 +697,7 @@ function activate(context) {
       }
     }
 
-    if (!vault.isPro()) {
+    if (!(await ensurePro())) {
       await showScanPreview(targets);
       return;
     }
