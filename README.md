@@ -104,7 +104,7 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
    - **`Cmd+Alt+R`** (`Ctrl+Alt+R`) — **Restore Original Values from Clipboard / Selection**
    - **`PasteShield: Sanitize Current Editor`** (Command Palette or editor context menu) — **Sanitize the selection, or the whole file after a confirmation, in place**
    - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••abcd`) from local RAM
-   - **Team `.pasteshield.json` + Pre-Commit Gate** — Run `pasteshield init-policy --install-hook` to enforce repo-level redaction rules across your team (`$29` 5-Seat Team Policy Pack / `$9` Solo Pro)
+   - **Team `.pasteshield.json` + Pre-Commit Gate** — Run `pasteshield init-policy --install-hook` to enforce repo-level redaction rules across your team. The hook runs the `pasteshield` CLI on your `PATH`, or else the release that installed it (pinned to its tag), and it never replaces a pre-commit hook you already have: it prints the line to add instead (`$29` 5-Seat Team Policy Pack / `$9` Solo Pro)
 
 ### Option B: Instant Zero-Install Browser Playground
 Need to scrub a crash log or `.env` snippet right now without installing anything?

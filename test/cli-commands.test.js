@@ -258,13 +258,47 @@ test.describe('team policy', function () {
     assert.deepEqual(policy.companyDomains, ['internal.company.example']);
     assert.equal(policy.customPatterns[0].name, 'INTERNAL_TICKET_TOKEN');
     assert.equal(fs.readFileSync(hookFile, 'utf8'),
-      '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\nnpx --yes github:963239327/pasteshield-secret-sanitizer pre-commit\n');
+      '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\n' +
+      'if command -v pasteshield >/dev/null 2>&1; then\n  exec pasteshield pre-commit\nfi\n' +
+      'exec npx --yes github:963239327/pasteshield-secret-sanitizer#v' + Core.VERSION + ' pre-commit\n');
     if (process.platform !== 'win32') assert.equal(fs.statSync(hookFile).mode & 0o777, 0o755);
 
     fs.writeFileSync(policyFile, '{"teamName":"Edited"}');
     var second = await h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--policy', policyFile])); });
     assert.equal(second.stdout, '[PasteShield] Policy already exists: ' + policyFile + '\n');
     assert.equal(fs.readFileSync(policyFile, 'utf8'), '{"teamName":"Edited"}');
+  });
+
+  test('init-policy --install-hook keeps a foreign pre-commit hook and upgrades its own (#15)', async function () {
+    var dir = tmp('init-hooks');
+    fs.mkdirSync(path.join(dir, '.git', 'hooks'), { recursive: true });
+    var hookFile = path.join(dir, '.git', 'hooks', 'pre-commit');
+    var install = function () {
+      return withCwd(dir, function () {
+        return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--install-hook'])); });
+      });
+    };
+
+    fs.writeFileSync(hookFile, '#!/bin/sh\nnpm run lint\n');
+    var foreign = await install();
+    assert.equal(foreign.result, 1);
+    assert.equal(fs.readFileSync(hookFile, 'utf8'), '#!/bin/sh\nnpm run lint\n');
+    assert.match(foreign.stderr, /Kept your existing Git pre-commit hook/);
+    assert.match(foreign.stderr, new RegExp('Add this line to it to run the secret gate: npx --yes github:963239327/pasteshield-secret-sanitizer#v' +
+      Core.VERSION.replace(/\./g, '\\.') + ' pre-commit\\n$'));
+
+    fs.writeFileSync(hookFile, '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\nnpx --yes github:963239327/pasteshield-secret-sanitizer pre-commit\n');
+    var upgrade = await install();
+    assert.equal(upgrade.result, 0);
+    assert.match(fs.readFileSync(hookFile, 'utf8'), new RegExp('#v' + Core.VERSION.replace(/\./g, '\\.') + ' pre-commit\\n$'));
+
+    if (process.platform === 'win32') return;
+    var bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'pasteshield'), '#!/bin/sh\necho "local cli: $*"\nexit 3\n', { mode: 0o755 });
+    var run = childProcess.spawnSync('/bin/sh', [hookFile], { encoding: 'utf8', env: { PATH: bin + ':/usr/bin:/bin' } });
+    assert.equal(run.stdout, 'local cli: pre-commit\n', 'the hook prefers the CLI on PATH');
+    assert.equal(run.status, 3, 'and passes on its exit code');
   });
 
   test('init-policy --install-hook outside a git checkout writes only the policy', async function () {

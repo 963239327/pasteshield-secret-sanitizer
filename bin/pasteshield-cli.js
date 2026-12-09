@@ -15,6 +15,7 @@ var PasteShieldCore = require('../sanitizer-core');
 var PLAYGROUND_URL = 'https://963239327.github.io/craftleaf-studio/extensions/pasteshield/';
 var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=cli&utm_medium=terminal&utm_campaign=pasteshield_cli';
 var VSIX_RELEASE_URL = 'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-ai-secret-sanitizer-1.2.6.vsix';
+var HOOK_MARKER = '# PasteShield zero-cloud staged secret gate';
 
 var SKIP_DIRS = {
   '.git': true,
@@ -282,12 +283,30 @@ function runInitPolicy(opts) {
     var hookDir = path.join(process.cwd(), '.git', 'hooks');
     if (fs.existsSync(hookDir)) {
       var hookFile = path.join(hookDir, 'pre-commit');
-      var script = '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\nnpx --yes github:963239327/pasteshield-secret-sanitizer pre-commit\n';
-      fs.writeFileSync(hookFile, script, { mode: 0o755 });
+      var existing = fs.existsSync(hookFile) ? fs.readFileSync(hookFile, 'utf8') : '';
+      if (existing && existing.indexOf(HOOK_MARKER) === -1) {
+        process.stderr.write('[PasteShield] Kept your existing Git pre-commit hook: ' + hookFile + '\n' +
+          '[PasteShield] Add this line to it to run the secret gate: ' + pinnedCliCommand() + ' pre-commit\n');
+        return 1;
+      }
+      fs.writeFileSync(hookFile, preCommitHookScript(), { mode: 0o755 });
       process.stdout.write('[PasteShield] Installed Git pre-commit secret gate: ' + hookFile + '\n');
     }
   }
   return 0;
+}
+
+/** This release, pinned, so a later push to main cannot change what the hook runs (#15). */
+function pinnedCliCommand() {
+  return 'npx --yes github:963239327/pasteshield-secret-sanitizer#v' + PasteShieldCore.VERSION;
+}
+
+function preCommitHookScript() {
+  return '#!/bin/sh\n' + HOOK_MARKER + '\n' +
+    'if command -v pasteshield >/dev/null 2>&1; then\n' +
+    '  exec pasteshield pre-commit\n' +
+    'fi\n' +
+    'exec ' + pinnedCliCommand() + ' pre-commit\n';
 }
 
 async function runPreCommit(opts) {
