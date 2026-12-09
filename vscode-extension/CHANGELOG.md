@@ -2,6 +2,14 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.6] - 2026-12-09
+
+### Fixed
+- **Pro comes back without a restart after starting offline**: if Gumroad could not be reached when the editor started, your saved Pro key is checked again the next time you use a Pro feature, so the context pack, full leak report and team policy work once you are online. A saved key no longer triggers the "upgrade to Pro" reminder ([#14](https://github.com/963239327/pasteshield-secret-sanitizer/issues/14)).
+
+### Changed
+- The extension page lists two more local-only tools from CraftLeaf Studio: CleanPrint (save AI chats as PDF or Markdown) and RedacStep (step-by-step guides with secrets blurred) ([#13](https://github.com/963239327/pasteshield-secret-sanitizer/issues/13)).
+
 ## [1.2.5] - 2026-12-08
 
 ### Fixed

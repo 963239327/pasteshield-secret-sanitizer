@@ -2,7 +2,7 @@
   "name": "pasteshield-ai-secret-sanitizer",
   "displayName": "PasteShield — AI Prompt & Clipboard Secret Sanitizer",
   "description": "Reversible zero-cloud secret sanitizer for ChatGPT, Claude, Cursor & Copilot prompts. Redacts API keys, JWTs, DB URIs & internal domains into <OPENAI_KEY_1> tokens with 1-hotkey AI reply auto-unmask (Cmd+Alt+V), hover previews & .pasteshield.json team policies.",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "publisher": "craftleaf-studio",
   "license": "MIT",
   "icon": "icon.png",
