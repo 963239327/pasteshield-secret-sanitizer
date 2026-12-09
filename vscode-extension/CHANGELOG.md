@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.7] - 2026-12-09
+
+### Fixed
+- **`pasteshield init-policy --install-hook` keeps your own pre-commit hook**: it used to replace an existing `.git/hooks/pre-commit` without asking. Now it leaves a hook it did not write untouched, prints the line to add, and exits with code 1. The hook it writes runs the `pasteshield` CLI on your `PATH`, or else the release that installed it, pinned to its tag, instead of whatever is on `main` at each commit ([#15](https://github.com/963239327/pasteshield-secret-sanitizer/issues/15)).
+
 ## [1.2.6] - 2026-12-09
 
 ### Fixed
