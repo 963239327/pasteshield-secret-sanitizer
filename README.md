@@ -185,7 +185,8 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 ## More Privacy-First Tools by CraftLeaf Studio
 
 All CraftLeaf tools run **100% client-side in your browser or local IDE** with zero file uploads:
-- 🖨️ **[CleanPrint & AI-Chat to PDF Extension](https://963239327.github.io/craftleaf-studio/extensions/cleanprint/)** — Strip clutter & dark backgrounds from ChatGPT/Claude/Docs and export eco low-ink vector PDFs.
+- 🖨️ **CleanPrint** — Save ChatGPT, Claude, Gemini and other AI chats as clean PDFs or Markdown, entirely in your browser: [Chrome](https://chromewebstore.google.com/detail/hhddimollfaefjikonpjepfbnnoomejb?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1) · [Edge](https://microsoftedge.microsoft.com/addons/detail/niahhcohdbfbndndfabaffkojngfldag?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1) · [Firefox](https://addons.mozilla.org/firefox/addon/cleanprint-ai-chat-to-pdf/?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)
+- 🎞️ **RedacStep** — Record step-by-step guides and bug repros that blur secrets and personal data automatically before you share them: [Edge](https://microsoftedge.microsoft.com/addons/detail/eigafpcdhbokogadklgabhilfkhhjahp?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)
 - 🪪 **[Passport & Visa 4×6" ID Photo Sheet Maker](https://963239327.github.io/craftleaf-studio/tools/id-photo/)** — Biometric US/Schengen/UK/Canada/China visa photo cropper tiled onto a `$0.39` 4×6" print sheet.
 - 🧾 **[No-Signup Freelancer Invoice PDF Studio](https://963239327.github.io/craftleaf-studio/tools/invoice/)** — Instant multi-currency client invoices with local CRM memory & payment QR codes.
 - 🗂️ **[CardSheet Duplex Flashcard & PnP Print Studio](https://963239327.github.io/craftleaf-studio/cardsheet/)** — Millimeter-accurate front/back duplex offset calibration for flashcards and tabletop cards.

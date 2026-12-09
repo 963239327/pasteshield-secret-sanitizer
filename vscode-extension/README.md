@@ -75,3 +75,12 @@ Live Interactive Browser Playground & Pro Keys: [https://963239327.github.io/cra
 
 - **Zero Runtime Dependencies**: Pure auditable JavaScript (`extension.js` + `sanitizer-core.js`). No `node_modules` supply-chain surface.
 - **100% Local Secret Vault**: Your code, `.env` values, and placeholder mappings live exclusively in volatile extension host RAM and are NEVER transmitted anywhere (only your Gumroad license string is verified when activating Pro).
+
+---
+
+## More from CraftLeaf Studio
+
+Local-only browser extensions (free to install) for the same AI workflow:
+
+- **CleanPrint**: save ChatGPT, Claude, Gemini and other AI chats as clean PDFs or Markdown, entirely in your browser. [Chrome](https://chromewebstore.google.com/detail/hhddimollfaefjikonpjepfbnnoomejb?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1) · [Edge](https://microsoftedge.microsoft.com/addons/detail/niahhcohdbfbndndfabaffkojngfldag?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1) · [Firefox](https://addons.mozilla.org/firefox/addon/cleanprint-ai-chat-to-pdf/?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)
+- **RedacStep**: record step-by-step guides and bug repros that blur secrets and personal data automatically before you share them. [Edge](https://microsoftedge.microsoft.com/addons/detail/eigafpcdhbokogadklgabhilfkhhjahp?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)
