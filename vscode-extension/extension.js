@@ -4,6 +4,7 @@ var vscode = require('vscode');
 var fs = require('fs');
 var path = require('path');
 var cp = require('child_process');
+var crypto = require('crypto');
 var PasteShieldCore = require('./sanitizer-core');
 
 var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
@@ -12,6 +13,8 @@ var GLOBAL_MILESTONE_SHOWN_KEY = 'pasteshield.lastMilestoneShown';
 var PRODUCT_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_v120';
 var TEAM_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_team_v120';
 var ALL_ACCESS_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/craftleaf-all-access?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_v120';
+var GLOBAL_VAULT_STORED_KEY = 'pasteshield.vaultStoredInKeychain';
+var GLOBAL_PERSIST_OFFER_KEY = 'pasteshield.persistVaultOffer';
 var PLACEHOLDER_DETECT_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
 
 function loadWorkspacePolicy() {
@@ -51,6 +54,21 @@ function getSanitizerOptions(vault) {
     companyDomains: companyDomains,
     licenseKey: vault.licenseStatus && vault.licenseStatus.valid ? vault.licenseStatus.key : ''
   };
+}
+
+function persistSettings() {
+  var cfg = vscode.workspace.getConfiguration('pasteshield');
+  return {
+    on: cfg.get('persistVault', false) === true,
+    hours: Math.max(1, Number(cfg.get('persistVaultHours', 24)) || 24)
+  };
+}
+
+/** The SecretStorage key of this workspace's saved vault (#16). */
+function persistedVaultKey() {
+  var wsFolder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+  var id = wsFolder ? wsFolder.uri.fsPath : '(no folder)';
+  return 'pasteshield.vault.' + crypto.createHash('sha256').update(id).digest('hex').slice(0, 16);
 }
 
 function shouldNotify() {
@@ -138,11 +156,88 @@ function activate(context) {
     var totalProtected = Number(context.globalState.get(GLOBAL_PROTECTED_COUNT_KEY, 0)) || 0;
     statusBarItem.text = (isPro ? '$(verified-filled) PasteShield Pro' : '$(shield) PasteShield') +
       (count > 0 ? ' (' + count + ')' : '');
-    statusBarItem.tooltip = 'PasteShield Local Session Vault: ' + count + ' secret(s) mapped in RAM\n' +
+    statusBarItem.tooltip = 'PasteShield Local Session Vault: ' + count + ' secret(s) mapped in ' +
+      (persistSettings().on ? 'memory and your OS keychain' : 'RAM') + '\n' +
       'Cumulative Secrets Protected Locally: ' + totalProtected + '\n' +
       'Tier: ' + (isPro ? 'Pro Unlocked (Gumroad Verified · 100% Local Vault)' : 'Free Tier ($9 Lifetime Pro Upgrade Available)') + '\n' +
       'Click for PasteShield Quick Actions';
     statusBarItem.show();
+    syncPersistedVault().catch(warnVaultNotSaved);
+  }
+
+  // Opt-in keychain copy of the vault (#16): written whenever the vault grows, removed when it is cleared or
+  // the setting is turned off. SecretStorage is only touched once the user has turned the setting on.
+  var savedVaultSize = 0;
+  var persistOfferShown = false;
+  var persistedVaultLoaded = false;
+
+  function warnVaultNotSaved() {
+    savedVaultSize = 0;
+    vscode.window.showWarningMessage('PasteShield: Could not reach your OS keychain, so the session vault is kept in memory only.');
+  }
+
+  function syncPersistedVault() {
+    if (!persistedVaultLoaded) return Promise.resolve();
+    var on = persistSettings().on;
+    if (on && vault.size() > 0) {
+      if (vault.size() === savedVaultSize) return Promise.resolve();
+      savedVaultSize = vault.size();
+      context.globalState.update(GLOBAL_VAULT_STORED_KEY, true);
+      return Promise.resolve(context.secrets.store(persistedVaultKey(), JSON.stringify({
+        savedAt: Date.now(),
+        mappings: vault.exportMappings()
+      })));
+    }
+    savedVaultSize = 0;
+    if (!context.globalState.get(GLOBAL_VAULT_STORED_KEY, false)) return Promise.resolve();
+    return Promise.resolve(context.secrets.delete(persistedVaultKey()));
+  }
+
+  async function loadPersistedVault() {
+    var settings = persistSettings();
+    if (!settings.on) {
+      persistedVaultLoaded = true;
+      return syncPersistedVault();
+    }
+    // If the keychain cannot be read, nothing is written either, so an unread copy is never overwritten.
+    var raw = await context.secrets.get(persistedVaultKey());
+    var saved = null;
+    try {
+      saved = JSON.parse(raw || 'null');
+    } catch (_e) {
+      saved = {};
+    }
+    persistedVaultLoaded = true;
+    if (saved && Date.now() - Number(saved.savedAt) <= settings.hours * 3600 * 1000) {
+      vault.importMappings(saved.mappings);
+      savedVaultSize = vault.size();
+      updateStatusBar();
+    } else if (saved !== null) {
+      await context.secrets.delete(persistedVaultKey());
+    }
+    return syncPersistedVault();
+  }
+
+  // The first time a restore meets placeholders this window does not know, offer the keychain once.
+  async function offerPersistence() {
+    if (persistOfferShown || persistSettings().on || context.globalState.get(GLOBAL_PERSIST_OFFER_KEY) === 'never') return false;
+    var editor = vscode.window.activeTextEditor;
+    var seen = (await vscode.env.clipboard.readText()) + '\n' + (editor ? editor.document.getText() : '');
+    if (!PLACEHOLDER_DETECT_RE.test(seen)) return false;
+    persistOfferShown = true;
+    var pick = await vscode.window.showInformationMessage(
+      'PasteShield: These placeholders came from an earlier session, so their real values are gone. Keep future mappings in your OS keychain so restore survives reloads?',
+      'Yes',
+      'Not now',
+      'Never'
+    );
+    if (pick === 'Yes') {
+      await vscode.workspace.getConfiguration('pasteshield').update('persistVault', true, vscode.ConfigurationTarget.Global);
+      await syncPersistedVault();
+    } else if (pick === 'Never') {
+      await context.globalState.update(GLOBAL_PERSIST_OFFER_KEY, 'never');
+    }
+    return true;
   }
 
   async function recordValueMilestone(redactedNow) {
@@ -181,6 +276,13 @@ function activate(context) {
 
   updateStatusBar();
   context.subscriptions.push(statusBarItem);
+  loadPersistedVault().catch(warnVaultNotSaved);
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(function (event) {
+    if (event.affectsConfiguration('pasteshield.persistVault')) {
+      savedVaultSize = 0;
+      updateStatusBar();
+    }
+  }));
 
   // 1. Copy Sanitized Selection (or Full Document) for AI
   var copySanitizedCmd = vscode.commands.registerCommand('pasteshield.copySanitizedSelection', async function () {
@@ -307,7 +409,9 @@ function activate(context) {
   // Shared implementation for Restore Placeholders (Selection -> Editor -> Clipboard)
   async function handleRestore(preferClipboard) {
     if (vault.size() === 0) {
-      vscode.window.showWarningMessage('PasteShield: Session vault is currently empty. Sanitize text first during this session.');
+      if (!(await offerPersistence())) {
+        vscode.window.showWarningMessage('PasteShield: Session vault is currently empty. Sanitize text first during this session.');
+      }
       return;
     }
 
@@ -387,6 +491,7 @@ function activate(context) {
       }
     }
 
+    if (await offerPersistence()) return;
     vscode.window.showInformationMessage('PasteShield: No matching session vault placeholders (<..._1>) found in selection, editor, or clipboard.');
   }
 
@@ -466,7 +571,7 @@ function activate(context) {
       var md = new vscode.MarkdownString(
         '**🛡️ PasteShield Session Vault**  \n' +
         'Token: `' + info.token + '` → Masked Preview: `' + info.maskedValue + '`  \n' +
-        '_Category: `' + info.category + '` · Stored strictly in local RAM · Press `Cmd+Alt+R` (`Ctrl+Alt+R`) to restore_'
+        '_Category: `' + info.category + '` · Stored only on this machine · Press `Cmd+Alt+R` (`Ctrl+Alt+R`) to restore_'
       );
       return new vscode.Hover(md, range);
     }
@@ -749,7 +854,8 @@ function activate(context) {
     var prev = vault.size();
     vault.clear();
     updateStatusBar();
-    vscode.window.showInformationMessage('PasteShield: Cleared ' + prev + ' vaulted placeholder mapping(s) from memory.');
+    vscode.window.showInformationMessage('PasteShield: Cleared ' + prev + ' vaulted placeholder mapping(s) from memory' +
+      (persistSettings().on ? ' and your OS keychain.' : '.'));
   });
 
   // 8. Status Bar Quick Menu

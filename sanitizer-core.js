@@ -270,6 +270,33 @@
     });
   };
 
+  /** The placeholder mappings with their real values, for a store the user opted into (#16). */
+  SessionVault.prototype.exportMappings = function () {
+    var self = this;
+    return Object.keys(this.tokenToSecret).map(function (token) {
+      return { placeholder: token, category: self.tokenMeta[token].category, secret: self.tokenToSecret[token] };
+    });
+  };
+
+  /** Adds mappings saved by exportMappings, keeping their placeholders; returns how many were added. */
+  SessionVault.prototype.importMappings = function (mappings) {
+    var added = 0;
+    var list = Array.isArray(mappings) ? mappings : [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i] || {};
+      var parts = typeof m.placeholder === 'string' ? /^<([A-Z][A-Z0-9_]{1,40})_([1-9]\d*)>$/.exec(m.placeholder) : null;
+      if (!parts || parts[1] !== m.category || typeof m.secret !== 'string' || !m.secret) continue;
+      var compositeKey = m.category + '\u0000' + m.secret;
+      if (this.tokenToSecret[m.placeholder] || this.secretToToken[compositeKey]) continue;
+      this.tokenToSecret[m.placeholder] = m.secret;
+      this.secretToToken[compositeKey] = m.placeholder;
+      this.tokenMeta[m.placeholder] = { category: m.category, severity: CATEGORY_SEVERITY[m.category] || 'HIGH' };
+      this.categoryCounters[m.category] = Math.max(this.categoryCounters[m.category] || 0, Number(parts[2]));
+      added += 1;
+    }
+    return added;
+  };
+
   SessionVault.prototype.intern = function (category, rawSecret) {
     var cat = sanitizeCategoryName(category, 'SECRET');
     var compositeKey = cat + '\u0000' + rawSecret;

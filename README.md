@@ -16,7 +16,7 @@
 [![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-v1.2.7_Active-8b5cf6)](https://registry.modelcontextprotocol.io/v0.1/servers?search=pasteshield)
 [![Glama MCP Score](https://glama.ai/mcp/servers/963239327/pasteshield-secret-sanitizer/badges/score.svg)](https://glama.ai/mcp/servers/963239327/pasteshield-secret-sanitizer)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success)
-![100% Local Vault](https://img.shields.io/badge/secret_vault-100%25_local_RAM-blue)
+![100% Local Vault](https://img.shields.io/badge/secret_vault-100%25_local-blue)
 ![Node & Bun Ready](https://img.shields.io/badge/CLI_%26_MCP-Node.js_%26_Bun-339933)
 ![License MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
@@ -104,7 +104,8 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
    - **`Cmd+Alt+V`** (`Ctrl+Alt+V`) — **Paste & Auto-Unmask AI Reply at Cursor**
    - **`Cmd+Alt+R`** (`Ctrl+Alt+R`) — **Restore Original Values from Clipboard / Selection**
    - **`PasteShield: Sanitize Current Editor`** (Command Palette or editor context menu) — **Sanitize the selection, or the whole file after a confirmation, in place**
-   - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••abcd`) from local RAM
+   - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••abcd`) from the local vault
+   - **Keep restores across reloads (optional)** — the vault lives in memory by default; turn on `pasteshield.persistVault` to also keep the mappings in your OS keychain (VS Code SecretStorage, per workspace, expiring after `pasteshield.persistVaultHours`, default 24)
    - **Team `.pasteshield.json` + Pre-Commit Gate** — Run `pasteshield init-policy --install-hook` to enforce repo-level redaction rules across your team. The hook runs the `pasteshield` CLI on your `PATH`, or else the release that installed it (pinned to its tag), and it never replaces a pre-commit hook you already have: it prints the line to add instead (`$29` 5-Seat Team Policy Pack / `$9` Solo Pro)
 
 ### Option B: Instant Zero-Install Browser Playground

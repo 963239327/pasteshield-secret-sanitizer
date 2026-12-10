@@ -51,6 +51,7 @@ function createVscode(setup) {
   var hoverProviders = [];
   var clipboard = { text: setup.clipboard || '' };
   var config = setup.config || {};
+  var configListeners = [];
 
   function answer(queue, args) {
     var next = answers[queue].shift();
@@ -139,12 +140,21 @@ function createVscode(setup) {
     workspace: {
       workspaceFolders: setup.workspaceFolders,
       textDocuments: setup.textDocuments || [],
-      getConfiguration: function () {
+      getConfiguration: function (section) {
         return {
           get: function (key, fallback) {
             return Object.prototype.hasOwnProperty.call(config, key) ? config[key] : fallback;
+          },
+          update: async function (key, value, target) {
+            config[key] = value;
+            vscode.configUpdates.push({ key: key, value: value, target: target });
+            vscode.changeConfig(section + '.' + key);
           }
         };
+      },
+      onDidChangeConfiguration: function (listener) {
+        configListeners.push(listener);
+        return { config: true };
       },
       findFiles: async function (pattern, exclude, max) {
         return setup.findFiles ? setup.findFiles(pattern, exclude, max) : [];
@@ -158,6 +168,15 @@ function createVscode(setup) {
         return typeof arg === 'string' ? { path: arg, content: fs.readFileSync(arg, 'utf8') } : arg;
       }
     }
+  };
+  vscode.ConfigurationTarget = { Global: 1, Workspace: 2 };
+  vscode.configUpdates = [];
+  /** Sets a setting the way the Settings editor does and tells the listeners. */
+  vscode.changeConfig = function (fullKey, value) {
+    if (arguments.length > 1) config[fullKey.replace(/^pasteshield\./, '')] = value;
+    configListeners.forEach(function (listener) {
+      listener({ affectsConfiguration: function (name) { return name === fullKey; } });
+    });
   };
   // The paste API of VS Code 1.97+, only when a test asks for it (Cursor and older hosts lack it).
   if (setup.pasteApi) {
@@ -196,11 +215,25 @@ function loadExtension(vscode) {
   }
 }
 
-function createContext(globalState) {
+/** `secrets` seeds SecretStorage; `failSecrets` makes every keychain call reject. */
+function createContext(globalState, secrets, failSecrets) {
   var store = new Map(Object.entries(globalState || {}));
+  var secretStore = new Map(Object.entries(secrets || {}));
+  function keychain(fn) {
+    return async function () {
+      if (failSecrets) throw new Error('keychain locked');
+      return fn.apply(null, arguments);
+    };
+  }
   return {
     store: store,
+    secretStore: secretStore,
     subscriptions: [],
+    secrets: {
+      get: keychain(function (key) { return secretStore.get(key); }),
+      store: keychain(function (key, value) { secretStore.set(key, value); }),
+      delete: keychain(function (key) { secretStore.delete(key); })
+    },
     globalState: {
       get: function (key, fallback) { return store.has(key) ? store.get(key) : fallback; },
       update: async function (key, value) { store.set(key, value); }

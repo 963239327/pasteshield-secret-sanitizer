@@ -24,7 +24,7 @@ async function start(setup, opts) {
   opts = opts || {};
   var vscode = fv.createVscode(setup);
   var ext = fv.loadExtension(vscode);
-  var context = fv.createContext(opts.globalState);
+  var context = fv.createContext(opts.globalState, opts.secrets, opts.failSecrets);
   if (opts.key) context.store.set(LICENSE_KEY, opts.key);
   await h.withFetch(opts.fetch || gumroad.createFakeGumroad().fetch, async function () {
     ext.activate(context);
@@ -46,6 +46,8 @@ function uri(p) {
 }
 
 /** Puts a secret into the session vault by copying it, and returns its placeholder. */
+var NO_OFFER = { 'pasteshield.persistVaultOffer': 'never' };
+
 async function vaultSecret(app) {
   var saved = app.vscode.window.activeTextEditor;
   app.vscode.window.activeTextEditor = fv.createEditor(SECRET_TEXT);
@@ -57,7 +59,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 14);
+  assert.equal(app.context.subscriptions.length, 15);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -277,7 +279,7 @@ test('sanitize clipboard: works without an editor, and restore brings the origin
 
 test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
   var app = await start({ pasteApi: true });
-  assert.equal(app.context.subscriptions.length, 15);
+  assert.equal(app.context.subscriptions.length, 16);
   var reg = app.vscode.pasteProviders[0];
   assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
   assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
@@ -328,7 +330,7 @@ test('restore: a selection with known placeholders is restored in place', async 
 });
 
 test('restore: falls back from the selection to the document, then to the clipboard', async function () {
-  var app = await start();
+  var app = await start(undefined, { globalState: NO_OFFER });
   var token = await vaultSecret(app);
 
   // a selection with an unknown placeholder and a document with the known one
@@ -361,7 +363,7 @@ test('restore: falls back from the selection to the document, then to the clipbo
 });
 
 test('restore from clipboard: restores the clipboard first and offers to paste it', async function () {
-  var app = await start();
+  var app = await start(undefined, { globalState: NO_OFFER });
   var token = await vaultSecret(app);
   var editor = fv.createEditor('[]', [1, 1]);
   app.vscode.window.activeTextEditor = editor;
@@ -813,4 +815,121 @@ test('secret leak scan for Free users: a preview with counts and files, the full
     await app.vscode.run('pasteshield.scanSecretLeaks');
   });
   assert.match(app.vscode.shown.warning.pop(), /in 1 of 1 target\(s\): x \(GITHUB_TOKEN\)/);
+});
+
+function vaultKey(folderPath) {
+  return 'pasteshield.vault.' + require('crypto').createHash('sha256').update(folderPath || '(no folder)').digest('hex').slice(0, 16);
+}
+
+function savedVault(ageHours, mappings) {
+  return JSON.stringify({ savedAt: Date.now() - ageHours * 3600 * 1000, mappings: mappings });
+}
+
+test('persisted vault: off by default, the keychain is never touched (#16)', async function () {
+  var app = await start(undefined, { failSecrets: true });
+  await vaultSecret(app);
+  await app.vscode.run('pasteshield.clearSessionVault');
+  await fv.settle();
+  assert.deepEqual(app.vscode.shown.warning, []);
+  assert.equal(app.vscode.shown.info.pop(), 'PasteShield: Cleared 1 vaulted placeholder mapping(s) from memory.');
+});
+
+test('persisted vault: when on, mappings survive a reload and Clear deletes them (#16)', async function () {
+  var dir = folder('persist-ws');
+  var setup = { config: { persistVault: true }, workspaceFolders: [{ uri: uri(dir) }] };
+  var app = await start(setup);
+  var token = await vaultSecret(app);
+  await fv.settle();
+  var stored = JSON.parse(app.context.secretStore.get(vaultKey(dir)));
+  assert.deepEqual(stored.mappings, [{ placeholder: token, category: 'OPENAI_KEY', secret: F.OPENAI_KEY }]);
+  assert.match(app.vscode.window.statusBar.tooltip, /mapped in memory and your OS keychain/);
+  assert.equal(app.context.store.get('pasteshield.vaultStoredInKeychain'), true);
+
+  var reloaded = await start(setup, { secrets: Object.fromEntries(app.context.secretStore), globalState: Object.fromEntries(app.context.store) });
+  reloaded.vscode.clipboard.text = 'reply ' + token;
+  reloaded.vscode.answers.info.push(undefined);
+  await reloaded.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(reloaded.vscode.clipboard.text, 'reply ' + F.OPENAI_KEY);
+
+  await reloaded.vscode.run('pasteshield.clearSessionVault');
+  await fv.settle();
+  assert.equal(reloaded.context.secretStore.size, 0);
+  assert.equal(reloaded.vscode.shown.info.pop(), 'PasteShield: Cleared 1 vaulted placeholder mapping(s) from memory and your OS keychain.');
+});
+
+test('persisted vault: expired or unreadable copies are deleted, and turning the setting off deletes it (#16)', async function () {
+  var mappings = [{ placeholder: '<OPENAI_KEY_1>', category: 'OPENAI_KEY', secret: F.OPENAI_KEY }];
+  var expired = await start({ config: { persistVault: true, persistVaultHours: 'soon' } }, { secrets: { [vaultKey()]: savedVault(25, mappings) } });
+  assert.equal(expired.context.secretStore.size, 0);
+  assert.equal(expired.vscode.window.statusBar.text, '$(shield) PasteShield');
+
+  var corrupt = await start({ config: { persistVault: true } }, { secrets: { [vaultKey()]: '{nope' } });
+  assert.equal(corrupt.context.secretStore.size, 0);
+
+  var app = await start({ config: { persistVault: true, persistVaultHours: 48 } }, { secrets: { [vaultKey()]: savedVault(25, mappings) }, globalState: { 'pasteshield.vaultStoredInKeychain': true } });
+  app.vscode.clipboard.text = '<OPENAI_KEY_1>';
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(app.vscode.clipboard.text, F.OPENAI_KEY);
+  app.vscode.changeConfig('pasteshield.redactEmails', false);
+  await fv.settle();
+  assert.equal(app.context.secretStore.size, 1);
+  app.vscode.changeConfig('pasteshield.persistVault', false);
+  await fv.settle();
+  assert.equal(app.context.secretStore.size, 0);
+  assert.match(app.vscode.window.statusBar.tooltip, /mapped in RAM/);
+
+  var leftover = await start(undefined, { secrets: { [vaultKey()]: savedVault(1, mappings) }, globalState: { 'pasteshield.vaultStoredInKeychain': true } });
+  assert.equal(leftover.context.secretStore.size, 0);
+});
+
+test('persisted vault: a locked keychain falls back to memory with a warning (#16)', async function () {
+  var app = await start({ config: { persistVault: true } }, { failSecrets: true });
+  assert.match(app.vscode.shown.warning.pop(), /Could not reach your OS keychain/);
+  var token = await vaultSecret(app);
+  await fv.settle();
+  assert.deepEqual(app.vscode.shown.warning, []);
+  app.vscode.clipboard.text = token;
+  app.vscode.answers.info.push(undefined);
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(app.vscode.clipboard.text, F.OPENAI_KEY);
+});
+
+test('persisted vault: restore offers the keychain once for placeholders from an earlier session (#16)', async function () {
+  var question = /came from an earlier session/;
+  var yes = await start();
+  yes.vscode.clipboard.text = 'reply <OPENAI_KEY_1>';
+  yes.vscode.answers.info.push('Yes');
+  await yes.vscode.run('pasteshield.restoreFromClipboard');
+  assert.match(yes.vscode.shown.info.pop(), question);
+  assert.deepEqual(yes.vscode.configUpdates, [{ key: 'persistVault', value: true, target: yes.vscode.ConfigurationTarget.Global }]);
+  var token = await vaultSecret(yes);
+  await fv.settle();
+  assert.equal(yes.context.secretStore.size, 1);
+  yes.vscode.clipboard.text = token + ' <GITHUB_TOKEN_4>';
+  yes.vscode.answers.info.push(undefined);
+  await yes.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(yes.vscode.clipboard.text, F.OPENAI_KEY + ' <GITHUB_TOKEN_4>');
+
+  var later = await start();
+  later.vscode.window.activeTextEditor = fv.createEditor('see <OPENAI_KEY_1>');
+  later.vscode.clipboard.text = '';
+  later.vscode.answers.info.push('Not now');
+  await later.vscode.run('pasteshield.restorePlaceholders');
+  assert.match(later.vscode.shown.info.pop(), question);
+  await vaultSecret(later);
+  later.vscode.clipboard.text = '<OPENAI_KEY_9>';
+  later.vscode.window.activeTextEditor = undefined;
+  await later.vscode.run('pasteshield.restorePlaceholders');
+  assert.match(later.vscode.shown.info.pop(), /No matching session vault placeholders/);
+  assert.equal(later.context.store.get('pasteshield.persistVaultOffer'), undefined);
+
+  var never = await start();
+  await vaultSecret(never);
+  never.vscode.clipboard.text = '<OPENAI_KEY_9>';
+  never.vscode.answers.info.push('Never');
+  await never.vscode.run('pasteshield.restoreFromClipboard');
+  assert.match(never.vscode.shown.info.pop(), question);
+  assert.equal(never.context.store.get('pasteshield.persistVaultOffer'), 'never');
+  assert.deepEqual(never.vscode.configUpdates, []);
 });

@@ -888,3 +888,34 @@ test('look-alikes of provider tokens stay untouched (#18)', function () {
   var res = Core.createVault().sanitize(text, { redactEmails: false });
   assert.equal(res.sanitizedText, text);
 });
+
+test('vault mappings survive an export and import into a new vault (#16)', function () {
+  var first = Core.createVault();
+  var sanitized = first.sanitize('a ' + F.OPENAI_KEY + ' b ' + F.GITHUB_PAT).sanitizedText;
+  var saved = JSON.parse(JSON.stringify(first.exportMappings()));
+  assert.deepEqual(saved.map(function (m) { return m.placeholder; }), ['<OPENAI_KEY_1>', '<GITHUB_TOKEN_1>']);
+
+  var second = Core.createVault();
+  assert.equal(second.importMappings(saved), 2);
+  assert.equal(second.restore(sanitized).restoredText, 'a ' + F.OPENAI_KEY + ' b ' + F.GITHUB_PAT);
+  assert.equal(second.entries()[0].severity, 'CRITICAL');
+  // numbering goes on after the imported placeholders, and a known secret keeps its placeholder
+  assert.equal(second.sanitize(F.OPENAI_KEY + ' ' + F.OPENAI_KEY.replace('abcdefghij', 'zyxwvutsrq')).sanitizedText, '<OPENAI_KEY_1> <OPENAI_KEY_2>');
+  assert.equal(second.importMappings(saved), 0);
+});
+
+test('vault import skips malformed or clashing mappings (#16)', function () {
+  var vault = Core.createVault();
+  assert.equal(vault.importMappings(null), 0);
+  assert.equal(vault.importMappings([
+    null,
+    { placeholder: 'OPENAI_KEY_1', category: 'OPENAI_KEY', secret: 'x' },
+    { placeholder: '<OPENAI_KEY_0>', category: 'OPENAI_KEY', secret: 'x' },
+    { placeholder: '<OPENAI_KEY_1>', category: 'GITHUB_TOKEN', secret: 'x' },
+    { placeholder: '<OPENAI_KEY_1>', category: 'OPENAI_KEY', secret: '' },
+    { placeholder: '<OPENAI_KEY_1>', category: 'OPENAI_KEY', secret: 42 },
+    { placeholder: '<FUTURE_KIND_7>', category: 'FUTURE_KIND', secret: 'abc' },
+    { placeholder: '<FUTURE_KIND_8>', category: 'FUTURE_KIND', secret: 'abc' }
+  ]), 1);
+  assert.deepEqual(vault.entries().map(function (e) { return [e.placeholder, e.severity]; }), [['<FUTURE_KIND_7>', 'HIGH']]);
+});

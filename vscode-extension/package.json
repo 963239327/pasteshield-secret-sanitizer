@@ -182,6 +182,17 @@
           "default": true,
           "description": "Show concise notification toast summarizing redacted or restored placeholders."
         },
+        "pasteshield.persistVault": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep the session vault's placeholder mappings in your OS keychain (VS Code SecretStorage) so Restore still works after a reload or restart. Off by default: mappings then live only in memory. Never written to settings, files or the network."
+        },
+        "pasteshield.persistVaultHours": {
+          "type": "number",
+          "default": 24,
+          "minimum": 1,
+          "description": "With persistVault on, saved mappings older than this many hours are deleted instead of loaded."
+        },
         "pasteshield.companyDomains": {
           "type": "array",
           "default": [],
