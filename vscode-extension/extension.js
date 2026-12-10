@@ -190,11 +190,16 @@ function activate(context) {
       return;
     }
 
-    var doc = editor.document;
     var hasSelection = !editor.selection.isEmpty;
-    var rawText = hasSelection ? doc.getText(editor.selection) : doc.getText();
-    var opts = getSanitizerOptions(vault);
-    var res = vault.sanitize(rawText, opts);
+    var rawText = hasSelection ? editor.document.getText(editor.selection) : editor.document.getText();
+    var scopeLabel = hasSelection ? 'selection' : 'document';
+    await copySanitized(rawText, 'Copied sanitized ' + scopeLabel, 'Copied ' + scopeLabel);
+  });
+
+  // Shared by the copy commands: sanitizes into the session vault, puts the result on the clipboard and
+  // reports what was redacted.
+  async function copySanitized(rawText, redactedLabel, cleanLabel) {
+    var res = vault.sanitize(rawText, getSanitizerOptions(vault));
 
     await vscode.env.clipboard.writeText(res.sanitizedText);
     updateStatusBar();
@@ -215,18 +220,43 @@ function activate(context) {
     var milestoneShown = await recordValueMilestone(res.totalRedactions);
 
     if (!milestoneShown && shouldNotify()) {
-      var scopeLabel = hasSelection ? 'selection' : 'document';
       if (res.totalRedactions > 0) {
         vscode.window.showInformationMessage(
-          'PasteShield: Copied sanitized ' + scopeLabel + ' (' + res.totalRedactions +
+          'PasteShield: ' + redactedLabel + ' (' + res.totalRedactions +
             ' secret(s) -> ' + res.placeholdersUsed.slice(0, 4).join(', ') +
             (res.placeholdersUsed.length > 4 ? '…' : '') + '). Safe to paste into AI!'
         );
       } else {
-        vscode.window.showInformationMessage('PasteShield: Copied ' + scopeLabel + ' (no secrets detected).');
+        vscode.window.showInformationMessage('PasteShield: ' + cleanLabel + ' (no secrets detected).');
       }
     }
+  }
+
+  // 1b. Sanitize Clipboard for AI: text copied from a terminal, browser or log, no editor needed (#17)
+  var sanitizeClipboardCmd = vscode.commands.registerCommand('pasteshield.sanitizeClipboard', async function () {
+    var clipText = await vscode.env.clipboard.readText();
+    if (!clipText) {
+      vscode.window.showWarningMessage('PasteShield: The clipboard has no text to sanitize. Copy the text first, then run this command.');
+      return;
+    }
+    await copySanitized(clipText, 'Sanitized the clipboard', 'Checked the clipboard');
   });
+
+  // 1c. "Paste sanitized" among the editor's paste options, where the paste API exists (VS Code 1.97+).
+  // The option holds placeholders from the session vault, so restore works after it is picked.
+  if (typeof vscode.languages.registerDocumentPasteEditProvider === 'function' && vscode.DocumentDropOrPasteEditKind) {
+    var pasteKind = vscode.DocumentDropOrPasteEditKind.Text.append('pasteshield', 'sanitized');
+    context.subscriptions.push(vscode.languages.registerDocumentPasteEditProvider({ scheme: '*' }, {
+      provideDocumentPasteEdits: async function (_document, _ranges, dataTransfer) {
+        var item = dataTransfer.get('text/plain');
+        var text = item ? await item.asString() : '';
+        var res = vault.sanitize(text, getSanitizerOptions(vault));
+        if (!res.totalRedactions) return undefined;
+        updateStatusBar();
+        return [new vscode.DocumentPasteEdit(res.sanitizedText, 'Paste sanitized (PasteShield: ' + res.totalRedactions + ' secret(s) redacted)', pasteKind)];
+      }
+    }, { providedPasteEditKinds: [pasteKind], pasteMimeTypes: ['text/plain'] }));
+  }
 
   // 2. Sanitize Current Editor In-Place
   var sanitizeEditorCmd = vscode.commands.registerCommand('pasteshield.sanitizeCurrentEditor', async function () {
@@ -728,6 +758,11 @@ function activate(context) {
     var isPro = vault.isPro();
     var items = [
       {
+        label: '$(shield) Sanitize Clipboard for AI (Cmd+Shift+Alt+V)',
+        description: 'Text copied from a terminal, browser or log -> placeholders',
+        cmd: 'pasteshield.sanitizeClipboard'
+      },
+      {
         label: '$(clippy) Copy Sanitized Selection / File for AI (Cmd+Alt+C)',
         description: 'Redact secrets -> clipboard',
         cmd: 'pasteshield.copySanitizedSelection'
@@ -774,7 +809,7 @@ function activate(context) {
       }
     ];
     if (!isPro) {
-      items.splice(7, 0, {
+      items.splice(8, 0, {
         label: '$(rocket) Get PasteShield Pro ($9 Solo) / 5-Seat Team Pack ($29)',
         description: 'Zero subscription · Team .pasteshield.json, Context Packs & Git leak gate',
         url: TEAM_PORTAL_URL + '&utm_content=status_menu'
@@ -793,6 +828,7 @@ function activate(context) {
 
   context.subscriptions.push(
     copySanitizedCmd,
+    sanitizeClipboardCmd,
     sanitizeEditorCmd,
     restoreCmd,
     restoreClipCmd,

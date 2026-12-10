@@ -100,6 +100,7 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
 2. In VS Code or Cursor, open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`) -> **`Extensions: Install from VSIX...`** -> select the `.vsix` file (or run `code --install-extension pasteshield-ai-secret-sanitizer-1.2.7.vsix`).
 3. Highlight any code/log and press:
    - **`Cmd+Alt+C`** (`Ctrl+Alt+C`) — **Copy Sanitized Selection for AI**
+   - **`Cmd+Shift+Alt+V`** (`Ctrl+Shift+Alt+V`) — **Sanitize Clipboard for AI**: text you copied from a terminal, browser tab or log, no editor needed (VS Code 1.97+ also offers **Paste sanitized** in the editor's paste options)
    - **`Cmd+Alt+V`** (`Ctrl+Alt+V`) — **Paste & Auto-Unmask AI Reply at Cursor**
    - **`Cmd+Alt+R`** (`Ctrl+Alt+R`) — **Restore Original Values from Clipboard / Selection**
    - **`PasteShield: Sanitize Current Editor`** (Command Palette or editor context menu) — **Sanitize the selection, or the whole file after a confirmation, in place**

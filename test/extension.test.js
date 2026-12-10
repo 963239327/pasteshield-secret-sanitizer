@@ -57,7 +57,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 13);
+  assert.equal(app.context.subscriptions.length, 14);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -242,11 +242,59 @@ test('sanitize current editor: needs an editor, reports clean text, redacts in p
 
 test('no default keybinding takes over a VS Code built-in chord such as Save All (#8)', function () {
   var manifest = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'package.json'), 'utf8'));
-  var builtIns = ['cmd+s', 'cmd+alt+s', 'cmd+shift+s', 'cmd+k s', 'ctrl+s', 'ctrl+shift+s', 'ctrl+k s', 'cmd+c', 'cmd+v', 'ctrl+c', 'ctrl+v'];
+  var builtIns = ['cmd+shift+alt+c', 'ctrl+shift+alt+c', 'cmd+s', 'cmd+alt+s', 'cmd+shift+s', 'cmd+k s', 'ctrl+s', 'ctrl+shift+s', 'ctrl+k s', 'cmd+c', 'cmd+v', 'ctrl+c', 'ctrl+v'];
   manifest.contributes.keybindings.forEach(function (kb) {
     assert.ok(builtIns.indexOf(kb.key) === -1 && builtIns.indexOf(kb.mac) === -1, kb.command + ' uses a built-in chord');
   });
   assert.equal(manifest.contributes.keybindings.some(function (kb) { return kb.command === 'pasteshield.sanitizeCurrentEditor'; }), false);
+  var clipboardKb = manifest.contributes.keybindings.filter(function (kb) { return kb.command === 'pasteshield.sanitizeClipboard'; })[0];
+  assert.equal(clipboardKb.when, undefined, 'sanitize clipboard must work with no editor focused (#17)');
+});
+
+test('sanitize clipboard: works without an editor, and restore brings the original back (#17)', async function () {
+  var app = await start({ config: { showNotificationSummary: true } });
+  await app.vscode.run('pasteshield.sanitizeClipboard');
+  assert.match(app.vscode.shown.warning.pop(), /clipboard has no text/);
+
+  var original = 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nDEBUG=true\ncurl -H "Authorization: token ' + F.GITHUB_PAT + '" https://api.github.com\n';
+  app.vscode.clipboard.text = original;
+  await app.vscode.run('pasteshield.sanitizeClipboard');
+  var sanitized = app.vscode.clipboard.text;
+  assert.equal(sanitized.indexOf(F.OPENAI_KEY), -1);
+  assert.equal(sanitized.indexOf(F.GITHUB_PAT), -1);
+  assert.match(sanitized, /DEBUG=true/);
+  assert.match(app.vscode.shown.info.pop(), /^PasteShield: Sanitized the clipboard \(2 secret\(s\) -> <[A-Z_]+_1>, <[A-Z_]+_1>\)\. Safe to paste/);
+  assert.match(app.vscode.window.statusBar.text, /\(2\)$/);
+
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(app.vscode.clipboard.text, original);
+
+  app.vscode.clipboard.text = 'nothing secret here';
+  await app.vscode.run('pasteshield.sanitizeClipboard');
+  assert.equal(app.vscode.clipboard.text, 'nothing secret here');
+  assert.match(app.vscode.shown.info.pop(), /^PasteShield: Checked the clipboard \(no secrets detected\)\.$/);
+});
+
+test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
+  var app = await start({ pasteApi: true });
+  assert.equal(app.context.subscriptions.length, 15);
+  var reg = app.vscode.pasteProviders[0];
+  assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
+  assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
+  function transfer(text) {
+    return { get: function (mime) { return mime === 'text/plain' && text !== null ? { asString: async function () { return text; } } : undefined; } };
+  }
+  assert.equal(await reg.provider.provideDocumentPasteEdits({}, [], transfer(null)), undefined);
+  assert.equal(await reg.provider.provideDocumentPasteEdits({}, [], transfer('plain words')), undefined);
+
+  var edits = await reg.provider.provideDocumentPasteEdits({}, [], transfer(SECRET_TEXT));
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0].insertText, 'key = "<OPENAI_KEY_1>"\n');
+  assert.equal(edits[0].title, 'Paste sanitized (PasteShield: 1 secret(s) redacted)');
+  assert.match(app.vscode.window.statusBar.text, /\(1\)$/);
+  app.vscode.clipboard.text = edits[0].insertText;
+  await app.vscode.run('pasteshield.restoreFromClipboard');
+  assert.equal(app.vscode.clipboard.text, SECRET_TEXT);
 });
 
 test('sanitize current editor: quiet when notifications are off or a milestone was shown', async function () {
@@ -694,7 +742,8 @@ test('clear vault and the status bar menu', async function () {
   });
   await app.vscode.run('pasteshield.showMenu');
   var freeMenu = app.vscode.shown.picks.pop();
-  assert.equal(freeMenu.items.length, 10);
+  assert.equal(freeMenu.items.length, 11);
+  assert.equal(freeMenu.items[0].cmd, 'pasteshield.sanitizeClipboard');
   assert.match(freeMenu.options.placeHolder, /^PasteShield \(Free\) — 0 secret/);
   assert.match(app.vscode.shown.external.pop(), /utm_campaign=pasteshield_team_v120&utm_content=status_menu$/);
 
@@ -709,8 +758,8 @@ test('clear vault and the status bar menu', async function () {
   pro.vscode.answers.pick.push(undefined);
   await pro.vscode.run('pasteshield.showMenu');
   var proMenu = pro.vscode.shown.picks.pop();
-  assert.equal(proMenu.items.length, 9);
-  assert.match(proMenu.items[7].label, /Manage \/ Change Pro License Key/);
+  assert.equal(proMenu.items.length, 10);
+  assert.match(proMenu.items[8].label, /Manage \/ Change Pro License Key/);
   assert.match(proMenu.options.placeHolder, /^PasteShield \(Pro\)/);
 });
 

@@ -58,6 +58,11 @@
         "category": "PasteShield"
       },
       {
+        "command": "pasteshield.sanitizeClipboard",
+        "title": "PasteShield: Sanitize Clipboard for AI",
+        "category": "PasteShield"
+      },
+      {
         "command": "pasteshield.sanitizeCurrentEditor",
         "title": "PasteShield: Sanitize Current Editor",
         "category": "PasteShield"
@@ -109,6 +114,11 @@
       }
     ],
     "keybindings": [
+      {
+        "command": "pasteshield.sanitizeClipboard",
+        "key": "ctrl+shift+alt+v",
+        "mac": "cmd+shift+alt+v"
+      },
       {
         "command": "pasteshield.copySanitizedSelection",
         "key": "ctrl+alt+c",

@@ -112,6 +112,7 @@ function createVscode(setup) {
         return { hover: true };
       }
     },
+    pasteProviders: [],
     window: {
       activeTextEditor: setup.editor,
       statusBar: null,
@@ -158,6 +159,22 @@ function createVscode(setup) {
       }
     }
   };
+  // The paste API of VS Code 1.97+, only when a test asks for it (Cursor and older hosts lack it).
+  if (setup.pasteApi) {
+    var Kind = function (value) { this.value = value; };
+    Kind.prototype.append = function () { return new Kind([this.value].concat(Array.prototype.slice.call(arguments)).join('.')); };
+    Kind.Text = new Kind('text');
+    vscode.DocumentDropOrPasteEditKind = Kind;
+    vscode.DocumentPasteEdit = function (insertText, title, kind) {
+      this.insertText = insertText;
+      this.title = title;
+      this.kind = kind;
+    };
+    vscode.languages.registerDocumentPasteEditProvider = function (selector, provider, metadata) {
+      vscode.pasteProviders.push({ selector: selector, provider: provider, metadata: metadata });
+      return { paste: true };
+    };
+  }
   return vscode;
 }
 
