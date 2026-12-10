@@ -2,6 +2,13 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.8] - 2026-12-10
+
+### Added
+- **Sanitize Clipboard for AI** (`Cmd+Shift+Alt+V` / `Ctrl+Shift+Alt+V`): sanitizes text you copied from a terminal, browser tab or log right on the clipboard, with no editor needed. In VS Code 1.97+ the editor's paste options also offer **Paste sanitized** when the clipboard holds secrets ([#17](https://github.com/963239327/pasteshield-secret-sanitizer/issues/17)).
+- **20 more providers detected by their token prefix**: GitLab, Hugging Face, Groq, xAI, Replicate, Perplexity, Shopify, DigitalOcean, Linear, Notion, Supabase, Doppler, Sentry (tokens and whole DSNs), Twilio, Telegram, Discord, Mailgun, Atlassian, Databricks and Postman tokens are now redacted as `<ENV_SECRET_N>` even without a `*_TOKEN=` name around them ([#18](https://github.com/963239327/pasteshield-secret-sanitizer/issues/18)).
+- **Optional keychain vault** (`pasteshield.persistVault`, off by default): keeps the placeholder mappings in your OS keychain through VS Code's SecretStorage, per workspace, so Restore still works after a reload or restart. They expire after `pasteshield.persistVaultHours` (24 by default), and **Clear Session Vault** or turning the setting off deletes them. Restore offers it once when it meets placeholders from an earlier session ([#16](https://github.com/963239327/pasteshield-secret-sanitizer/issues/16)).
+
 ## [1.2.7] - 2026-12-09
 
 ### Fixed

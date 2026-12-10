@@ -14,7 +14,7 @@ var PasteShieldCore = require('../sanitizer-core');
 
 var PLAYGROUND_URL = 'https://963239327.github.io/craftleaf-studio/extensions/pasteshield/';
 var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=cli&utm_medium=terminal&utm_campaign=pasteshield_cli';
-var VSIX_RELEASE_URL = 'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-ai-secret-sanitizer-1.2.7.vsix';
+var VSIX_RELEASE_URL = 'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-ai-secret-sanitizer-1.2.8.vsix';
 var HOOK_MARKER = '# PasteShield zero-cloud staged secret gate';
 
 var SKIP_DIRS = {
