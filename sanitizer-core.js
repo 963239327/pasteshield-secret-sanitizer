@@ -38,6 +38,33 @@
     'todo': true
   };
 
+  // Provider tokens with a fixed, documented prefix (#18). Bounded so they never match inside a longer word;
+  // Telegram bot tokens may follow "bot" in an API URL, so they only need a non-digit before them.
+  var PROVIDER_TOKEN_RE = new RegExp([
+    'https?://[0-9a-f]{32}(?::[0-9a-f]{32})?@[A-Za-z0-9.-]+/\\d+', // Sentry DSN (its key@host looks like an email)
+    'gl(?:pat|dt|rt|ptt)-[A-Za-z0-9_-]{20,}', // GitLab personal, deploy, runner, pipeline trigger
+    'hf_[A-Za-z0-9]{30,}', // Hugging Face
+    'gsk_[A-Za-z0-9]{40,}', // Groq
+    'xai-[A-Za-z0-9]{40,}', // xAI
+    'r8_[A-Za-z0-9]{30,}', // Replicate
+    'pplx-[A-Za-z0-9]{40,}', // Perplexity
+    'shp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}', // Shopify
+    'do[opr]_v1_[a-f0-9]{64}', // DigitalOcean
+    'lin_api_[A-Za-z0-9]{32,}', // Linear
+    'ntn_[A-Za-z0-9]{40,}', // Notion
+    'sb_secret_[A-Za-z0-9_-]{20,}|sbp_[a-f0-9]{40}', // Supabase secret key, personal access token
+    'dp\\.(?:pt|st|sa|ct|scim|audit)\\.[A-Za-z0-9]{40,}', // Doppler
+    'sntry[su]_[A-Za-z0-9+/=_]{40,}', // Sentry auth tokens
+    'SK[0-9a-f]{32}', // Twilio API key
+    '[MNO][A-Za-z0-9_-]{23,25}\\.[A-Za-z0-9_-]{6}\\.[A-Za-z0-9_-]{27,38}', // Discord bot token
+    'key-[0-9a-f]{32}', // Mailgun
+    'ATATT[A-Za-z0-9_=-]{100,}', // Atlassian API token
+    'dapi[a-f0-9]{32}(?:-\\d)?', // Databricks
+    'PMAK-[a-f0-9]{24}-[a-f0-9]{34}' // Postman
+  ].map(function (src) {
+    return '(?<![A-Za-z0-9_-])(?:' + src + ')(?![A-Za-z0-9_-])';
+  }).concat('(?<!\\d)\\d{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])').join('|'), 'g'); // + Telegram bot token
+
   var CATEGORY_SEVERITY = {
     PRIVATE_KEY_BLOCK: 'CRITICAL',
     AZURE_CONN_STR: 'CRITICAL',
@@ -412,6 +439,10 @@
         return prefix + recordMatch('BEARER_JWT', tokenVal);
       }
     );
+
+    // 7b. Provider tokens with a fixed prefix (GitLab, Hugging Face, Groq, xAI, Shopify…) and Sentry DSNs,
+    // before emails so a DSN is redacted whole
+    applyWholeMatch('ENV_SECRET', PROVIDER_TOKEN_RE);
 
     // 8. Email Addresses (runs before Company Domain rules so user@corp.internal -> <EMAIL_N>)
     if (options.redactEmails !== false) {

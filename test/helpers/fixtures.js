@@ -7,7 +7,42 @@ function join() {
   return Array.prototype.join.call(arguments, '');
 }
 
+function rep(chars, n) {
+  return chars.repeat(Math.ceil(n / chars.length)).slice(0, n);
+}
+
+var HEX = '0123456789abcdef';
+var ALNUM = 'TESTONLYabcdefghijklmnopqrstuvwxyz0123456789';
+
+// One fake token per provider with a fixed prefix (#18), in the documented shape.
+var PROVIDER_TOKENS = {
+  gitlabPat: join('glpat-', rep(ALNUM, 20)),
+  gitlabDeploy: join('gldt-', rep(ALNUM, 20)),
+  huggingFace: join('hf_', rep('TESTONLYabcdefghijklmnopqrstuvwxyz', 34)),
+  groq: join('gsk_', rep(ALNUM, 52)),
+  xai: join('xai-', rep(ALNUM, 80)),
+  replicate: join('r8_', rep(ALNUM, 37)),
+  perplexity: join('pplx-', rep(ALNUM, 48)),
+  shopify: join('shpat_', rep(HEX, 32)),
+  digitalOcean: join('dop_', 'v1_', rep(HEX, 64)),
+  linear: join('lin_', 'api_', rep(ALNUM, 40)),
+  notion: join('ntn_', rep(ALNUM, 46)),
+  supabaseSecret: join('sb_', 'secret_', rep(ALNUM, 31)),
+  supabasePat: join('sbp_', rep(HEX, 40)),
+  doppler: join('dp.', 'pt.', rep(ALNUM, 43)),
+  sentryToken: join('sntryu_', rep(HEX, 64)),
+  sentryDsn: join('https://', rep(HEX, 32), '@o0.ingest.example.io/42'),
+  twilio: join('SK', rep(HEX, 32)),
+  telegram: join('1234567890', ':AA', rep(ALNUM, 33)),
+  discord: join('M', rep(ALNUM, 23), '.', rep(ALNUM, 6), '.', rep(ALNUM, 27)),
+  mailgun: join('key-', rep(HEX, 32)),
+  atlassian: join('ATATT', '3x', rep(ALNUM, 180)),
+  databricks: join('dapi', rep(HEX, 32)),
+  postman: join('PMAK-', rep(HEX, 24), '-', rep(HEX, 34))
+};
+
 module.exports = {
+  PROVIDER_TOKENS: PROVIDER_TOKENS,
   PEM: join('-----BEGIN ', 'RSA PRIVATE KEY-----\n', 'TESTONLYKEYMATERIAL\n', 'NOTAREALKEY\n', '-----END ', 'RSA PRIVATE KEY-----'),
   AZURE_STORAGE: join('DefaultEndpointsProtocol=https;', 'AccountName=testonlyacct;', 'AccountKey=', 'TESTONLYkey0123456789==', ';EndpointSuffix=core.windows.net'),
   AZURE_SERVICE_BUS: join('Endpoint=sb://testonly.servicebus.windows.net/;', 'SharedAccessKeyName=RootManageSharedAccessKey;', 'SharedAccessKey=', 'TESTONLYkey012345='),

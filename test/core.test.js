@@ -856,3 +856,35 @@ test.describe('parseUnifiedDiff / diffToScanTargets (#7)', function () {
     assert.deepEqual(Core.diffToScanTargets('+z'), [{ path: 'diff', content: 'z', lineNumbers: [1] }]);
   });
 });
+
+test('provider tokens with a fixed prefix are redacted in bare, quoted, header and URL positions (#18)', function () {
+  Object.keys(F.PROVIDER_TOKENS).forEach(function (name) {
+    var token = F.PROVIDER_TOKENS[name];
+    var text = [
+      token,
+      'client = Client("' + token + '")',
+      'curl -H "token: ' + token + '" https://x.example/',
+      'https://api.example.com/v1?id=' + token + '&page=2'
+    ].join('\n');
+    var vault = Core.createVault();
+    var res = vault.sanitize(text);
+    assert.equal(res.sanitizedText.indexOf(token), -1, name + ' leaked: ' + res.sanitizedText);
+    assert.equal(res.totalRedactions, 4, name);
+    assert.equal(vault.restore(res.sanitizedText).restoredText, text, name);
+  });
+  var telegramUrl = 'https://api.telegram.org/bot' + F.PROVIDER_TOKENS.telegram + '/getMe';
+  assert.equal(Core.createVault().sanitize(telegramUrl).sanitizedText, 'https://api.telegram.org/bot<ENV_SECRET_1>/getMe');
+});
+
+test('look-alikes of provider tokens stay untouched (#18)', function () {
+  var text = [
+    'id 123e4567-e89b-12d3-a456-426614174000',
+    'commit 4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'from huggingface_hub import hf_hub_download; key-value store; glpat-short; r8_tiny',
+    'TASK' + '0123456789abcdef0123456789abcdef',
+    'time 12:34:56, port 8080:AAA, Mr.Smith.Jones'
+  ].join('\n');
+  var res = Core.createVault().sanitize(text, { redactEmails: false });
+  assert.equal(res.sanitizedText, text);
+});
