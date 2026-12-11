@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.10] - 2026-12-11
+
+### Fixed
+- **The MCP `audit_workspace_secrets` tool stays inside your workspace**: `targetPath` must lie under the workspace root (the server's folder or `PASTESHIELD_WORKSPACE_ROOT`), so a prompt-injected "audit ~/.ssh" is refused; symlinks that lead outside are skipped, symlink loops are read once, and unreadable files or folders are counted in `skipped` instead of failing the whole audit ([#22](https://github.com/963239327/pasteshield-secret-sanitizer/issues/22)).
+
 ## [1.2.9] - 2026-12-11
 
 ### Fixed
