@@ -2,6 +2,13 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.9] - 2026-12-11
+
+### Fixed
+- **Passwords in URLs are always redacted**: `redis://:password@host` (the usual Redis form) becomes `<DB_URI_N>`, and the password in any other URL (`https://user:password@host`, git, FTP, proxies) becomes `<URL_PASSWORD_N>` while the user and host stay readable. Before, these were hidden only when they happened to look like an email address, and never by `scan`, `pre-commit` or the MCP audit ([#19](https://github.com/963239327/pasteshield-secret-sanitizer/issues/19)).
+- **HTTP Basic credentials are redacted**: `Authorization: Basic …` headers and `curl -u user:password` / `--user` passwords become `<HTTP_AUTH_N>`; the user name stays ([#20](https://github.com/963239327/pasteshield-secret-sanitizer/issues/20)).
+- **Masked previews no longer give away short secrets**: scan results, the MCP audit, the Pro audit report and hover previews show no characters of a value under 16 characters, and at most a quarter of a longer one ([#21](https://github.com/963239327/pasteshield-secret-sanitizer/issues/21)).
+
 ## [1.2.8] - 2026-12-10
 
 ### Added
