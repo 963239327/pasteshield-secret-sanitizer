@@ -309,12 +309,25 @@ test.describe('audit_workspace_secrets', function () {
         file: path.join('app', '.env'),
         category: 'OPENAI_KEY',
         severity: 'CRITICAL',
-        maskedPreview: 'sk-p••••••••789',
+        maskedPreview: 'sk-p••••••••89',
         placeholder: '<OPENAI_KEY_1>'
       }]);
       assert.equal(audit.findingsCount, 1);
       assert.match(audit.proUpgradeNote, /extensions\/pasteshield\//);
       assert.ok(!reply.result.content[0].text.includes(F.OPENAI_KEY), 'raw secrets never leave the server');
+    });
+  });
+
+  test('never sends most of a short secret to the model (#21)', async function () {
+    var pw = 'Tr0ub4' + 'dor9';
+    var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'audit-short-')), { '.env': 'DB_PASSWORD=' + pw + '\n' });
+    await session(async function (io) {
+      io.call(1, 'audit_workspace_secrets', { targetPath: dir });
+      var reply = (await io.replies(1))[0];
+      assert.equal(toolPayload(reply).findings[0].maskedPreview, '••••••••');
+      for (var i = 0; i + 5 <= pw.length; i++) {
+        assert.ok(!reply.result.content[0].text.includes(pw.slice(i, i + 5)));
+      }
     });
   });
 

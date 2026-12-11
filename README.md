@@ -104,7 +104,7 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
    - **`Cmd+Alt+V`** (`Ctrl+Alt+V`) — **Paste & Auto-Unmask AI Reply at Cursor**
    - **`Cmd+Alt+R`** (`Ctrl+Alt+R`) — **Restore Original Values from Clipboard / Selection**
    - **`PasteShield: Sanitize Current Editor`** (Command Palette or editor context menu) — **Sanitize the selection, or the whole file after a confirmation, in place**
-   - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••abcd`) from the local vault
+   - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••••••uv`; values under 16 characters show no characters at all) from the local vault
    - **Keep restores across reloads (optional)** — the vault lives in memory by default; turn on `pasteshield.persistVault` to also keep the mappings in your OS keychain (VS Code SecretStorage, per workspace, expiring after `pasteshield.persistVaultHours`, default 24)
    - **Team `.pasteshield.json` + Pre-Commit Gate** — Run `pasteshield init-policy --install-hook` to enforce repo-level redaction rules across your team. The hook runs the `pasteshield` CLI on your `PATH`, or else the release that installed it (pinned to its tag), and it never replaces a pre-commit hook you already have: it prints the line to add instead (`$29` 5-Seat Team Policy Pack / `$9` Solo Pro)
 
@@ -144,7 +144,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 
 ---
 
-## 10 Built-In Secret & PII Detectors (Free Forever)
+## 12 Built-In Secret & PII Detectors (Free Forever)
 
 | Semantic Token | Detected Credentials & Formats |
 | :--- | :--- |
@@ -153,7 +153,9 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 | `<GITHUB_TOKEN_N>` | GitHub Classic PATs (`ghp_`), OAuth/App (`gho_`, `ghu_`, `ghs_`, `ghr_`), Fine-Grained (`github_pat_`) |
 | `<BEARER_JWT_N>` | 3-part signed JWTs (`eyJ...`) & HTTP `Authorization: Bearer <token>` headers |
 | `<AZURE_CONN_STR_N>` | Azure Storage, Service Bus, Cosmos DB, IoT Hub & Azure SQL connection strings |
-| `<DB_URI_N>` | PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP & ClickHouse URIs with embedded credentials |
+| `<DB_URI_N>` | PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP & ClickHouse URIs with embedded credentials (also `redis://:password@host`) |
+| `<URL_PASSWORD_N>` | The password in any other URL (`https://user:password@host`, git, FTP, proxies); the user and host stay readable |
+| `<HTTP_AUTH_N>` | HTTP Basic credentials (`Authorization: Basic …`) & `curl -u user:password` passwords |
 | `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks |
 | `<INTERNAL_IP_N>` | RFC1918 (`10.x`, `172.16-31.x`, `192.168.x`) & Tailscale/CGNAT (`100.64-127.x`) private IPv4s |
 | `<EMAIL_N>` | Internal & customer email addresses |
@@ -169,7 +171,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 
 | Feature | Free Community (`$0`) | PasteShield Pro (`$9` One-Time) | Studio All-Access (`$19` One-Time) |
 | :--- | :---: | :---: | :---: |
-| **10 Built-In Cloud, LLM, DB, JWT & PEM Detectors** | ✅ | ✅ | ✅ |
+| **12 Built-In Cloud, LLM, DB, JWT & PEM Detectors** | ✅ | ✅ | ✅ |
 | **1-Click Reversible Session Vault (`Cmd+Alt+C` / `Cmd+Alt+R`)** | ✅ | ✅ | ✅ |
 | **Zero-Dependency Node/Bun CLI & Browser Playground** | ✅ | ✅ | ✅ |
 | **100% Offline Air-Gapped Execution (Zero Telemetry)** | ✅ | ✅ | ✅ |

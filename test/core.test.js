@@ -79,6 +79,65 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(res.sanitizedText, 'Authorization: Bearer <BEARER_JWT_1>');
   });
 
+  test('redacts the password of a URL whatever the scheme, host shape and email setting (#19)', function () {
+    var pw = 'EXAMPLEpw' + '77';
+    [true, false].forEach(function (emails) {
+      var vault = Core.createVault();
+      var input = [
+        'REDIS_URL=redis://:' + pw + '@redis:6379/0',
+        'rediss://:' + pw + '@10.0.0.5',
+        'git clone https://alice:' + pw + '@git.example.com/acme/app.git',
+        'proxy: http://bob:' + pw + '@proxy.corp:3128',
+        'ftp://u:' + pw + '@localhost/x'
+      ].join('\n');
+      var res = vault.sanitize(input, { redactEmails: emails, redactInternalIps: false });
+      assert.equal(res.sanitizedText, [
+        'REDIS_URL=<DB_URI_1>',
+        '<DB_URI_2>',
+        'git clone https://alice:<URL_PASSWORD_1>@git.example.com/acme/app.git',
+        'proxy: http://bob:<URL_PASSWORD_1>@proxy.corp:3128',
+        'ftp://u:<URL_PASSWORD_1>@localhost/x'
+      ].join('\n'));
+      assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+      assert.equal(vault.entries().find(function (e) { return e.category === 'URL_PASSWORD'; }).severity, 'CRITICAL');
+    });
+  });
+
+  test('leaves URL and curl credentials that are variable references, and URLs without a password', function () {
+    var input = 'https://u:${TOKEN}@h.example https://u:$PASS@h.example https://u:{{pw}}@h.example https://u:%PW%@h.example https://h.example:8443/a@b ssh://git@h.example\ncurl -u "$U:$P" https://h.example';
+    var res = Core.createVault().sanitize(input, { redactEmails: false });
+    assert.equal(res.sanitizedText, input);
+  });
+
+  test('redacts HTTP Basic credentials and curl -u passwords, keeping the user name (#20)', function () {
+    var b64 = Buffer.from('alice:' + 'EXAMPLEpw').toString('base64');
+    var vault = Core.createVault();
+    var input = [
+      'Authorization: Basic ' + b64,
+      "curl -H 'Proxy-Authorization: Basic " + b64 + "' https://api.example.com",
+      'curl -u alice:EXAMPLEpw' + '123 https://api.example.com',
+      'curl -s \\\n  --user "bob:EXAMPLEpw' + '456" https://api.example.com',
+      'curl --user=carol:EXAMPLEpw' + '789 x',
+      'curl -u alice https://api.example.com',
+      'Basic authentication, Basic abcdefghi and Basic ' + Buffer.from('a\u0001:b').toString('base64') + ' stay',
+      'docker run -u 1000:1000 img'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'Authorization: Basic <HTTP_AUTH_1>',
+      "curl -H 'Proxy-Authorization: Basic <HTTP_AUTH_1>' https://api.example.com",
+      'curl -u alice:<HTTP_AUTH_2> https://api.example.com',
+      'curl -s \\\n  --user "bob:<HTTP_AUTH_3>" https://api.example.com',
+      'curl --user=carol:<HTTP_AUTH_4> x',
+      'curl -u alice https://api.example.com',
+      'Basic authentication, Basic abcdefghi and Basic ' + Buffer.from('a\u0001:b').toString('base64') + ' stay',
+      'docker run -u 1000:1000 img'
+    ].join('\n'));
+    assert.equal(res.countsByCategory.HTTP_AUTH, 5);
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    assert.equal(vault.entries()[0].severity, 'CRITICAL');
+  });
+
   test('redacts private, CGNAT and Tailscale IPv4s but not public ones or longer dotted numbers', function () {
     var vault = Core.createVault();
     var res = vault.sanitize('a 10.1.2.3 b 172.20.0.5 c 100.64.0.1 d 8.8.8.8 e 172.32.0.1 f 1.10.2.3.4');
@@ -198,7 +257,7 @@ test.describe('sanitize: built-in detectors', function () {
 
   test('redacts a URL assignment that embeds credentials', function () {
     var res = Core.createVault().sanitize('SECRET_URL="https://user:pa55word@host.example"', { redactEmails: false });
-    assert.equal(res.sanitizedText, 'SECRET_URL="<ENV_SECRET_1>"');
+    assert.equal(res.sanitizedText, 'SECRET_URL="https://user:<URL_PASSWORD_1>@host.example"');
   });
 
   test('does not re-redact a private key block that already holds a placeholder', function () {
@@ -348,10 +407,10 @@ test.describe('session vault', function () {
     vault.sanitize('DATABASE_URL=' + F.DB_URI + ' owner ' + F.EMAIL);
     assert.equal(vault.size(), 2);
     assert.deepEqual(vault.entries(), [
-      { placeholder: '<DB_URI_1>', category: 'DB_URI', severity: 'CRITICAL', preview: 'post••••••••app', length: F.DB_URI.length },
-      { placeholder: '<EMAIL_1>', category: 'EMAIL', severity: 'MEDIUM', preview: 'devo••••••••.io', length: F.EMAIL.length }
+      { placeholder: '<DB_URI_1>', category: 'DB_URI', severity: 'CRITICAL', preview: 'post••••••••pp', length: F.DB_URI.length },
+      { placeholder: '<EMAIL_1>', category: 'EMAIL', severity: 'MEDIUM', preview: 'de••••••••io', length: F.EMAIL.length }
     ]);
-    assert.deepEqual(vault.getMaskedPreview('<EMAIL_1>'), { token: '<EMAIL_1>', category: 'EMAIL', maskedValue: 'devo••••••••.io' });
+    assert.deepEqual(vault.getMaskedPreview('<EMAIL_1>'), { token: '<EMAIL_1>', category: 'EMAIL', maskedValue: 'de••••••••io' });
     vault.clear();
     assert.equal(vault.size(), 0);
     assert.equal(vault.getMaskedPreview('<EMAIL_1>'), null);
@@ -367,11 +426,11 @@ test.describe('session vault', function () {
     vault.tokenToSecret['<NOTE_1>'] = 'abc';
     vault.tokenMeta['<NOTE_1>'] = { category: 'NOTE', severity: 'LOW' };
     assert.deepEqual(vault.entries().map(function (e) { return [e.placeholder, e.category, e.severity, e.preview]; }), [
-      ['<LEGACY_TOKEN_3>', 'SECRET', 'HIGH', 'lega••••••••123'],
-      ['<DB_URI_7>', 'DB_URI', 'CRITICAL', 'mysq••••••••b@c'],
-      ['<NOTE_1>', 'NOTE', 'LOW', 'ab••••••']
+      ['<LEGACY_TOKEN_3>', 'SECRET', 'HIGH', 'le••••••••23'],
+      ['<DB_URI_7>', 'DB_URI', 'CRITICAL', '••••••••'],
+      ['<NOTE_1>', 'NOTE', 'LOW', '••••••••']
     ]);
-    assert.deepEqual(vault.getMaskedPreview('<LEGACY_TOKEN_3>'), { token: '<LEGACY_TOKEN_3>', category: 'LEGACY_TOKEN', maskedValue: 'lega••••••••123' });
+    assert.deepEqual(vault.getMaskedPreview('<LEGACY_TOKEN_3>'), { token: '<LEGACY_TOKEN_3>', category: 'LEGACY_TOKEN', maskedValue: 'le••••••••23' });
   });
 
   test('new placeholders skip numbers already taken in a loaded vault and reuse a matching one', function () {
@@ -385,10 +444,18 @@ test.describe('session vault', function () {
     assert.equal(reuse.size(), 1);
   });
 
-  test('maskSecretPreview never reveals more than the ends of a secret', function () {
-    assert.equal(Core.maskSecretPreview('abcdefghijklmnop'), 'abcd••••••••nop');
-    assert.equal(Core.maskSecretPreview('abcdefgh'), 'ab••••••');
-    assert.equal(Core.maskSecretPreview(undefined), '••••••');
+  test('maskSecretPreview reveals nothing below 16 characters and never more than a quarter (#21)', function () {
+    for (var len = 1; len <= 64; len++) {
+      var secret = Array.from({ length: len }, function (_, i) { return String.fromCharCode(65 + (i % 26)); }).join('');
+      var preview = Core.maskSecretPreview(secret);
+      var revealed = preview.replace(/•/g, '').length;
+      assert.ok(revealed <= (len < 16 ? 0 : Math.floor(len / 4)), len + ' chars reveal ' + revealed);
+      assert.ok(preview.indexOf('••••••••') !== -1);
+    }
+    assert.equal(Core.maskSecretPreview('Tr0ub4dor9'), '••••••••');
+    assert.equal(Core.maskSecretPreview('abcdefghijklmnop'), 'ab••••••••op');
+    assert.equal(Core.maskSecretPreview('sk-proj-0123456789abcdefghijklmnopqrstuv'), 'sk-p••••••••uv');
+    assert.equal(Core.maskSecretPreview(undefined), '••••••••');
     assert.equal(Core.maskSecretPreview('-----BEGIN RSA PRIVATE KEY-----\r\nMIIE\r\n-----END'), '-----BEGIN RSA PRIVATE … [REDACTED BLOCK]');
   });
 });
@@ -612,11 +679,11 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.equal(report.scannedCount, 3);
     assert.equal(report.findingsCount, 2);
     assert.deepEqual(report.findings, [
-      { path: 'deploy.yaml', line: 3, category: 'DB_URI', severity: 'CRITICAL', placeholder: '<DB_URI_1>', maskedPreview: 'post••••••••app' },
-      { path: 'unknown', line: 1, category: 'EMAIL', severity: 'MEDIUM', placeholder: '<EMAIL_1>', maskedPreview: 'devo••••••••.io' }
+      { path: 'deploy.yaml', line: 3, category: 'DB_URI', severity: 'CRITICAL', placeholder: '<DB_URI_1>', maskedPreview: 'post••••••••pp' },
+      { path: 'unknown', line: 1, category: 'EMAIL', severity: 'MEDIUM', placeholder: '<EMAIL_1>', maskedPreview: 'de••••••••io' }
     ]);
     assert.ok(report.markdown.includes('## Status: ACTION REQUIRED ⚠️'));
-    assert.ok(report.markdown.includes('| **CRITICAL** | `deploy.yaml:3` | `DB_URI` | `<DB_URI_1>` | `post••••••••app` |'));
+    assert.ok(report.markdown.includes('| **CRITICAL** | `deploy.yaml:3` | `DB_URI` | `<DB_URI_1>` | `post••••••••pp` |'));
     assert.ok(report.markdown.includes('## Recommended Remediation Checklist'));
     assert.ok(!report.markdown.includes(F.DB_URI));
     assert.equal(vault.size(), 0, 'a scratch vault is used unless syncToSessionVault is set');
@@ -624,9 +691,9 @@ test.describe('buildSecretAuditReport (Pro)', function () {
 
   test('escapes pipes in masked previews so the Markdown table stays intact', async function () {
     var vault = await proVault();
-    var report = vault.buildSecretAuditReport([{ path: 'p', content: 'API_SECRET=ab|cd|ef|gh' }]);
-    assert.equal(report.findings[0].maskedPreview, 'ab|c••••••••|gh');
-    assert.ok(report.markdown.includes('`ab\\|c••••••••\\|gh`'));
+    var report = vault.buildSecretAuditReport([{ path: 'p', content: 'API_SECRET=a|cdefghijklmnopq|' }]);
+    assert.equal(report.findings[0].maskedPreview, 'a|••••••••q|');
+    assert.ok(report.markdown.includes('`a\\|••••••••q\\|`'));
   });
 
   test('reports CLEAN when nothing is found', async function () {
@@ -655,7 +722,7 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     var vault = await proVault();
     var diff = ['+++ b/app.env', '-API_SECRET=removedValue1', '+API_SECRET=addedValue22', '+'].join('\n');
     var report = vault.buildSecretAuditReport([{ path: 'git-diff', content: diff }], { diffAddedOnly: true });
-    assert.deepEqual(report.findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [[3, 'ENV_SECRET', 'adde••••••••e22']]);
+    assert.deepEqual(report.findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [[3, 'ENV_SECRET', '••••••••']]);
   });
 
   test('reports file lines for diff scan targets (#7)', async function () {
@@ -693,7 +760,7 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     vault.secretToToken['EMAIL\u0000' + F.EMAIL] = '<EMAIL_9>';
     var report = vault.buildSecretAuditReport([{ path: 'a.txt', content: F.EMAIL }], { syncToSessionVault: true });
     assert.deepEqual(report.findings, [
-      { path: 'a.txt', line: 1, category: 'SECRET', severity: 'HIGH', placeholder: '<EMAIL_9>', maskedPreview: '••••••' }
+      { path: 'a.txt', line: 1, category: 'SECRET', severity: 'HIGH', placeholder: '<EMAIL_9>', maskedPreview: '••••••••' }
     ]);
   });
 });

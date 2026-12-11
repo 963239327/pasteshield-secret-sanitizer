@@ -331,7 +331,7 @@ test.describe('pre-commit', function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
     });
     assert.equal(res.result, 1);
-    assert.ok(res.stdout.includes('Status: FOUND 1 potential secret exposure(s):\n  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (devo••••••••.io)\n'));
+    assert.ok(res.stdout.includes('Status: FOUND 1 potential secret exposure(s):\n  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (de••••••••io)\n'));
   });
 
   test('names the file and its line for each finding in a multi-file commit (#7)', async function () {
@@ -362,6 +362,16 @@ test.describe('pre-commit', function () {
     assert.match(res.stdout, / src\/app\.js:4  GITHUB_TOKEN /);
   });
 
+  test('blocks a password in a URL as CRITICAL even though scans skip emails (#19)', async function () {
+    var diff = ['+++ b/compose.env', '+REDIS_URL=redis://:EXAMPLEpw' + '77@redis:6379/0', '+GIT=https://alice:EXAMPLEpw' + '123@git.example.com/a.git'].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 1);
+    assert.match(res.stdout, /\[CRITICAL\] compose\.env:1  DB_URI /);
+    assert.match(res.stdout, /\[CRITICAL\] compose\.env:2  URL_PASSWORD /);
+  });
+
   test('lets a clean staged change through', async function () {
     var res = await withGit(function () { return '+++ b/readme.md\n+just docs\n'; }, function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
@@ -376,7 +386,7 @@ test.describe('pre-commit', function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
     });
     assert.equal(res.result, 1);
-    assert.ok(res.stdout.includes('  [HIGH] app.env:1  ENV_SECRET -> <ENV_SECRET_1> (hunt••••••••er2)\n'));
+    assert.ok(res.stdout.includes('  [HIGH] app.env:1  ENV_SECRET -> <ENV_SECRET_1> (••••••••)\n'));
   });
 
   test('with a Pro license blocks a custom pattern from the team policy (#1)', async function () {
@@ -511,8 +521,8 @@ test.describe('scan', function () {
     assert.equal(res.result, 2);
     var out = res.stdout;
     assert.ok(out.startsWith('PasteShield Local Secret Scan — 2 target(s) inspected\nStatus: FOUND 2 potential secret exposure(s):\n'));
-    assert.ok(out.includes('  [CRITICAL] ' + path.join(dir, 'config', 'app.env') + ':1  OPENAI_KEY -> <OPENAI_KEY_1> (sk-p••••••••789)\n'));
-    assert.ok(out.includes('  [MEDIUM] ' + path.join(dir, 'docs', 'readme.md') + ':1  EMAIL -> <EMAIL_1> (devo••••••••.io)\n'));
+    assert.ok(out.includes('  [CRITICAL] ' + path.join(dir, 'config', 'app.env') + ':1  OPENAI_KEY -> <OPENAI_KEY_1> (sk-p••••••••89)\n'));
+    assert.ok(out.includes('  [MEDIUM] ' + path.join(dir, 'docs', 'readme.md') + ':1  EMAIL -> <EMAIL_1> (de••••••••io)\n'));
     assert.ok(out.endsWith('\nTip: Unlock full Markdown Audit Reports + Custom Company Domain/Regex rules with PasteShield Pro ($9): ' + PRO_URL + '\n'));
     assert.ok(!out.includes(F.OPENAI_KEY) && !out.includes(F.EMAIL), 'raw secrets never appear');
   });
@@ -544,7 +554,7 @@ test.describe('scan', function () {
         category: 'EMAIL',
         severity: 'MEDIUM',
         placeholder: '<EMAIL_1>',
-        maskedPreview: 'devo••••••••.io'
+        maskedPreview: 'de••••••••io'
       }]
     });
     var clean = h.writeTree(tmp('scan-clean'), { 'a.txt': 'nothing' });
@@ -573,7 +583,7 @@ test.describe('scan', function () {
     });
     assert.equal(res.result, 2);
     assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [
-      [1, 'ENV_SECRET', 'adde••••••••e22']
+      [1, 'ENV_SECRET', '••••••••']
     ]);
   });
 
@@ -598,7 +608,7 @@ test.describe('scan', function () {
     });
     assert.equal(report.result, 2);
     assert.ok(report.stdout.startsWith('# PasteShield Secret Leak Audit Report\n'));
-    assert.ok(report.stdout.includes('| **CRITICAL** | `' + path.join(dir, 'app.env') + ':1` | `OPENAI_KEY` | `<OPENAI_KEY_1>` | `sk-p••••••••789` |'));
+    assert.ok(report.stdout.includes('| **CRITICAL** | `' + path.join(dir, 'app.env') + ':1` | `OPENAI_KEY` | `<OPENAI_KEY_1>` | `sk-p••••••••89` |'));
     assert.ok(!report.stdout.includes(F.OPENAI_KEY));
 
     var clean = h.writeTree(tmp('scan-pro-clean'), { 'a.txt': 'nothing' });

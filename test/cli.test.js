@@ -141,7 +141,7 @@ test('scan without paths scans the working directory and exits 2 on findings', f
   var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'cwd-')), { 'owners.txt': 'owner devops@example-corp.io\n' });
   var res = h.runCli(['scan'], { cwd: dir });
   assert.equal(res.status, 2);
-  assert.ok(res.stdout.includes('  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (devo••••••••.io)'));
+  assert.ok(res.stdout.includes('  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (de••••••••io)'));
 });
 
 test('pre-commit outside a git checkout passes; pack without a license exits 1', function () {

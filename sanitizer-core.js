@@ -69,6 +69,8 @@
     PRIVATE_KEY_BLOCK: 'CRITICAL',
     AZURE_CONN_STR: 'CRITICAL',
     DB_URI: 'CRITICAL',
+    URL_PASSWORD: 'CRITICAL',
+    HTTP_AUTH: 'CRITICAL',
     OPENAI_KEY: 'CRITICAL',
     AWS_ACCESS_KEY: 'CRITICAL',
     GITHUB_TOKEN: 'CRITICAL',
@@ -168,16 +170,32 @@
     return false;
   }
 
+  function isVariableReference(val) {
+    return /^(?:\$|\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
+  }
+
+  function isBasicCredential(b64) {
+    var decoded;
+    try {
+      decoded = atob(b64);
+    } catch (e) {
+      return false;
+    }
+    return decoded.indexOf(':') !== -1 && !/[\x00-\x1f\x7f]/.test(decoded);
+  }
+
   function maskSecretPreview(raw) {
     var s = String(raw || '');
     if (s.indexOf('\n') !== -1) {
       var firstLine = s.split(/\r?\n/)[0];
       return firstLine.slice(0, 22) + ' … [REDACTED BLOCK]';
     }
-    if (s.length <= 8) {
-      return s.slice(0, 2) + '••••••';
+    // Reveal at most a quarter of the value and nothing below 16 characters, so a preview sent to a model
+    // or a shared report never narrows a short secret down to a few guesses (#21).
+    if (s.length < 16) {
+      return '••••••••';
     }
-    return s.slice(0, 4) + '••••••••' + s.slice(-3);
+    return s.slice(0, s.length >= 32 ? 4 : 2) + '••••••••' + s.slice(-2);
   }
 
   /**
@@ -432,7 +450,7 @@
     // 3. Database & Broker Connection URIs with embedded credentials
     applyWholeMatch(
       'DB_URI',
-      /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis(?:s)?|amqp(?:s)?|mssql|sqlserver|cockroach(?:db)?|clickhouse):\/\/[^\s"'<>`]+:[^\s"'<>`@]+@[^\s"'<>`]+/gi
+      /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis(?:s)?|amqp(?:s)?|mssql|sqlserver|cockroach(?:db)?|clickhouse):\/\/[^\s"'<>`]*:[^\s"'<>`@]+@[^\s"'<>`]+/gi
     );
 
     // 4. OpenAI / Anthropic LLM API Keys
@@ -467,9 +485,32 @@
       }
     );
 
+    // 7a. HTTP Basic credentials (`Authorization: Basic <base64 of user:password>`) and `curl -u user:password` (#20)
+    text = text.replace(/\b(Basic[ \t]+)([A-Za-z0-9+/]{4,}={0,2})(?![A-Za-z0-9+/=])/g, function (full, prefix, b64) {
+      if (!isBasicCredential(b64)) return full;
+      return prefix + recordMatch('HTTP_AUTH', b64);
+    });
+    text = text.replace(
+      /(\bcurl\b(?:[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:)([^\s'"]+)/g,
+      function (full, prefix, password) {
+        if (isVariableReference(password)) return full;
+        return prefix + recordMatch('HTTP_AUTH', password);
+      }
+    );
+
     // 7b. Provider tokens with a fixed prefix (GitLab, Hugging Face, Groq, xAI, Shopify…) and Sentry DSNs,
     // before emails so a DSN is redacted whole
     applyWholeMatch('ENV_SECRET', PROVIDER_TOKEN_RE);
+
+    // 7c. The password in any other URL's userinfo (https://user:pw@host, git, ftp, socks5…): it keeps the scheme,
+    // user and host readable and must not depend on the EMAIL rule, which misses hosts without a TLD (#19)
+    text = text.replace(
+      /\b([a-z][a-z0-9+.-]*:\/\/[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
+      function (full, prefix, password) {
+        if (isVariableReference(password)) return full;
+        return prefix + recordMatch('URL_PASSWORD', password);
+      }
+    );
 
     // 8. Email Addresses (runs before Company Domain rules so user@corp.internal -> <EMAIL_N>)
     if (options.redactEmails !== false) {

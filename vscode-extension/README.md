@@ -28,7 +28,7 @@
 
 ---
 
-## 10 Built-In Secret & PII Detectors (Free Forever)
+## 12 Built-In Secret & PII Detectors (Free Forever)
 
 | Placeholder Token | Detected Credentials & Patterns |
 | :--- | :--- |
@@ -37,7 +37,9 @@
 | `<GITHUB_TOKEN_N>` | GitHub Classic PATs (`ghp_...`), OAuth/App tokens (`gho_`, `ghu_`, `ghs_`, `ghr_`), Fine-Grained (`github_pat_...`) |
 | `<BEARER_JWT_N>` | 3-part signed JWTs (`eyJ...`) and `Authorization: Bearer <token>` headers |
 | `<AZURE_CONN_STR_N>` | Azure Storage, Service Bus, Cosmos DB, IoT Hub & Azure SQL connection strings |
-| `<DB_URI_N>` | PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP & ClickHouse URIs with embedded credentials |
+| `<DB_URI_N>` | PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP & ClickHouse URIs with embedded credentials (also `redis://:password@host`) |
+| `<URL_PASSWORD_N>` | The password in any other URL (`https://user:password@host`, git, FTP, proxies); the user and host stay readable |
+| `<HTTP_AUTH_N>` | HTTP Basic credentials (`Authorization: Basic …`) & `curl -u user:password` passwords |
 | `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks |
 | `<INTERNAL_IP_N>` | RFC1918 (`10.x`, `172.16-31.x`, `192.168.x`) & Tailscale/CGNAT (`100.64-127.x`) private IPv4s |
 | `<EMAIL_N>` | Internal & customer email addresses |
