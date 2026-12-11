@@ -57,11 +57,11 @@ var TOOLS = [
   },
   {
     name: 'audit_workspace_secrets',
-    description: 'Scan a local file or directory for exposed credentials and return ONLY masked previews (never raw secret values). Supports Pro companyDomains and customPatterns when unlocked with a Gumroad license.',
+    description: 'Scan a file or directory inside the workspace root (the server\'s folder or $PASTESHIELD_WORKSPACE_ROOT) for exposed credentials and return ONLY masked previews (never raw secret values). Supports Pro companyDomains and customPatterns when unlocked with a Gumroad license.',
     inputSchema: {
       type: 'object',
       properties: {
-        targetPath: { type: 'string', description: 'Local file or directory path to audit (defaults to current working directory).' },
+        targetPath: { type: 'string', description: 'File or directory inside the workspace root to audit, relative to the root or absolute (defaults to the whole workspace). Paths and symlinks leading outside are refused or skipped.' },
         companyDomains: { type: 'array', items: { type: 'string' }, description: '[Pro] Internal company domains to detect during workspace audit.' },
         customPatterns: { type: 'array', items: { type: 'string' }, description: '[Pro] Custom regex rules ("LABEL::pattern" or domain strings) to detect.' },
         licenseKey: { type: 'string', description: '[Optional Pro] Gumroad license key (or set $PASTESHIELD_LICENSE).' }
@@ -72,20 +72,42 @@ var TOOLS = [
 
 var SKIP_DIRS = { '.git': true, 'node_modules': true, 'dist': true, 'build': true, '.next': true, 'vendor': true };
 
-function collectFiles(target, acc) {
-  if (!fs.existsSync(target) || acc.length >= 200) return;
-  var st = fs.statSync(target);
-  if (st.isFile()) {
-    if (st.size <= 512 * 1024) acc.push(target);
+/**
+ * Walks the audit target without leaving the workspace: symlinks are followed only when their real
+ * path stays under realRoot, each real directory is read once (no symlink loops), and anything that
+ * cannot be read or points outside is counted in acc.skipped instead of failing the audit (#22).
+ */
+function collectFiles(target, realRoot, acc) {
+  var real;
+  var st;
+  try {
+    real = fs.realpathSync(target);
+    if (real !== realRoot && !isInside(realRoot, real)) {
+      acc.skipped++;
+      return;
+    }
+    st = fs.statSync(real);
+  } catch (_e) {
+    acc.skipped++;
     return;
   }
-  if (st.isDirectory()) {
-    var entries = fs.readdirSync(target);
-    for (var i = 0; i < entries.length; i++) {
-      if (SKIP_DIRS[entries[i]]) continue;
-      collectFiles(path.join(target, entries[i]), acc);
-      if (acc.length >= 200) break;
-    }
+  if (st.isFile()) {
+    if (st.size <= 512 * 1024) acc.files.push(target);
+    return;
+  }
+  if (!st.isDirectory() || acc.seen[real]) return;
+  acc.seen[real] = true;
+  var entries;
+  try {
+    entries = fs.readdirSync(real);
+  } catch (_e) {
+    acc.skipped++;
+    return;
+  }
+  for (var i = 0; i < entries.length; i++) {
+    if (SKIP_DIRS[entries[i]]) continue;
+    collectFiles(path.join(target, entries[i]), realRoot, acc);
+    if (acc.files.length >= 200) break;
   }
 }
 
@@ -103,30 +125,55 @@ function isInside(root, candidate) {
   return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
 }
 
+/** The workspace root every file tool is confined to: $PASTESHIELD_WORKSPACE_ROOT or the server's folder. */
+function workspaceRoot(tool) {
+  var root = path.resolve(process.env.PASTESHIELD_WORKSPACE_ROOT || process.cwd());
+  if (path.dirname(root) === root) {
+    throw new Error(tool + ' needs a workspace root: start the server in your project folder or set PASTESHIELD_WORKSPACE_ROOT.');
+  }
+  return root;
+}
+
+/**
+ * Resolves raw against the workspace root and refuses anything outside it, also after following
+ * symlinks of the longest existing prefix. allowRoot accepts the root itself (an audit of the whole
+ * workspace). Returns the real path and the real root.
+ */
+function confineToRoot(root, raw, outside, allowRoot) {
+  var file = path.resolve(root, raw);
+  if (!(allowRoot && file === root) && !isInside(root, file)) throw outside;
+  var realRoot = fs.realpathSync(root);
+  var existing = file;
+  while (!pathExists(existing)) existing = path.dirname(existing);
+  var realFile = path.join(fs.realpathSync(existing), path.relative(existing, file));
+  if (!(allowRoot && realFile === realRoot) && !isInside(realRoot, realFile)) throw outside;
+  return { file: realFile, realRoot: realRoot };
+}
+
 /**
  * restore_snippet writes the restored text to a file instead of answering with it: an MCP tool
  * result goes straight into the model context, which is exactly where the secrets must not go (#6).
  * The file must stay inside the workspace root, also after following symlinks.
  */
 function resolveRestoreTarget(outputPath) {
-  var root = path.resolve(process.env.PASTESHIELD_WORKSPACE_ROOT || process.cwd());
-  if (path.dirname(root) === root) {
-    throw new Error('restore_snippet needs a workspace root: start the server in your project folder or set PASTESHIELD_WORKSPACE_ROOT.');
-  }
+  var root = workspaceRoot('restore_snippet');
   var raw = String(outputPath || '').trim();
   if (!raw) {
     throw new Error('restore_snippet needs outputPath, a file inside ' + root + ' that receives the restored text (secrets are never returned to the model).');
   }
-  var file = path.resolve(root, raw);
-  var outside = new Error('restore_snippet refuses to write outside the workspace root ' + root + ': ' + raw);
-  if (!isInside(root, file)) throw outside;
-  var realRoot = fs.realpathSync(root);
-  var existing = file;
-  while (!pathExists(existing)) existing = path.dirname(existing);
-  var realFile = path.join(fs.realpathSync(existing), path.relative(existing, file));
-  if (!isInside(realRoot, realFile)) throw outside;
-  fs.mkdirSync(path.dirname(realFile), { recursive: true });
-  return { file: realFile, relative: path.relative(realRoot, realFile) };
+  var t = confineToRoot(root, raw, new Error('restore_snippet refuses to write outside the workspace root ' + root + ': ' + raw), false);
+  fs.mkdirSync(path.dirname(t.file), { recursive: true });
+  return { file: t.file, relative: path.relative(t.realRoot, t.file) };
+}
+
+/**
+ * audit_workspace_secrets only reads inside the workspace root: a prompt-injected "audit ~/.ssh" must
+ * not list where the user keeps credentials (#22).
+ */
+function resolveAuditTarget(targetPath) {
+  var root = workspaceRoot('audit_workspace_secrets');
+  var raw = String(targetPath || '').trim() || '.';
+  return confineToRoot(root, raw, new Error('audit_workspace_secrets refuses to read outside the workspace root ' + root + ': ' + raw), true);
 }
 
 async function handleToolCall(params) {
@@ -166,9 +213,11 @@ async function handleToolCall(params) {
   }
 
   if (name === 'audit_workspace_secrets') {
-    var rootTarget = path.resolve(String(args.targetPath || process.cwd()));
-    var files = [];
-    collectFiles(rootTarget, files);
+    var auditTarget = resolveAuditTarget(args.targetPath);
+    var rootTarget = auditTarget.file;
+    var walk = { files: [], skipped: 0, seen: {} };
+    if (pathExists(rootTarget)) collectFiles(rootTarget, auditTarget.realRoot, walk);
+    var files = walk.files;
     var auditVault = PasteShieldCore.createVault();
     if (sessionVault.isPro() && lastVerifiedMcpKey) {
       await auditVault.verifyGumroadLicense(lastVerifiedMcpKey);
@@ -182,7 +231,7 @@ async function handleToolCall(params) {
     var findings = [];
     for (var i = 0; i < files.length; i++) {
       var content = '';
-      try { content = fs.readFileSync(files[i], 'utf8'); } catch (_e) { continue; }
+      try { content = fs.readFileSync(files[i], 'utf8'); } catch (_e) { walk.skipped++; continue; }
       if (content.indexOf('\u0000') !== -1) continue;
       auditVault.clear();
       var scan = auditVault.sanitize(content, scanOpts);
@@ -205,6 +254,7 @@ async function handleToolCall(params) {
         type: 'text',
         text: JSON.stringify({
           scannedFiles: files.length,
+          skipped: walk.skipped,
           findingsCount: findings.length,
           proActive: auditVault.isPro(),
           findings: findings.slice(0, 100),

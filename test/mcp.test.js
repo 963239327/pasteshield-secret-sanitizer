@@ -358,16 +358,18 @@ test.describe('audit_workspace_secrets', function () {
 
   test('audits a single file, the working directory by default, and nothing for a missing path', async function () {
     var dir = workspace('audit-targets');
-    await h.withReplaced(process, 'cwd', function () { return path.join(dir, 'app'); }, function () {
-      return session(async function (io) {
-        io.call(1, 'audit_workspace_secrets', { targetPath: path.join(dir, 'app', '.env') });
-        io.call(2, 'audit_workspace_secrets', {});
-        io.call(3, 'audit_workspace_secrets', { targetPath: path.join(dir, 'missing') });
-        var replies = (await io.replies(3)).map(toolPayload);
-        assert.deepEqual(replies[0].findings.map(function (f) { return f.file; }), ['.env']);
-        assert.equal(replies[1].scannedFiles, 2);
-        assert.equal(replies[2].scannedFiles, 0);
-        assert.deepEqual(replies[2].findings, []);
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined }, function () {
+      return h.withReplaced(process, 'cwd', function () { return path.join(dir, 'app'); }, function () {
+        return session(async function (io) {
+          io.call(1, 'audit_workspace_secrets', { targetPath: path.join(dir, 'app', '.env') });
+          io.call(2, 'audit_workspace_secrets', {});
+          io.call(3, 'audit_workspace_secrets', { targetPath: 'missing' });
+          var replies = (await io.replies(3)).map(toolPayload);
+          assert.deepEqual(replies[0].findings.map(function (f) { return f.file; }), ['.env']);
+          assert.equal(replies[1].scannedFiles, 2);
+          assert.equal(replies[2].scannedFiles, 0);
+          assert.deepEqual(replies[2].findings, []);
+        });
       });
     });
   });
@@ -384,7 +386,52 @@ test.describe('audit_workspace_secrets', function () {
         io.call(1, 'audit_workspace_secrets', { targetPath: dir });
         var audit = toolPayload((await io.replies(1))[0]);
         assert.equal(audit.scannedFiles, 3);
+        assert.equal(audit.skipped, 1);
         assert.equal(audit.findingsCount, 0);
+      });
+    });
+  });
+
+  test('stays inside the workspace root: outside paths refused, symlinks out skipped, unreadable folders counted (#22)', async function () {
+    var outside = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'audit-outside-')), { '.env': 'GITHUB_TOKEN=' + F.GITHUB_PAT + '\n' });
+    var root = workspace('audit-root');
+    fs.symlinkSync(path.join(outside, '.env'), path.join(root, 'linked.txt'));
+    fs.symlinkSync(outside, path.join(root, 'linked-dir'));
+    fs.symlinkSync(path.join(root, 'gone.txt'), path.join(root, 'dangling.txt'));
+    fs.symlinkSync(root, path.join(root, 'app', 'loop'));
+    fs.symlinkSync(path.join(root, 'app'), path.join(root, 'app-link'));
+    fs.mkdirSync(path.join(root, 'locked'));
+    fs.writeFileSync(path.join(root, 'locked', 'k.env'), 'OPENAI_API_KEY=' + F.OPENAI_KEY);
+    require('node:child_process').execFileSync('mkfifo', [path.join(root, 'pipe')]);
+    var realReaddir = fs.readdirSync;
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: root }, function () {
+      return h.withReplaced(fs, 'readdirSync', function (dir) {
+        if (path.basename(dir) === 'locked') throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        return realReaddir.apply(fs, arguments);
+      }, function () {
+        return session(async function (io) {
+          io.call(1, 'audit_workspace_secrets', { targetPath: '..' });
+          io.call(2, 'audit_workspace_secrets', { targetPath: outside });
+          io.call(3, 'audit_workspace_secrets', { targetPath: 'linked-dir' });
+          io.call(4, 'audit_workspace_secrets', {});
+          io.call(5, 'audit_workspace_secrets', { targetPath: root });
+          io.call(6, 'audit_workspace_secrets', { targetPath: 'app-link' });
+          var replies = await io.replies(6);
+          for (var i = 0; i < 3; i++) assert.match(replies[i].error.message, /refuses to read outside the workspace root/);
+          var audit = toolPayload(replies[3]);
+          assert.deepEqual(toolPayload(replies[4]), audit);
+          assert.deepEqual(audit.findings.map(function (f) { return [f.file, f.category]; }), [[path.join('app', '.env'), 'OPENAI_KEY']]);
+          assert.equal(audit.scannedFiles, 3, 'app/.env, app/deploy.yaml and logo.png, each once despite app/loop and app-link');
+          assert.equal(audit.skipped, 4, 'linked.txt, linked-dir, dangling.txt and locked/');
+          assert.deepEqual(toolPayload(replies[5]).findings.map(function (f) { return f.file; }), ['.env']);
+          assert.ok(!/GITHUB|ghp_/.test(io.raw()), 'nothing found outside the root reaches the model');
+        });
+      });
+    });
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: path.parse(SCRATCH).root }, async function () {
+      await session(async function (io) {
+        io.call(1, 'audit_workspace_secrets', {});
+        assert.match((await io.replies(1))[0].error.message, /audit_workspace_secrets needs a workspace root/);
       });
     });
   });

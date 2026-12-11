@@ -79,7 +79,7 @@ test('Issue #24/#33: MCP server ($PASTESHIELD_LICENSE) activates Pro for sanitiz
   fs.writeFileSync(path.join(auditDir, 'deploy.yaml'), 'ingress: https://billing.corp.acme.internal/settle\nticket: FINOPS-4096\n', 'utf8');
 
   var res = h.runCli(['--mcp'], {
-    env: { PASTESHIELD_LICENSE: KEYS.PRO },
+    env: { PASTESHIELD_LICENSE: KEYS.PRO, PASTESHIELD_WORKSPACE_ROOT: SCRATCH },
     input: [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sanitize_snippet', arguments: { text: 'HOST=api.corp.acme.internal', companyDomains: ['corp.acme.internal'] } } },
