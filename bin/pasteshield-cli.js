@@ -50,6 +50,7 @@ function printHelp() {
     '  --vault <path>       Save/load local bidirectional placeholder map (0600 permissions)',
     '  --no-emails          Keep email addresses unredacted',
     '  --no-ips             Keep RFC1918 / Tailscale private IPv4s unredacted',
+    '  --no-entropy         Keep random-looking keys with no known prefix unredacted',
     '  --domain <suffix>    [Pro] Redact internal company domains (e.g. corp.acme.internal)',
     '  --pattern <RULE>     [Pro] Custom regex rule formatted as NAME::regex',
     '  --license <KEY>      [Pro] Gumroad License Key for PasteShield Pro or All-Access (or $PASTESHIELD_LICENSE)',
@@ -74,6 +75,7 @@ function parseArgs(argv) {
     vaultPath: '',
     redactEmails: true,
     redactInternalIps: true,
+    entropyDetection: true,
     companyDomains: [],
     customPatterns: [],
     policyPath: '',
@@ -102,6 +104,8 @@ function parseArgs(argv) {
       opts.redactEmails = false;
     } else if (arg === '--no-ips') {
       opts.redactInternalIps = false;
+    } else if (arg === '--no-entropy') {
+      opts.entropyDetection = false;
     } else if (arg === '--git-diff') {
       opts.gitDiff = true;
     } else if (arg === '--vault' && i + 1 < argv.length) {
@@ -248,6 +252,9 @@ function applyRepoPolicy(opts) {
   if (typeof parsed.redactInternalIps === 'boolean' && opts.redactInternalIps !== false) {
     opts.redactInternalIps = parsed.redactInternalIps;
   }
+  if (parsed.entropy === false) {
+    opts.entropyDetection = false;
+  }
   for (var i = 0; i < parsed.companyDomains.length; i++) {
     if (opts.companyDomains.indexOf(parsed.companyDomains[i]) === -1) {
       opts.companyDomains.push(parsed.companyDomains[i]);
@@ -345,6 +352,7 @@ async function runSanitize(opts) {
   var res = vault.sanitize(inputText, {
     redactEmails: opts.redactEmails,
     redactInternalIps: opts.redactInternalIps,
+    entropyDetection: opts.entropyDetection,
     companyDomains: opts.companyDomains,
     customPatterns: opts.customPatterns
   });
@@ -435,6 +443,7 @@ async function runScan(opts) {
     var proReport = vault.buildSecretAuditReport(targets, {
       redactEmails: opts.redactEmails,
       redactInternalIps: opts.redactInternalIps,
+      entropyDetection: opts.entropyDetection,
       companyDomains: opts.companyDomains,
       customPatterns: opts.customPatterns
     });
@@ -457,7 +466,8 @@ async function runScan(opts) {
       if (!rawLine || rawLine.length > 4000) continue;
       var lineRes = scanVault.sanitize(rawLine, {
         redactEmails: opts.redactEmails,
-        redactInternalIps: opts.redactInternalIps
+        redactInternalIps: opts.redactInternalIps,
+        entropyDetection: opts.entropyDetection
       });
       if (lineRes.totalRedactions > 0) {
         for (var p = 0; p < lineRes.placeholdersUsed.length; p++) {
@@ -533,6 +543,7 @@ async function runPack(opts) {
   var res = vault.buildContextPack(files, {
     redactEmails: opts.redactEmails,
     redactInternalIps: opts.redactInternalIps,
+    entropyDetection: opts.entropyDetection,
     companyDomains: opts.companyDomains,
     customPatterns: opts.customPatterns
   });

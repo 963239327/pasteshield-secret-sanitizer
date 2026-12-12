@@ -771,6 +771,7 @@ test.describe('parsePolicyConfig', function () {
       teamName: 'Payments',
       redactEmails: false,
       redactInternalIps: true,
+      entropy: undefined,
       blockPreCommitOnSecret: false,
       companyDomains: [' corp.example ', '', null, 'acme.internal'],
       customPatterns: ['T::T\\d', { name: 'X', pattern: 'X\\d' }]
@@ -780,6 +781,7 @@ test.describe('parsePolicyConfig', function () {
       teamName: 'Payments',
       redactEmails: false,
       redactInternalIps: true,
+      entropy: undefined,
       blockPreCommitOnSecret: false,
       companyDomains: ['corp.example', 'acme.internal'],
       customPatterns: policy.customPatterns
@@ -796,6 +798,7 @@ test.describe('parsePolicyConfig', function () {
       teamName: '',
       redactEmails: undefined,
       redactInternalIps: undefined,
+      entropy: undefined,
       blockPreCommitOnSecret: true,
       companyDomains: [],
       customPatterns: []
@@ -803,7 +806,7 @@ test.describe('parsePolicyConfig', function () {
   });
 
   test('marks unparsable or non-object policies invalid', function () {
-    var invalid = { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined };
+    var invalid = { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
     ['{not json', 'null', '42', null, 7].forEach(function (raw) {
       assert.deepEqual(Core.parsePolicyConfig(raw), invalid, String(raw));
     });
@@ -985,4 +988,56 @@ test('vault import skips malformed or clashing mappings (#16)', function () {
     { placeholder: '<FUTURE_KIND_8>', category: 'FUTURE_KIND', secret: 'abc' }
   ]), 1);
   assert.deepEqual(vault.entries().map(function (e) { return [e.placeholder, e.severity]; }), [['<FUTURE_KIND_7>', 'HIGH']]);
+});
+
+test.describe('entropy detection of keys with no known prefix (#24)', function () {
+  var C = require('./helpers/entropy-corpus');
+
+  test('the corpus: at least 90 % of provider-less fakes redacted, no look-alike touched, every value restored', function () {
+    assert.ok(C.SECRETS.length >= 20 && C.LOOKALIKES.length >= 20);
+    var caught = 0;
+    C.SECRETS.forEach(function (e) {
+      var vault = Core.createVault();
+      var res = vault.sanitize(e.line);
+      if (res.sanitizedText.indexOf(e.secret) === -1) caught += 1;
+      assert.equal(vault.restore(res.sanitizedText).restoredText, e.line);
+    });
+    assert.ok(caught >= Math.ceil(C.SECRETS.length * 0.9), 'recall ' + caught + '/' + C.SECRETS.length);
+    C.LOOKALIKES.forEach(function (line) {
+      assert.equal(Core.createVault().sanitize(line).sanitizedText, line);
+    });
+  });
+
+  test('a quoted key keeps its quotes, a header or assignment its name, and the setting turns it off', function () {
+    var key = C.SECRETS[4].secret;
+    var vault = Core.createVault();
+    var res = vault.sanitize('a\nnew Client("' + key + '")\nX-Partner-Access: Token ' + key.slice(0, 30) + '\npassphrase = "violet anchor"');
+    assert.equal(res.sanitizedText, 'a\nnew Client("<ENV_SECRET_2>")\nX-Partner-Access: Token <ENV_SECRET_3>\npassphrase = "<ENV_SECRET_1>"');
+    var off = Core.createVault().sanitize('new Client("' + key + '")', { entropyDetection: false });
+    assert.equal(off.changed, false);
+  });
+
+  test('hex needs a credential word next to it; identifiers, vowel-less runs and short hinted hex are judged on their own', function () {
+    function kept(line) {
+      assert.equal(Core.createVault().sanitize(line).changed, false, line);
+    }
+    function redacted(line) {
+      assert.equal(Core.createVault().sanitize(line).changed, true, line);
+    }
+    kept('{"etag": "9b28326908ca7075d674ec8380774676"}');
+    kept('{"auth": "9b28326908ca7075d674ec83"}');
+    redacted('{"auth": "9b28326908ca7075d674ec8380774676"}');
+    kept('x = "useQueryClientProvider3Hook"');
+    kept('x = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"');
+    redacted('x = "x9k2m4n8p3q7r5s6t1v0w8z2"');
+    redacted('x = "Q7RT9KXP2WVM4ZNB8HJC6LFD"');
+    kept('x = "aaaaaaaaaaaaaaaaaaaaaa1b"');
+    kept('"lightningcss-win32-arm64-msvc": "1.33.0",');
+  });
+
+  test('.pasteshield.json "entropy" is read as a boolean', function () {
+    assert.equal(Core.parsePolicyConfig('{"entropy": false}').entropy, false);
+    assert.equal(Core.parsePolicyConfig('{"entropy": "no"}').entropy, undefined);
+    assert.equal(Core.parsePolicyConfig('[]').entropy, undefined);
+  });
 });

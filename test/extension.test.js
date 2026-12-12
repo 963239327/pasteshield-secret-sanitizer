@@ -494,6 +494,20 @@ test('workspace policy: merged into the settings; missing, broken or unreadable 
   }
 });
 
+test('entropy detection (#24): on by default, off with the setting, and the workspace policy wins', async function () {
+  var line = require('./helpers/entropy-corpus').SECRETS[4].line;
+  var on = await start({ editor: fv.createEditor(line) });
+  await on.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(on.vscode.clipboard.text, 'export MAPBOX=<ENV_SECRET_1>');
+  var off = await start({ config: { entropyDetection: false }, editor: fv.createEditor(line) });
+  await off.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(off.vscode.clipboard.text, line);
+  var dir = folder('entropy-policy', { '.pasteshield.json': '{"entropy": true}' });
+  var policy = await start({ workspaceFolders: [{ uri: uri(dir) }], config: { entropyDetection: false }, editor: fv.createEditor(line) });
+  await policy.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(policy.vscode.clipboard.text, 'export MAPBOX=<ENV_SECRET_1>');
+});
+
 test('hover: shows a masked preview for vaulted placeholders only', async function () {
   var app = await start();
   var provider = app.vscode.hoverProviders[0];

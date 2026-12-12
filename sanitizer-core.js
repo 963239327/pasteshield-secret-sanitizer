@@ -184,6 +184,76 @@
     return decoded.indexOf(':') !== -1 && !/[\x00-\x1f\x7f]/.test(decoded);
   }
 
+  // Context-gated entropy detection (#24): keys with no known prefix, in a value position.
+  var CREDENTIAL_HINT_WORDS = {
+    key: true, keys: true, apikey: true, api: true, token: true, secret: true, auth: true, authorization: true,
+    access: true, credential: true, credentials: true, passphrase: true, password: true, pwd: true, pass: true,
+    bearer: true, dsn: true, license: true, licence: true, signature: true, sig: true, session: true, init: true
+  };
+  var ASSET_NAME_RE = /\.(?:[cm]?[jt]sx?|css|s[ac]ss|less|map|json|html?|svg|png|jpe?g|gif|webp|ico|woff2?|ttf|wasm|txt|md|ya?ml|toml|lock|tgz|zip|gz|py|rb|go|rs|java|kt|swift|sh)$/i;
+  var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function hasCredentialHint(context) {
+    var words = context.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+    for (var i = 0; i < words.length; i++) {
+      if (CREDENTIAL_HINT_WORDS[words[i]] === true) return true;
+    }
+    return false;
+  }
+
+  function shannonEntropy(str) {
+    var counts = Object.create(null);
+    for (var i = 0; i < str.length; i++) counts[str.charAt(i)] = (counts[str.charAt(i)] || 0) + 1;
+    var bits = 0;
+    for (var ch in counts) {
+      var p = counts[ch] / str.length;
+      bits -= p * Math.log(p) / Math.LN2;
+    }
+    return bits;
+  }
+
+  // Callers pass tokens with at least one letter and one digit.
+  // Identifiers read as words (handleUserProfile2, REACT_APP_FLAG_V2, x86_64-unknown-linux): enough vowels
+  // and most letters in pronounceable chunks. Random keys almost never do.
+  function isWordLike(token) {
+    var chunks = token.match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])/g);
+    var letters = chunks.join('');
+    var vowels = (letters.match(/[aeiou]/gi) || []).length;
+    // In a mixed-case token a long all-caps run is noise, not an acronym such as HTTP or JSON.
+    var maxCapsRun = /[a-z]/.test(token) && /[A-Z]/.test(token) ? 4 : Infinity;
+    var inWords = 0;
+    for (var i = 0; i < chunks.length; i++) {
+      var c = chunks[i];
+      var isCaps = !/[a-z]/.test(c);
+      if (c.length >= 3 && /[aeiouy]/i.test(c) && !/[^aeiouy]{6}/i.test(c) && !(isCaps && c.length > maxCapsRun)) {
+        inWords += c.length;
+      }
+    }
+    var digitGroups = token.match(/\d+/g).length;
+    return digitGroups <= 3 && vowels / letters.length >= 0.22 && inWords / letters.length >= 0.6;
+  }
+
+  // Alphabet tables ("ABC…xyz0123…+/") are long and high-entropy but mostly ascending runs.
+  function isMostlySequential(token) {
+    var steps = 0;
+    for (var i = 1; i < token.length; i++) {
+      if (token.charCodeAt(i) - token.charCodeAt(i - 1) === 1) steps += 1;
+    }
+    return steps * 2 >= token.length;
+  }
+
+  function looksLikeRandomSecret(token, hinted) {
+    if (UUID_RE.test(token) || /^(?:sha\d+-|v?\d+\.\d+)/i.test(token) || token.indexOf('//') !== -1 || ASSET_NAME_RE.test(token)) {
+      return false;
+    }
+    if (!/\d/.test(token) || !/[A-Za-z]/.test(token)) return false;
+    // Pure hex is a hash, digest or commit unless a credential word sits next to it.
+    if (/^[0-9a-f]+$/i.test(token)) return hinted && token.length >= 32;
+    if (isMostlySequential(token) || isWordLike(token)) return false;
+    var threshold = hinted ? 3.0 : Math.min(0.75 * Math.log(token.length) / Math.LN2, 4.2);
+    return shannonEntropy(token) >= threshold;
+  }
+
   function maskSecretPreview(raw) {
     var s = String(raw || '');
     if (s.indexOf('\n') !== -1) {
@@ -560,7 +630,7 @@
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
     // 11a. Quoted secret assignments
-    var quotedEnvRe = /(["']?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
+    var quotedEnvRe = /(["']?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
@@ -568,14 +638,14 @@
 
     // 11b. Unquoted .env / YAML / INI secret assignments
     // The key may also follow ';' (Server=db;Password=...) or a quote ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;"'])([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;"'])([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
     });
 
     // 11c. URL query parameters (?api_key=...&q=1): the value stops at '&', so the rest of the query is kept.
-    var queryParamRe = /([?&][A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|TOKEN|SIG|SIGNATURE)=)([^&#\s"'<>]{6,})/gi;
+    var queryParamRe = /([?&][A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|TOKEN|SIG|SIGNATURE)=)([^&#\s"'<>]{6,})/gi;
     text = text.replace(queryParamRe, function (full, paramPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       return paramPrefix + recordMatch('ENV_SECRET', secretVal);
@@ -586,6 +656,25 @@
       'ENV_SECRET',
       /\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{35}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{32,})\b/g
     );
+
+    // 12. Keys with no known prefix (#24): a random-looking token of 20+ characters in a value position —
+    // a whole quoted string, or the value after `name =` / `name:` / `Header: [Token]`.
+    if (options.entropyDetection !== false) {
+      // A quoted string followed by a colon is a JSON or dict key: a name, not a value.
+      text = text.replace(/(["'`])([A-Za-z0-9+\/=_~.-]{20,})\1(?![ \t]*:)/g, function (full, quote, token, offset, whole) {
+        var lineStart = whole.lastIndexOf('\n', offset) + 1;
+        var context = whole.slice(Math.max(lineStart, offset - 48), offset);
+        if (!looksLikeRandomSecret(token, hasCredentialHint(context))) return full;
+        return quote + recordMatch('ENV_SECRET', token) + quote;
+      });
+      text = text.replace(
+        /(^|[\s;,{(\["'])((?:export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*[=:][ \t]*(?:(?:Token|ApiKey|Key)[ \t]+)?)([A-Za-z0-9+\/=_~.-]{20,})(?=$|[\s;,)}\]"'])/gm,
+        function (full, lead, prefix, token) {
+          if (!looksLikeRandomSecret(token, hasCredentialHint(prefix))) return full;
+          return lead + prefix + recordMatch('ENV_SECRET', token);
+        }
+      );
+    }
 
     return {
       sanitizedText: text,
@@ -856,11 +945,11 @@
       try {
         obj = JSON.parse(rawPolicy);
       } catch (_e) {
-        return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined };
+        return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
       }
     }
     if (!obj || typeof obj !== 'object') {
-      return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined };
+      return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
     }
     var domains = Array.isArray(obj.companyDomains)
       ? obj.companyDomains.map(function (d) { return String(d || '').trim(); }).filter(Boolean)
@@ -871,6 +960,7 @@
       teamName: obj.teamName ? String(obj.teamName) : '',
       redactEmails: typeof obj.redactEmails === 'boolean' ? obj.redactEmails : undefined,
       redactInternalIps: typeof obj.redactInternalIps === 'boolean' ? obj.redactInternalIps : undefined,
+      entropy: typeof obj.entropy === 'boolean' ? obj.entropy : undefined,
       blockPreCommitOnSecret: obj.blockPreCommitOnSecret !== false,
       companyDomains: domains,
       customPatterns: patterns

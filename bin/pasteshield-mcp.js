@@ -36,6 +36,7 @@ var TOOLS = [
         text: { type: 'string', description: 'Raw code, .env snippet, or stack trace to sanitize locally.' },
         redactEmails: { type: 'boolean', description: 'Redact email addresses (default true).' },
         redactInternalIps: { type: 'boolean', description: 'Redact RFC1918/CGNAT internal IPv4 addresses (default true).' },
+        entropyDetection: { type: 'boolean', description: 'Redact random-looking keys with no known prefix (default true).' },
         companyDomains: { type: 'array', items: { type: 'string' }, description: '[Pro] Internal company domains to redact.' },
         customPatterns: { type: 'array', items: { type: 'string' }, description: '[Pro] Custom regex rules ("LABEL::pattern" or domain strings).' },
         licenseKey: { type: 'string', description: '[Optional Pro] Gumroad license key (or set $PASTESHIELD_LICENSE).' }
@@ -185,6 +186,7 @@ async function handleToolCall(params) {
     var res = sessionVault.sanitize(String(args.text || ''), {
       redactEmails: args.redactEmails !== false,
       redactInternalIps: args.redactInternalIps !== false,
+      entropyDetection: args.entropyDetection !== false,
       companyDomains: Array.isArray(args.companyDomains) ? args.companyDomains : [],
       customPatterns: Array.isArray(args.customPatterns) ? args.customPatterns : []
     });

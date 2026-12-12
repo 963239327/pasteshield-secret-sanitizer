@@ -177,6 +177,11 @@
           "default": true,
           "description": "Redact RFC1918 and CGNAT/Tailscale private IPv4 addresses into <INTERNAL_IP_N> placeholders."
         },
+        "pasteshield.entropyDetection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also redact random-looking keys with no known prefix (20+ characters in a quoted string or after name= / name:) as <ENV_SECRET_N>. Turn off if it hides values the AI needs to read. A .pasteshield.json \"entropy\" value wins."
+        },
         "pasteshield.showNotificationSummary": {
           "type": "boolean",
           "default": true,

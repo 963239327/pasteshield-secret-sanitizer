@@ -49,6 +49,7 @@ test.describe('parseArgs', function () {
       vaultPath: '',
       redactEmails: true,
       redactInternalIps: true,
+      entropyDetection: true,
       companyDomains: [],
       customPatterns: [],
       policyPath: '',
@@ -64,7 +65,7 @@ test.describe('parseArgs', function () {
 
   test('reads every flag', function () {
     assert.deepEqual(cli.parseArgs([
-      'sanitize', 'in.txt', '--vault', 'v.json', '--no-emails', '--no-ips', '--domain', 'a.example', '--domain', 'b.example',
+      'sanitize', 'in.txt', '--vault', 'v.json', '--no-emails', '--no-ips', '--no-entropy', '--domain', 'a.example', '--domain', 'b.example',
       '--pattern', 'T::T\\d', '--policy', 'p.json', '--install-hook', '--license', 'KEY-1', '--git-diff', '--json', '-q', 'extra'
     ]), {
       command: 'sanitize',
@@ -72,6 +73,7 @@ test.describe('parseArgs', function () {
       vaultPath: 'v.json',
       redactEmails: false,
       redactInternalIps: false,
+      entropyDetection: false,
       companyDomains: ['a.example', 'b.example'],
       customPatterns: ['T::T\\d'],
       policyPath: 'p.json',
@@ -201,6 +203,7 @@ test.describe('team policy', function () {
     fs.writeFileSync(path.join(dir, '.pasteshield.json'), JSON.stringify({
       redactEmails: false,
       redactInternalIps: false,
+      entropy: false,
       companyDomains: ['corp.example', 'acme.internal'],
       customPatterns: ['T::T\\d']
     }));
@@ -209,6 +212,7 @@ test.describe('team policy', function () {
     assert.equal(parsed.valid, true);
     assert.equal(o.redactEmails, false);
     assert.equal(o.redactInternalIps, false);
+    assert.equal(o.entropyDetection, false);
     assert.deepEqual(o.companyDomains, ['corp.example', 'acme.internal'], 'domains are not duplicated');
     assert.deepEqual(o.customPatterns, ['T::T\\d']);
   });
@@ -227,6 +231,7 @@ test.describe('team policy', function () {
     cli.applyRepoPolicy(o2);
     assert.equal(o2.redactEmails, true);
     assert.equal(o2.redactInternalIps, true);
+    assert.equal(o2.entropyDetection, true);
     assert.deepEqual(o2.companyDomains, ['x.example']);
   });
 

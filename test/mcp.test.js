@@ -168,11 +168,13 @@ test.describe('JSON-RPC protocol', function () {
   });
 });
 
+var ENTROPY_LINE = require('./helpers/entropy-corpus').SECRETS[4].line;
+
 test.describe('sanitize_snippet and restore_snippet', function () {
   test('redact into the session vault and restore from it', async function () {
     await session(async function (io) {
       io.call(1, 'sanitize_snippet', { text: 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nowner ' + F.EMAIL + ' at 10.1.2.3' });
-      io.call(2, 'sanitize_snippet', { text: 'cc ops@example.net at 10.9.9.9', redactEmails: false, redactInternalIps: false });
+      io.call(2, 'sanitize_snippet', { text: 'cc ops@example.net at 10.9.9.9 ' + ENTROPY_LINE, redactEmails: false, redactInternalIps: false, entropyDetection: false });
       io.call(3, 'restore_snippet', { text: 'key=<OPENAI_KEY_1> to <EMAIL_1>, unknown <EMAIL_7>', outputPath: 'out/restored.env' });
       io.send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sanitize_snippet' } });
       io.call(5, 'restore_snippet', { outputPath: 'out/empty.txt' });
@@ -184,7 +186,7 @@ test.describe('sanitize_snippet and restore_snippet', function () {
       assert.equal(first.activeVaultPlaceholders, 3);
       assert.deepEqual(first.categoriesDetected, { OPENAI_KEY: 1, EMAIL: 1, INTERNAL_IP: 1 }, '#3');
       var second = toolPayload(replies[1]);
-      assert.equal(second.sanitizedText, 'cc ops@example.net at 10.9.9.9');
+      assert.equal(second.sanitizedText, 'cc ops@example.net at 10.9.9.9 ' + ENTROPY_LINE);
       assert.equal(second.activeVaultPlaceholders, 3);
       assert.deepEqual(second.categoriesDetected, {}, '#3');
       assert.deepEqual(toolPayload(replies[2]), {

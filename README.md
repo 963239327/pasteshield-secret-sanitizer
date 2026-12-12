@@ -161,7 +161,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 | `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks |
 | `<INTERNAL_IP_N>` | RFC1918 (`10.x`, `172.16-31.x`, `192.168.x`) & Tailscale/CGNAT (`100.64-127.x`) private IPv4s |
 | `<EMAIL_N>` | Internal & customer email addresses |
-| `<ENV_SECRET_N>` | `.env` / YAML / JSON assignments (`*_SECRET`, `*_PASSWORD`, `*_PASS`, `*_TOKEN`, `*_API_KEY`), connection-string `Password=`, `X-API-Key:` headers and `?api_key=` / `&sig=` URL parameters + standalone tokens from Stripe, Slack, Google API, SendGrid, npm, PyPI, GitLab, Hugging Face, Groq, xAI, Replicate, Perplexity, Shopify, DigitalOcean, Linear, Notion, Supabase, Doppler, Sentry (tokens & DSNs), Twilio, Telegram, Discord, Mailgun, Atlassian, Databricks & Postman |
+| `<ENV_SECRET_N>` | `.env` / YAML / JSON assignments (`*_SECRET`, `*_PASSWORD`, `*_PASS`, `*_TOKEN`, `*_API_KEY`, `passphrase`), connection-string `Password=`, `X-API-Key:` headers and `?api_key=` / `&sig=` URL parameters + standalone tokens from Stripe, Slack, Google API, SendGrid, npm, PyPI, GitLab, Hugging Face, Groq, xAI, Replicate, Perplexity, Shopify, DigitalOcean, Linear, Notion, Supabase, Doppler, Sentry (tokens & DSNs), Twilio, Telegram, Discord, Mailgun, Atlassian, Databricks & Postman + **random-looking keys with no known prefix** (20+ characters in a quoted string or after `name=` / `name:` / a header; hashes, digests, UUIDs, lockfile lines and identifiers stay readable; turn off with the `pasteshield.entropyDetection` setting, `--no-entropy` or `"entropy": false` in `.pasteshield.json`) |
 
 ---
 
