@@ -418,11 +418,27 @@ function activate(context) {
         }).join('').split(CHAT_FOOTER_MARK)[0].trimEnd()));
       });
       redacted = 0;
-      var parts = [mask(request.prompt)];
+      var sources = [{ label: 'Your question', text: request.prompt }];
       for (var i = 0; i < request.references.length; i++) {
         var attached = await chatReferenceText(request.references[i].value);
-        if (attached) parts.push(attached.label + ':\n```\n' + mask(attached.text) + '\n```');
+        if (attached) sources.push(attached);
       }
+      // /scan lists what the question and attachments hold, masked, without calling a model.
+      if (request.command === 'scan') {
+        var found = sources.map(function (src) {
+          var hits = vault.sanitize(src.text, opts).placeholdersUsed.map(function (ph) {
+            return '`' + ph + '` (`' + vault.getMaskedPreview(ph).maskedValue + '`)';
+          });
+          return '- **' + src.label + '**: ' + (hits.length ? hits.join(', ') : 'nothing found');
+        });
+        updateStatusBar();
+        stream.markdown('PasteShield checked these locally; nothing was sent to a model.\n\n' + found.join('\n'));
+        return {};
+      }
+      var parts = sources.map(function (src, n) {
+        return n === 0 ? mask(src.text) : src.label + ':\n```\n' + mask(src.text) + '\n```';
+      });
+      if (request.command === 'fix') parts.unshift('Answer with the corrected code as complete fenced code blocks, ready to apply.');
       messages.push(Message.User(parts.join('\n\n')));
       // request.model arrived in VS Code 1.95; earlier chat hosts pick a Copilot model themselves.
       var model = request.model || (await vscode.lm.selectChatModels({ vendor: 'copilot' }))[0];
@@ -431,12 +447,28 @@ function activate(context) {
         return {};
       }
       var response = await model.sendRequest(messages, {}, token);
-      var restorer = createStreamRestorer(vault);
-      for await (var chunk of response.text) stream.markdown(restorer.push(chunk));
-      stream.markdown(restorer.end());
+      var restore = vscode.workspace.getConfiguration('pasteshield').get('chat.restoreReplies', true);
+      var restorer = restore ? createStreamRestorer(vault) : { push: function (c) { return c; }, end: function () { return ''; } };
+      var raw = '';
+      var shown = '';
+      for await (var chunk of response.text) {
+        raw += chunk;
+        var out = restorer.push(chunk);
+        shown += out;
+        stream.markdown(out);
+      }
+      var tail = restorer.end();
+      shown += tail;
+      stream.markdown(tail);
       updateStatusBar();
       stream.markdown('\n\n' + CHAT_FOOTER_MARK + redacted + ' secret(s) kept out of this request.');
+      // The reply as the model wrote it, for sharing without the real values.
+      if (shown !== raw) stream.button({ command: 'pasteshield.copyChatReplyWithPlaceholders', title: 'Copy reply with placeholders', arguments: [raw] });
       return {};
+    }));
+    context.subscriptions.push(vscode.commands.registerCommand('pasteshield.copyChatReplyWithPlaceholders', async function (text) {
+      await vscode.env.clipboard.writeText(text);
+      vscode.window.showInformationMessage('PasteShield: Copied the reply with placeholders, safe to share.');
     }));
   }
 

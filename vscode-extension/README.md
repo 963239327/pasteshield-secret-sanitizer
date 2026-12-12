@@ -60,7 +60,7 @@
 | `PasteShield: Scan Workspace / Git Diff for Secret Leaks` | Command Palette | Command Palette | Free preview · **Pro** report |
 | `PasteShield: Activate Pro License Key` | Command Palette | Command Palette | **Pro** |
 
-**`@pasteshield` in Copilot Chat** (VS Code 1.90+ with GitHub Copilot; Free): ask `@pasteshield why does this fail? #file:.env` and your question, attached files, selections and earlier turns go to the model you picked with secrets replaced by placeholders (`<OPENAI_KEY_1>`). The reply streams back with your real values already restored, so no copy, paste or Restore step. Editors without VS Code's chat API (Cursor, Windsurf) use the commands above or the MCP server.
+**`@pasteshield` in Copilot Chat** (VS Code 1.90+ with GitHub Copilot; Free): ask `@pasteshield why does this fail? #file:.env` and your question, attached files, selections and earlier turns go to the model you picked with secrets replaced by placeholders (`<OPENAI_KEY_1>`). The reply streams back with your real values already restored, so no copy, paste or Restore step; **Copy reply with placeholders** under it gives the shareable version. `/fix` asks for corrected code (Apply writes your real values), `/scan` lists the secrets found, masked, without calling a model; `pasteshield.chat.restoreReplies` keeps placeholders in the chat view instead. Editors without VS Code's chat API (Cursor, Windsurf) use the commands above or the MCP server.
 
 ---
 

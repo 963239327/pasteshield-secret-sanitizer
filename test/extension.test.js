@@ -515,7 +515,7 @@ test.describe('@pasteshield chat participant (#25)', function () {
     var app = await start({ pasteApi: true });
     assert.equal(app.vscode.chatParticipants, undefined);
     var chat = await start({ pasteApi: true, chatApi: true });
-    assert.equal(chat.context.subscriptions.length, app.context.subscriptions.length + 1);
+    assert.equal(chat.context.subscriptions.length, app.context.subscriptions.length + 2);
     assert.equal(typeof chat.vscode.chatParticipants['pasteshield.chat'], 'function');
   });
 
@@ -548,6 +548,27 @@ test.describe('@pasteshield chat participant (#25)', function () {
     assert.equal(stream.text, 'Your key ' + F.OPENAI_KEY + ' is fine; see ' + F.DB_URI + ' and 1 < 2 <'
       + FOOTER + '4 secret(s) kept out of this request.');
     assert.match(app.vscode.window.statusBar.text, /2/);
+    assert.equal(stream.buttons.length, 1);
+    var button = stream.buttons[0];
+    await app.vscode.commands.executeCommand(button.command, button.arguments[0]);
+    assert.equal(app.vscode.clipboard.text, 'Your key <OPENAI_KEY_1> is fine; see <DB_URI_1> and 1 < 2 <');
+    assert.deepEqual(app.vscode.shown.info.slice(-1), ['PasteShield: Copied the reply with placeholders, safe to share.']);
+  });
+
+  test('/scan lists what was found, masked, without a model; /fix asks for code; restoreReplies off keeps placeholders', async function () {
+    var app = await start({ chatApi: true, config: { 'chat.restoreReplies': false } });
+    var handler = app.vscode.chatParticipants['pasteshield.chat'];
+    var model = fv.createChatModel(['Use <OPENAI_KEY_1>.']);
+    var scan = fv.createChatStream();
+    await handler({ command: 'scan', prompt: 'check ' + F.OPENAI_KEY, references: [{ id: 'text', value: 'nothing here' }], model: model }, { history: [] }, scan, {});
+    assert.equal(model.sent.length, 0);
+    assert.equal(scan.text.indexOf(F.OPENAI_KEY), -1);
+    assert.match(scan.text, /^PasteShield checked these locally; nothing was sent to a model\.\n\n- \*\*Your question\*\*: `<OPENAI_KEY_1>` \(`sk-p[^`]*`\)\n- \*\*Attached text\*\*: nothing found$/);
+    var fix = fv.createChatStream();
+    await handler({ command: 'fix', prompt: 'fix ' + F.OPENAI_KEY, references: [], model: model }, { history: [] }, fix, {});
+    assert.equal(model.sent[0][0].content, 'Answer with the corrected code as complete fenced code blocks, ready to apply.\n\nfix <OPENAI_KEY_1>');
+    assert.equal(fix.text, 'Use <OPENAI_KEY_1>.' + FOOTER + '1 secret(s) kept out of this request.');
+    assert.equal(fix.buttons.length, 0);
   });
 
   test('hosts before request.model (VS Code 1.90-1.94) pick a Copilot model, and say so when there is none', async function () {

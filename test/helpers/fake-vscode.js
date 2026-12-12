@@ -236,7 +236,7 @@ function createChatModel(chunks) {
 
 /** Collects what a chat handler streams. */
 function createChatStream() {
-  var stream = { text: '', markdown: function (value) { stream.text += value; } };
+  var stream = { text: '', buttons: [], markdown: function (value) { stream.text += value; }, button: function (b) { stream.buttons.push(b); } };
   return stream;
 }
 

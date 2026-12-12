@@ -57,7 +57,12 @@
         "name": "pasteshield",
         "fullName": "PasteShield",
         "description": "Ask with secrets redacted; the reply shows your real values",
-        "isSticky": false
+        "isSticky": false,
+        "commands": [
+          { "name": "explain", "description": "Explain or answer, with secrets kept out of the request" },
+          { "name": "fix", "description": "Answer with corrected code, restored to your real values" },
+          { "name": "scan", "description": "List the secrets in your question and attachments, masked; no model call" }
+        ]
       }
     ],
     "commands": [
@@ -200,6 +205,11 @@
           "type": "boolean",
           "default": false,
           "description": "Keep the session vault's placeholder mappings in your OS keychain (VS Code SecretStorage) so Restore still works after a reload or restart. Off by default: mappings then live only in memory. Never written to settings, files or the network."
+        },
+        "pasteshield.chat.restoreReplies": {
+          "type": "boolean",
+          "default": true,
+          "description": "@pasteshield in Copilot Chat shows replies with your real values put back. Turn off to keep the placeholders in the chat view."
         },
         "pasteshield.persistVaultHours": {
           "type": "number",
