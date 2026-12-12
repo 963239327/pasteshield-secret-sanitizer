@@ -104,6 +104,7 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
    - **`Cmd+Alt+C`** (`Ctrl+Alt+C`) — **Copy Sanitized Selection for AI**
    - **`Cmd+Shift+Alt+V`** (`Ctrl+Shift+Alt+V`) — **Sanitize Clipboard for AI**: text you copied from a terminal, browser tab or log, no editor needed (VS Code 1.97+ also offers **Paste sanitized** in the editor's paste options)
    - **`Cmd+Alt+V`** (`Ctrl+Alt+V`) — **Paste & Auto-Unmask AI Reply at Cursor**
+   - **`@pasteshield` in Copilot Chat** (VS Code 1.90+) — ask with your question and `#file` attachments sanitized; the reply streams back with real values restored
    - **`Cmd+Alt+R`** (`Ctrl+Alt+R`) — **Restore Original Values from Clipboard / Selection**
    - **`PasteShield: Sanitize Current Editor`** (Command Palette or editor context menu) — **Sanitize the selection, or the whole file after a confirmation, in place**
    - **Hover any `<CATEGORY_N>` token** — View safe masked preview (`sk-p••••••••uv`; values under 16 characters show no characters at all) from the local vault

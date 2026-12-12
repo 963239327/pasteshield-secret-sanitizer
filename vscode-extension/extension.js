@@ -120,6 +120,41 @@ function isLikelyBinary(text) {
   return sample.indexOf('\u0000') !== -1;
 }
 
+/** The start of the footer under each @pasteshield reply; earlier replies are cut there before they are re-sent. */
+var CHAT_FOOTER_MARK = '---\nPasteShield: ';
+
+/**
+ * Restores placeholders in a streamed reply. A tail that may be the start of a placeholder split across
+ * chunks (`<OPENAI_K` … `EY_1>`) is held back until the next chunk or the end.
+ */
+function createStreamRestorer(vault) {
+  var pending = '';
+  return {
+    push: function (chunk) {
+      pending += chunk;
+      var hold = /<[A-Z0-9_]{0,50}$/.exec(pending);
+      var cut = hold ? hold.index : pending.length;
+      var ready = pending.slice(0, cut);
+      pending = pending.slice(cut);
+      return vault.restore(ready).restoredText;
+    },
+    end: function () {
+      var rest = pending;
+      pending = '';
+      return vault.restore(rest).restoredText;
+    }
+  };
+}
+
+/** The text of a chat attachment: a file (Uri), a selection (Location) or a string; undefined for anything else (images). */
+async function chatReferenceText(value) {
+  if (typeof value === 'string') return { label: 'Attached text', text: value };
+  var uri = value && (value.fsPath ? value : value.uri);
+  if (!uri || !uri.fsPath) return undefined;
+  var doc = await vscode.workspace.openTextDocument(uri);
+  return { label: 'File ' + path.basename(uri.fsPath), text: doc.getText(value.range) };
+}
+
 function activate(context) {
   var vault = PasteShieldCore.createVault();
   var savedKeyCheck = null;
@@ -359,6 +394,50 @@ function activate(context) {
         return [new vscode.DocumentPasteEdit(res.sanitizedText, 'Paste sanitized (PasteShield: ' + res.totalRedactions + ' secret(s) redacted)', pasteKind)];
       }
     }, { providedPasteEditKinds: [pasteKind], pasteMimeTypes: ['text/plain'] }));
+  }
+
+  // 1d. @pasteshield in Copilot Chat (#25): the question, attached files and earlier turns go to the model
+  // sanitized, and the reply streams back with real values. Hosts without the chat API (Cursor, Windsurf,
+  // VS Code before 1.90) skip it.
+  if (vscode.chat && typeof vscode.chat.createChatParticipant === 'function' && vscode.LanguageModelChatMessage) {
+    var Message = vscode.LanguageModelChatMessage;
+    context.subscriptions.push(vscode.chat.createChatParticipant('pasteshield.chat', async function (request, chatContext, stream, token) {
+      var opts = getSanitizerOptions(vault);
+      var redacted = 0;
+      // Restored values from earlier replies go back as their placeholders even where no rule would find them.
+      function mask(text) {
+        var res = vault.sanitize(text, opts);
+        redacted += res.totalRedactions;
+        return vault.exportMappings().sort(function (a, b) { return b.secret.length - a.secret.length; })
+          .reduce(function (out, m) { return out.split(m.secret).join(m.placeholder); }, res.sanitizedText);
+      }
+      var messages = chatContext.history.map(function (turn) {
+        if (typeof turn.prompt === 'string') return Message.User(mask(turn.prompt));
+        return Message.Assistant(mask(turn.response.map(function (part) {
+          return part.value && typeof part.value.value === 'string' ? part.value.value : '';
+        }).join('').split(CHAT_FOOTER_MARK)[0].trimEnd()));
+      });
+      redacted = 0;
+      var parts = [mask(request.prompt)];
+      for (var i = 0; i < request.references.length; i++) {
+        var attached = await chatReferenceText(request.references[i].value);
+        if (attached) parts.push(attached.label + ':\n```\n' + mask(attached.text) + '\n```');
+      }
+      messages.push(Message.User(parts.join('\n\n')));
+      // request.model arrived in VS Code 1.95; earlier chat hosts pick a Copilot model themselves.
+      var model = request.model || (await vscode.lm.selectChatModels({ vendor: 'copilot' }))[0];
+      if (!model) {
+        stream.markdown('PasteShield: no chat model is available. Sign in to GitHub Copilot and try again.');
+        return {};
+      }
+      var response = await model.sendRequest(messages, {}, token);
+      var restorer = createStreamRestorer(vault);
+      for await (var chunk of response.text) stream.markdown(restorer.push(chunk));
+      stream.markdown(restorer.end());
+      updateStatusBar();
+      stream.markdown('\n\n' + CHAT_FOOTER_MARK + redacted + ' secret(s) kept out of this request.');
+      return {};
+    }));
   }
 
   // 2. Sanitize Current Editor In-Place

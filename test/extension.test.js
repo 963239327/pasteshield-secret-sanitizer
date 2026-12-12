@@ -508,6 +508,87 @@ test('entropy detection (#24): on by default, off with the setting, and the work
   assert.equal(policy.vscode.clipboard.text, 'export MAPBOX=<ENV_SECRET_1>');
 });
 
+test.describe('@pasteshield chat participant (#25)', function () {
+  var FOOTER = '\n\n---\nPasteShield: ';
+
+  test('a host without the chat API activates with every command and no participant', async function () {
+    var app = await start({ pasteApi: true });
+    assert.equal(app.vscode.chatParticipants, undefined);
+    var chat = await start({ pasteApi: true, chatApi: true });
+    assert.equal(chat.context.subscriptions.length, app.context.subscriptions.length + 1);
+    assert.equal(typeof chat.vscode.chatParticipants['pasteshield.chat'], 'function');
+  });
+
+  test('the question and attached files reach the model sanitized; the reply streams back restored', async function () {
+    var dir = folder('chat-refs', { '.env': 'OPENAI_KEY=' + F.OPENAI_KEY + '\n', 'notes.txt': 'conn ' + F.DB_URI + '\nignored tail' });
+    var app = await start({ chatApi: true });
+    var handler = app.vscode.chatParticipants['pasteshield.chat'];
+    var model = fv.createChatModel(['Your key <OPENAI_K', 'EY_1> is fine; ', 'see <DB_URI_1>', ' and 1 < 2 <']);
+    var stream = fv.createChatStream();
+    var result = await handler({
+      prompt: 'why does ' + F.OPENAI_KEY + ' fail? #file:.env',
+      references: [
+        { id: 'file', value: uri(path.join(dir, '.env')) },
+        { id: 'selection', value: { uri: uri(path.join(dir, 'notes.txt')), range: new fv.Range(0, 5 + F.DB_URI.length) } },
+        { id: 'text', value: 'also ' + F.DB_URI },
+        { id: 'image', value: { mimeType: 'image/png', data: async function () { return new Uint8Array(); } } },
+        { id: 'empty', value: undefined }
+      ],
+      model: model
+    }, { history: [] }, stream, { isCancellationRequested: false });
+    assert.deepEqual(result, {});
+    var sent = JSON.stringify(model.sent);
+    assert.ok(sent.indexOf(F.OPENAI_KEY) === -1 && sent.indexOf(F.DB_URI) === -1, sent);
+    assert.equal(model.sent[0].length, 1);
+    assert.equal(model.sent[0][0].role, 'user');
+    assert.equal(model.sent[0][0].content, 'why does <OPENAI_KEY_1> fail? #file:.env\n\n'
+      + 'File .env:\n```\nOPENAI_KEY=<OPENAI_KEY_1>\n\n```\n\n'
+      + 'File notes.txt:\n```\nconn <DB_URI_1>\n```\n\n'
+      + 'Attached text:\n```\nalso <DB_URI_1>\n```');
+    assert.equal(stream.text, 'Your key ' + F.OPENAI_KEY + ' is fine; see ' + F.DB_URI + ' and 1 < 2 <'
+      + FOOTER + '4 secret(s) kept out of this request.');
+    assert.match(app.vscode.window.statusBar.text, /2/);
+  });
+
+  test('hosts before request.model (VS Code 1.90-1.94) pick a Copilot model, and say so when there is none', async function () {
+    var model = fv.createChatModel(['ok']);
+    var app = await start({ chatApi: true, chatModels: [model] });
+    var stream = fv.createChatStream();
+    await app.vscode.chatParticipants['pasteshield.chat']({ prompt: 'hi', references: [] }, { history: [] }, stream, {});
+    assert.deepEqual(app.vscode.modelSelectors, [{ vendor: 'copilot' }]);
+    assert.equal(stream.text, 'ok' + FOOTER + '0 secret(s) kept out of this request.');
+    var none = await start({ chatApi: true });
+    var empty = fv.createChatStream();
+    await none.vscode.chatParticipants['pasteshield.chat']({ prompt: 'hi', references: [] }, { history: [] }, empty, {});
+    assert.equal(empty.text, 'PasteShield: no chat model is available. Sign in to GitHub Copilot and try again.');
+  });
+
+  test('earlier turns are re-sent with placeholders, even for values no rule would find again', async function () {
+    var app = await start({ chatApi: true });
+    var handler = app.vscode.chatParticipants['pasteshield.chat'];
+    var first = fv.createChatModel(['Got it.']);
+    await handler({ prompt: 'passphrase = "violet anchor"', references: [], model: first }, { history: [] }, fv.createChatStream(), {});
+    var second = fv.createChatModel(['Rotate <ENV_SECRET_1> now.']);
+    var stream = fv.createChatStream();
+    await handler({ prompt: 'and now?', references: [], model: second }, {
+      history: [
+        { prompt: 'passphrase = "violet anchor"', participant: 'pasteshield.chat' },
+        { participant: 'pasteshield.chat', response: [
+          { value: { value: 'Your passphrase violet anchor is weak.' } },
+          { value: { fsPath: '/tmp/x' } },
+          { value: { value: FOOTER + '1 secret(s) kept out of this request.' } }
+        ] }
+      ]
+    }, stream, {});
+    assert.deepEqual(second.sent[0], [
+      { role: 'user', content: 'passphrase = "<ENV_SECRET_1>"' },
+      { role: 'assistant', content: 'Your passphrase <ENV_SECRET_1> is weak.' },
+      { role: 'user', content: 'and now?' }
+    ]);
+    assert.equal(stream.text, 'Rotate violet anchor now.' + FOOTER + '0 secret(s) kept out of this request.');
+  });
+});
+
 test('hover: shows a masked preview for vaulted placeholders only', async function () {
   var app = await start();
   var provider = app.vscode.hoverProviders[0];

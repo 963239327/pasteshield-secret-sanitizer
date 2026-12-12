@@ -51,6 +51,15 @@
   ],
   "main": "./extension.js",
   "contributes": {
+    "chatParticipants": [
+      {
+        "id": "pasteshield.chat",
+        "name": "pasteshield",
+        "fullName": "PasteShield",
+        "description": "Ask with secrets redacted; the reply shows your real values",
+        "isSticky": false
+      }
+    ],
     "commands": [
       {
         "command": "pasteshield.copySanitizedSelection",

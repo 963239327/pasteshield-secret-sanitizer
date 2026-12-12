@@ -165,7 +165,8 @@ function createVscode(setup) {
         }
       },
       openTextDocument: async function (arg) {
-        return typeof arg === 'string' ? { path: arg, content: fs.readFileSync(arg, 'utf8') } : arg;
+        if (typeof arg === 'string') return { path: arg, content: fs.readFileSync(arg, 'utf8') };
+        return arg.fsPath ? createEditor(fs.readFileSync(arg.fsPath, 'utf8')).document : arg;
       }
     }
   };
@@ -194,7 +195,49 @@ function createVscode(setup) {
       return { paste: true };
     };
   }
+  // The chat API of VS Code 1.90+, only when a test asks for it.
+  if (setup.chatApi) {
+    vscode.chatParticipants = {};
+    vscode.chat = {
+      createChatParticipant: function (id, handler) {
+        vscode.chatParticipants[id] = handler;
+        return { participant: id };
+      }
+    };
+    vscode.lm = {
+      selectChatModels: async function (selector) {
+        vscode.modelSelectors = (vscode.modelSelectors || []).concat([selector]);
+        return setup.chatModels || [];
+      }
+    };
+    vscode.LanguageModelChatMessage = {
+      User: function (content) { return { role: 'user', content: content }; },
+      Assistant: function (content) { return { role: 'assistant', content: content }; }
+    };
+  }
   return vscode;
+}
+
+/** A fake chat model that records what it was sent and streams `chunks` back. */
+function createChatModel(chunks) {
+  var model = {
+    sent: [],
+    sendRequest: async function (messages) {
+      model.sent.push(messages);
+      return {
+        text: (async function* () {
+          for (var i = 0; i < chunks.length; i++) yield chunks[i];
+        })()
+      };
+    }
+  };
+  return model;
+}
+
+/** Collects what a chat handler streams. */
+function createChatStream() {
+  var stream = { text: '', markdown: function (value) { stream.text += value; } };
+  return stream;
 }
 
 /** A fresh copy of extension.js that sees `vscode` as its `vscode` module. */
@@ -252,6 +295,8 @@ module.exports = {
   createEditor: createEditor,
   createVscode: createVscode,
   createContext: createContext,
+  createChatModel: createChatModel,
+  createChatStream: createChatStream,
   loadExtension: loadExtension,
   settle: settle
 };
