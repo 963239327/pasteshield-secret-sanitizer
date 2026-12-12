@@ -2,6 +2,12 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.11] - 2026-12-12
+
+### Added
+- **`@pasteshield` in Copilot Chat** (VS Code 1.90+): your question, `#file` attachments and earlier turns go to the model sanitized, and the reply streams back with your real values. `/fix` asks for corrected code, `/scan` lists the secrets masked without a model call, a button copies the reply with placeholders, and `pasteshield.chat.restoreReplies` turns restoring off. Hosts without the chat API (Cursor, Windsurf) are unaffected ([#25](https://github.com/963239327/pasteshield-secret-sanitizer/issues/25)).
+- **Keys with no known prefix are caught**: random-looking values in quotes or `NAME=value` / `NAME: value` assignments (20+ characters, high entropy, not word-like, not a hash, UUID, version, URL or file name) are redacted as `<ENV_SECRET_N>`; `PASSPHRASE` joins the env-name rules. Turn it off with `--no-entropy`, `"entropy": false` in `.pasteshield.json`, or `pasteshield.entropyDetection` ([#24](https://github.com/963239327/pasteshield-secret-sanitizer/issues/24)).
+
 ## [1.2.10] - 2026-12-11
 
 ### Fixed
