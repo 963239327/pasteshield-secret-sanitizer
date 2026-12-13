@@ -2,6 +2,22 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.12] - 2026-12-13
+
+### Fixed
+- **Piped CLI output is complete**: `pasteshield sanitize … | pbcopy` and `restore | pbcopy` no longer stop at 64 KB ([#26](https://github.com/963239327/pasteshield-secret-sanitizer/issues/26)).
+- **Webhook URLs are redacted**: Slack, Discord, Microsoft Teams and Google Chat webhook URLs become `<WEBHOOK_URL_N>` (host kept readable), and `scan`, `pre-commit` and the MCP audit flag them ([#27](https://github.com/963239327/pasteshield-secret-sanitizer/issues/27)).
+- **Command-line passwords are redacted**: `mysql -pPASS`, `docker login -p`, `--password PASS`, `redis-cli -a`, `sshpass -p`, `smbclient -U user%pass` and `.netrc` passwords become `<CLI_PASSWORD_N>` ([#28](https://github.com/963239327/pasteshield-secret-sanitizer/issues/28)).
+- **`init-policy --install-hook` installs the hook where git runs it**: husky and any `core.hooksPath`, subfolders and linked worktrees; outside a git checkout it says so and exits 1 ([#34](https://github.com/963239327/pasteshield-secret-sanitizer/issues/34)).
+- **Code that names a secret stays readable**: type annotations (`secret: string`, `Option<String>`) and environment-variable reads (`process.env.SECRET`, `os.getenv(…)`) are no longer redacted ([#33](https://github.com/963239327/pasteshield-secret-sanitizer/issues/33)).
+- **Sanitizing twice keeps `curl -u` restorable**: a second pass leaves `<HTTP_AUTH_N>` alone, so restore returns the password ([#35](https://github.com/963239327/pasteshield-secret-sanitizer/issues/35)).
+- **`.vsix` download links in the CLI help and README point at their release tag**, so they keep working after the next release ([#31](https://github.com/963239327/pasteshield-secret-sanitizer/issues/31)).
+
+### Added
+- **Store page demo**: the Marketplace and Open VSX page opens with an image of sanitize → AI reply → restore ([#37](https://github.com/963239327/pasteshield-secret-sanitizer/issues/37)).
+- **Store listing: categories, keywords and description** use the words people search for ([#11](https://github.com/963239327/pasteshield-secret-sanitizer/issues/11)).
+- **One-time rating ask** after the 3rd successful Restore; `pasteshield.ratingPrompt` turns it off ([#38](https://github.com/963239327/pasteshield-secret-sanitizer/issues/38)).
+
 ## [1.2.11] - 2026-12-12
 
 ### Added
