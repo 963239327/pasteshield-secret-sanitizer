@@ -54,9 +54,22 @@ test('a missing or stale version site is reported', async function () {
   var readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
   fs.writeFileSync(path.join(dir, 'README.md'), readme.replace(/v(\d+\.\d+\.\d+)_Live/, 'v0.0.1_Live'));
   var problems = r.checkVersions(dir).problems;
-  assert.equal(problems.length, 2);
+  assert.equal(problems.length, 3);
   assert.match(problems[0], /bin\/pasteshield-cli\.js: no version found/);
-  assert.match(problems[1], /README\.md: 0\.0\.1/);
+  assert.match(problems[1], /bin\/pasteshield-cli\.js: no version found/);
+  assert.match(problems[2], /README\.md: 0\.0\.1/);
+});
+
+test('download links name their tag, so they keep working after the next release (#31)', async function () {
+  var r = await load();
+  var version = require('../package.json').version;
+  var files = Array.from(new Set(r.VERSION_SITES.map(function (s) { return s.file; })));
+  files.forEach(function (file) {
+    assert.doesNotMatch(fs.readFileSync(path.join(h.ROOT, file), 'utf8'), /releases\/latest\/download\/[^\s)'"]*\d+\.\d+\.\d+/, file);
+  });
+  var url = r.REPO_URL + '/releases/download/v' + version + '/' + r.vsixName(version);
+  assert.ok(fs.readFileSync(path.join(h.ROOT, 'bin/pasteshield-cli.js'), 'utf8').includes("'" + url + "'"));
+  assert.equal(fs.readFileSync(path.join(h.ROOT, 'README.md'), 'utf8').split(url).length, 3);
 });
 
 test('bump writes the new version everywhere and adds one CHANGELOG stub', async function () {

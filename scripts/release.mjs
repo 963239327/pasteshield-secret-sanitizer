@@ -33,10 +33,13 @@ export const VERSION_SITES = [
   { file: 'package.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'sanitizer-core.js', re: new RegExp(`VERSION: '${SEMVER}'`) },
   { file: 'bin/pasteshield-cli.js', re: new RegExp(`pasteshield-ai-secret-sanitizer-${SEMVER}\\.vsix`) },
+  // download links name the tag, never releases/latest, so a shipped link keeps working (#31)
+  { file: 'bin/pasteshield-cli.js', re: new RegExp(`/releases/download/v${SEMVER}/`) },
   { file: 'README.md', re: new RegExp(`v${SEMVER}_(?:Live|Active)`, 'g') },
   { file: 'README.md', re: new RegExp(`VSIX v${SEMVER}\\]`) },
   { file: 'README.md', re: new RegExp(`Download_v${SEMVER}_\\.vsix`) },
   { file: 'README.md', re: new RegExp(`pasteshield-ai-secret-sanitizer-${SEMVER}\\.vsix`, 'g') },
+  { file: 'README.md', re: new RegExp(`/releases/download/v${SEMVER}/`, 'g') },
   { file: 'server.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'server.json', re: new RegExp(`/releases/download/v${SEMVER}/`) },
   { file: 'mcpb/manifest.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
