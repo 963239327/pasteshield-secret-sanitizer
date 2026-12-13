@@ -4,7 +4,7 @@ PasteShield is a local stdio MCP server with no dependencies, no API key and no 
 
 ## Requirements
 
-- Node.js 16 or newer, and `git` on the PATH (`npx` fetches the server from GitHub).
+- Node.js 16 or newer (`npx` fetches the `pasteshield` package from npm).
 
 ## Steps
 
@@ -15,7 +15,7 @@ PasteShield is a local stdio MCP server with no dependencies, no API key and no 
      "mcpServers": {
        "pasteshield": {
          "command": "npx",
-         "args": ["-y", "github:963239327/pasteshield-secret-sanitizer", "--mcp"]
+         "args": ["-y", "pasteshield", "--mcp"]
        }
      }
    }

@@ -341,7 +341,7 @@ function gitPreCommitHookPath() {
 
 /** This release, pinned, so a later push to main cannot change what the hook runs (#15). */
 function pinnedCliCommand() {
-  return 'npx --yes github:963239327/pasteshield-secret-sanitizer#v' + PasteShieldCore.VERSION;
+  return 'npx --yes pasteshield@' + PasteShieldCore.VERSION;
 }
 
 function preCommitHookScript() {

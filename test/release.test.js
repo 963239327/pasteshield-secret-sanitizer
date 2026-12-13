@@ -110,7 +110,9 @@ test('an npm package listed in server.json follows the release version, wherever
   var dir = copyRepo('npm-entry');
   var file = path.join(dir, 'server.json');
   var server = JSON.parse(fs.readFileSync(file, 'utf8'));
-  server.packages.unshift({ registryType: 'npm', identifier: 'pasteshield', version: '0.0.1', transport: { type: 'stdio' } });
+  var npm = server.packages.find(function (p) { return p.registryType === 'npm'; });
+  npm.version = '0.0.1';
+  server.packages = [npm].concat(server.packages.filter(function (p) { return p !== npm; }));
   fs.writeFileSync(file, JSON.stringify(server, null, 2) + '\n');
   assert.deepEqual(r.bumpVersion('7.8.9', dir, '2030-01-02').problems, []);
   server = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -180,6 +182,11 @@ test('the README one-click MCP install links run the same command as its JSON bl
   assert.ok(vscode.startsWith('vscode:mcp/install?'));
   assert.deepEqual(JSON.parse(decodeURIComponent(vscode.slice('vscode:mcp/install?'.length))),
     { name: 'pasteshield', command: block.command, args: block.args });
+
+  var npm = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'server.json'), 'utf8')).packages
+    .find(function (p) { return p.registryType === 'npm'; });
+  assert.deepEqual(block, { command: 'npx',
+    args: ['-y', npm.identifier].concat(npm.packageArguments.map(function (a) { return a.value; })) }, 'README runs the npm package server.json lists (#12)');
 
   var cursor = link('Cursor');
   assert.equal(cursor.origin + cursor.pathname, 'https://cursor.com/install-mcp');

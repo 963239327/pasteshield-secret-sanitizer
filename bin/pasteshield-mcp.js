@@ -4,8 +4,8 @@
  * Exposes 100% local, zero-network secret sanitization, restoration, and audit tools
  * for Claude Desktop, Cursor, Windsurf, VS Code Copilot, and Zed.
  *
- * Run with zero install via GitHub npx:
- *   npx -y github:963239327/pasteshield-secret-sanitizer --mcp
+ * Run with zero install via npx:
+ *   npx -y pasteshield --mcp
  */
 'use strict';
 

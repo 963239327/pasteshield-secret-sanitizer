@@ -83,16 +83,16 @@ export const checkoutEnv = {
 ### Local MCP Server (Claude Desktop · Cursor · Windsurf · VS Code Copilot)
 Run PasteShield as a **zero-dependency local stdio MCP Server** (`sanitize_snippet`, `restore_snippet`, `audit_workspace_secrets`) with zero npm signup required.
 
-**One-click install:** [Claude Desktop (`.mcpb`)](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb) — download, then double-click to install (no Node or git needed) · [VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522pasteshield%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522github%253A963239327%252Fpasteshield-secret-sanitizer%2522%252C%2522--mcp%2522%255D%257D) · [Cursor](https://cursor.com/install-mcp?name=pasteshield&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImdpdGh1Yjo5NjMyMzkzMjcvcGFzdGVzaGllbGQtc2VjcmV0LXNhbml0aXplciIsIi0tbWNwIl19)
+**One-click install:** [Claude Desktop (`.mcpb`)](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb) — download, then double-click to install (no Node or git needed) · [VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522pasteshield%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522pasteshield%2522%252C%2522--mcp%2522%255D%257D) · [Cursor](https://cursor.com/install-mcp?name=pasteshield&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBhc3Rlc2hpZWxkIiwiLS1tY3AiXX0=)
 
-**Other clients** (Windsurf, Cline, Claude Code…): add this to the client's MCP config file and restart it. VS Code and Cursor links run the same command, which needs Node.js and git.
+**Other clients** (Windsurf, Cline, Claude Code…): add this to the client's MCP config file and restart it. VS Code and Cursor links run the same command, which needs Node.js.
 
 ```json
 {
   "mcpServers": {
     "pasteshield": {
       "command": "npx",
-      "args": ["-y", "github:963239327/pasteshield-secret-sanitizer", "--mcp"]
+      "args": ["-y", "pasteshield", "--mcp"]
     }
   }
 }

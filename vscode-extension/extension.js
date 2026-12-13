@@ -713,7 +713,7 @@ function activate(context) {
       await vscode.window.showTextDocument(previewDoc, { preview: false });
     }
     vscode.window.showInformationMessage(
-      'PasteShield Team Policy initialized! Run `npx github:963239327/pasteshield-secret-sanitizer init-policy --install-hook` in a terminal to add the Git pre-commit gate (husky and core.hooksPath included).'
+      'PasteShield Team Policy initialized! Run `npx -y pasteshield init-policy --install-hook` in a terminal to add the Git pre-commit gate (husky and core.hooksPath included).'
     );
   });
 

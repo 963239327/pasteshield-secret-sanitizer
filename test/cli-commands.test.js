@@ -269,7 +269,7 @@ test.describe('team policy', function () {
     assert.equal(fs.readFileSync(hookFile, 'utf8'),
       '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\n' +
       'if command -v pasteshield >/dev/null 2>&1; then\n  exec pasteshield pre-commit\nfi\n' +
-      'exec npx --yes github:963239327/pasteshield-secret-sanitizer#v' + Core.VERSION + ' pre-commit\n');
+      'exec npx --yes pasteshield@' + Core.VERSION + ' pre-commit\n');
     if (process.platform !== 'win32') assert.equal(fs.statSync(hookFile).mode & 0o777, 0o755);
 
     fs.writeFileSync(policyFile, '{"teamName":"Edited"}');
@@ -293,13 +293,13 @@ test.describe('team policy', function () {
     assert.equal(foreign.result, 1);
     assert.equal(fs.readFileSync(hookFile, 'utf8'), '#!/bin/sh\nnpm run lint\n');
     assert.match(foreign.stderr, /Kept your existing Git pre-commit hook/);
-    assert.match(foreign.stderr, new RegExp('Add this line to it to run the secret gate: npx --yes github:963239327/pasteshield-secret-sanitizer#v' +
+    assert.match(foreign.stderr, new RegExp('Add this line to it to run the secret gate: npx --yes pasteshield@' +
       Core.VERSION.replace(/\./g, '\\.') + ' pre-commit\\n$'));
 
     fs.writeFileSync(hookFile, '#!/bin/sh\n# PasteShield zero-cloud staged secret gate\nnpx --yes github:963239327/pasteshield-secret-sanitizer pre-commit\n');
     var upgrade = await install();
     assert.equal(upgrade.result, 0);
-    assert.match(fs.readFileSync(hookFile, 'utf8'), new RegExp('#v' + Core.VERSION.replace(/\./g, '\\.') + ' pre-commit\\n$'));
+    assert.match(fs.readFileSync(hookFile, 'utf8'), new RegExp('pasteshield@' + Core.VERSION.replace(/\./g, '\\.') + ' pre-commit\\n$'));
 
     if (process.platform === 'win32') return;
     var bin = path.join(dir, 'bin');
