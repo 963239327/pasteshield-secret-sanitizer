@@ -1,9 +1,13 @@
 {
-  "name": "pasteshield-secret-sanitizer",
+  "name": "pasteshield",
   "version": "1.2.11",
   "mcpName": "io.github.963239327/pasteshield-secret-sanitizer",
   "description": "Reversible local AI prompt & clipboard secret sanitizer + stdio MCP Server for ChatGPT, Claude, Cursor & VS Code. Redacts API keys, JWTs, DB URIs & internal domains into <OPENAI_KEY_1> placeholders with 1-hotkey AI auto-unmask & .pasteshield.json team policies.",
   "main": "./sanitizer-core.js",
+  "files": [
+    "bin/",
+    "sanitizer-core.js"
+  ],
   "bin": {
     "pasteshield-secret-sanitizer": "./bin/pasteshield-cli.js",
     "pasteshield": "./bin/pasteshield-cli.js",
@@ -43,6 +47,10 @@
   },
   "bugs": {
     "url": "https://github.com/963239327/pasteshield-secret-sanitizer/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "engines": {
     "node": ">=16.0.0"

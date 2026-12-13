@@ -221,7 +221,7 @@ node scripts/release.mjs bump 1.2.3      # every version site, server.json SHA-2
 git tag v1.2.3 && git push origin v1.2.3
 ```
 
-The tag runs [`publish-extensions.yml`](.github/workflows/publish-extensions.yml): it checks that every version matches the tag, builds the `.vsix`, the `.mcpb` and `server.json` (`node scripts/release.mjs build`), creates the GitHub Release, publishes to the VS Code Marketplace (OIDC), Open VSX (`OVSX_PAT` secret) and the MCP registry (OIDC), then waits until all three serve the new version (`node scripts/store-versions.mjs`). Re-running it for a published version changes nothing.
+The tag runs [`publish-extensions.yml`](.github/workflows/publish-extensions.yml): it checks that every version matches the tag, builds the `.vsix`, the `.mcpb` and `server.json` (`node scripts/release.mjs build`), creates the GitHub Release, publishes to the VS Code Marketplace (OIDC), Open VSX (`OVSX_PAT` secret) and the MCP registry (OIDC), then waits until all three serve the new version (`node scripts/store-versions.mjs`). Re-running it for a published version changes nothing. Once the repository variable `NPM_PUBLISH` is `true`, it also publishes the CLI and MCP server to npm as [`pasteshield`](https://www.npmjs.com/package/pasteshield) with provenance (only `bin/`, the core, README and LICENSE ship).
 
 ## License
 

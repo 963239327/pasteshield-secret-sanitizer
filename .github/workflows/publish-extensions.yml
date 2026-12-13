@@ -20,6 +20,7 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   VSCE: "@vscode/vsce@4.1.1"
   OVSX: "ovsx@1.4.0"
+  NPM: "npm@11.21.3"
 
 jobs:
   build:
@@ -127,6 +128,36 @@ jobs:
             exit 1
           fi
           npx -y "$OVSX" publish "dist/pasteshield-ai-secret-sanitizer-${VERSION}.vsix" -p "$OVSX_PAT" --skip-duplicate
+
+  publish-npm:
+    # Off until the npm account exists (#12): set the repository variable NPM_PUBLISH=true and the secret NPM_TOKEN
+    # for the first publish; after it, register npm trusted publishing for this workflow and drop the token.
+    name: npm (pasteshield)
+    needs: [build, release]
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Publish with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ "$(npm view "pasteshield@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "npm already serves pasteshield@$VERSION."
+            exit 0
+          fi
+          npx -y "$NPM" publish --provenance --access public --ignore-scripts
+          test "$(npm view "pasteshield@$VERSION" version)" = "$VERSION"
 
   publish-mcp-registry:
     name: Official MCP Registry (GitHub OIDC)
