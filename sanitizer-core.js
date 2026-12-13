@@ -35,8 +35,21 @@
     'your_api_key_here': true,
     'your_secret_here': true,
     'replace_me': true,
-    'todo': true
+    'todo': true,
+    // Type names after `secret:` in TypeScript, Rust or pydantic code (#33)
+    'string': true,
+    'number': true,
+    'boolean': true,
+    'object': true,
+    'unknown': true,
+    'bigint': true,
+    'symbol': true,
+    'buffer': true,
+    'secretstr': true,
+    'optional': true
   };
+  // Code that reads a secret instead of holding one (#33): generic types and environment-variable lookups.
+  var CODE_REFERENCE_RE = /^(?:[A-Z]\w*<[\w.<>]+>\??|(?:process\.env|import\.meta\.env|Deno\.env|os\.environ)\b.*|(?:os\.getenv|System\.getenv|getenv|ENV\.fetch)\(.*)$/;
 
   // Provider tokens with a fixed, documented prefix (#18). Bounded so they never match inside a longer word;
   // Telegram bot tokens may follow "bot" in an API URL, so they only need a non-digit before them.
@@ -169,7 +182,7 @@
     }
     var lower = trimmed.toLowerCase();
     if (IGNORED_ENV_VALUES[lower]) return true;
-    return false;
+    return CODE_REFERENCE_RE.test(trimmed);
   }
 
   function isVariableReference(val) {

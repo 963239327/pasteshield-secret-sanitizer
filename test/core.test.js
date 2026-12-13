@@ -1021,6 +1021,21 @@ test('provider tokens with a fixed prefix are redacted in bare, quoted, header a
   assert.equal(Core.createVault().sanitize(telegramUrl).sanitizedText, 'https://api.telegram.org/bot<ENV_SECRET_1>/getMe');
 });
 
+test('type names and environment-variable reads after a secret name stay; real values nearby are redacted (#33)', function () {
+  var code = [
+    'interface Cfg {', '  secret: string;', '  apiKey: number;', '  password: boolean;', '}',
+    'struct Creds { secret: String, api_key: Option<String> }',
+    'class Settings(BaseModel):', '    password: SecretStr', '    secret: Optional[str] = None',
+    'const secret = process.env.SECRET;', 'const apiKey = import.meta.env.VITE_API_KEY;',
+    'secret = os.environ["SECRET"]', 'password = os.getenv("DB_PASSWORD")', 'api_key = ENV.fetch("API_KEY")',
+    'String secret = System.getenv("SECRET");', 'token = Deno.env.get("TOKEN")'
+  ].join('\n');
+  var res = Core.createVault().sanitize(code, { redactEmails: false });
+  assert.equal(res.sanitizedText, code);
+  var mixed = Core.createVault().sanitize('secret: string\nsecret: Str1ngVal9\nPASSWORD=hunter22x\nsecret: "abcDEF123456"', { redactEmails: false });
+  assert.equal(mixed.sanitizedText, 'secret: string\nsecret: <ENV_SECRET_2>\nPASSWORD=<ENV_SECRET_3>\nsecret: "<ENV_SECRET_1>"');
+});
+
 test('look-alikes of provider tokens stay untouched (#18)', function () {
   var text = [
     'id 123e4567-e89b-12d3-a456-426614174000',
