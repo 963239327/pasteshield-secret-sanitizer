@@ -161,7 +161,9 @@ jobs:
 
   publish-mcp-registry:
     name: Official MCP Registry (GitHub OIDC)
-    needs: [build, release]
+    # After npm: once server.json lists the npm package (#12), the registry checks that npm already serves it.
+    needs: [build, release, publish-npm]
+    if: ${{ !cancelled() && needs.release.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.publish-npm.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

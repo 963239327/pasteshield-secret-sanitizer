@@ -105,6 +105,22 @@ test('the .mcpb is a reproducible zip that unzip can read', async function () {
   assert.equal(JSON.parse(manifest.stdout).server.entry_point, 'bin/pasteshield-mcp.js');
 });
 
+test('an npm package listed in server.json follows the release version, wherever the .mcpb entry sits (#12)', async function () {
+  var r = await load();
+  var dir = copyRepo('npm-entry');
+  var file = path.join(dir, 'server.json');
+  var server = JSON.parse(fs.readFileSync(file, 'utf8'));
+  server.packages.unshift({ registryType: 'npm', identifier: 'pasteshield', version: '0.0.1', transport: { type: 'stdio' } });
+  fs.writeFileSync(file, JSON.stringify(server, null, 2) + '\n');
+  assert.deepEqual(r.bumpVersion('7.8.9', dir, '2030-01-02').problems, []);
+  server = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(server.packages.map(function (p) { return p.registryType; }), ['npm', 'mcpb']);
+  assert.equal(server.packages[0].version, '7.8.9');
+  assert.equal(server.packages[0].identifier, 'pasteshield');
+  assert.equal(server.packages[1].identifier, r.mcpbUrl('7.8.9'));
+  assert.equal(server.packages[1].fileSha256, r.sha256(r.buildMcpb(dir, '7.8.9')));
+});
+
 test('build writes the bundle, server.json and release notes, and packages the extension with the real core', async function () {
   var r = await load();
   var dir = copyRepo('build');

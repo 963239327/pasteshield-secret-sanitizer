@@ -92,9 +92,7 @@ export function bumpVersion(next, root = ROOT, today = new Date().toISOString().
     }
     fs.writeFileSync(path.join(root, file), text);
   }
-  const server = JSON.parse(read(root, 'server.json'));
-  server.packages[0].fileSha256 = sha256(buildMcpb(root, next));
-  fs.writeFileSync(path.join(root, 'server.json'), JSON.stringify(server, null, 2) + '\n');
+  fs.writeFileSync(path.join(root, 'server.json'), serverJson(root, next, sha256(buildMcpb(root, next))));
   return checkVersions(root);
 }
 
@@ -177,12 +175,14 @@ export function buildMcpb(root = ROOT, version) {
   ]);
 }
 
-/** server.json for the MCP registry, pointing at this version's release asset. */
+/** server.json for the MCP registry, pointing at this version's release asset and, once listed, its npm package (#12). */
 export function serverJson(root, version, mcpbSha) {
   const server = JSON.parse(read(root, 'server.json'));
   server.version = version;
-  server.packages[0].identifier = mcpbUrl(version);
-  server.packages[0].fileSha256 = mcpbSha;
+  for (const pkg of server.packages) {
+    if (pkg.registryType === 'mcpb') Object.assign(pkg, { identifier: mcpbUrl(version), fileSha256: mcpbSha });
+    if (pkg.registryType === 'npm') pkg.version = version;
+  }
   return JSON.stringify(server, null, 2) + '\n';
 }
 
