@@ -70,6 +70,7 @@
     AZURE_CONN_STR: 'CRITICAL',
     DB_URI: 'CRITICAL',
     URL_PASSWORD: 'CRITICAL',
+    WEBHOOK_URL: 'CRITICAL',
     HTTP_AUTH: 'CRITICAL',
     OPENAI_KEY: 'CRITICAL',
     AWS_ACCESS_KEY: 'CRITICAL',
@@ -579,6 +580,15 @@
       function (full, prefix, password) {
         if (isVariableReference(password)) return full;
         return prefix + recordMatch('URL_PASSWORD', password);
+      }
+    );
+
+    // 7d. Webhook URLs whose path or query is the credential (Slack, Discord, Teams, Google Chat): the host and the
+    // fixed path prefix stay readable (#27)
+    text = text.replace(
+      /(\bhttps?:\/\/(?:hooks\.slack\.com\/(?:services|workflows|triggers)\/|(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{15,22}\/|[A-Za-z0-9-]+\.webhook\.office\.com\/webhookb2\/|chat\.googleapis\.com\/v1\/spaces\/[A-Za-z0-9_-]+\/messages\?))([A-Za-z0-9_@\/=&%.~+-]{19,}[A-Za-z0-9_=-])/gi,
+      function (full, prefix, secretPath) {
+        return prefix + recordMatch('WEBHOOK_URL', secretPath);
       }
     );
 

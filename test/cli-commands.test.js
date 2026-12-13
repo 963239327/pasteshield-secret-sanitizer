@@ -377,6 +377,15 @@ test.describe('pre-commit', function () {
     assert.match(res.stdout, /\[CRITICAL\] compose\.env:2  URL_PASSWORD /);
   });
 
+  test('blocks a staged Slack webhook URL (#27)', async function () {
+    var diff = ['+++ b/.env', '+SLACK_WEBHOOK=https://hooks.slack.com/services/T0AAAAAAA/B0BBBBBBB/' + 'EXAMPLEwebhook0000000000'].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 1);
+    assert.match(res.stdout, /\[CRITICAL\] \.env:1  WEBHOOK_URL /);
+  });
+
   test('lets a clean staged change through', async function () {
     var res = await withGit(function () { return '+++ b/readme.md\n+just docs\n'; }, function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });

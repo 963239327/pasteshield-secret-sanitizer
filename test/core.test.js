@@ -138,6 +138,31 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(vault.entries()[0].severity, 'CRITICAL');
   });
 
+  test('redacts the secret part of Slack, Discord, Teams and Google Chat webhook URLs (#27)', function () {
+    var vault = Core.createVault();
+    var input = [
+      'SLACK_WEBHOOK=https://hooks.slack.com/services/T0AAAAAAA/B0BBBBBBB/' + 'EXAMPLEwebhook0000000000',
+      'wf: https://hooks.slack.com/workflows/T0AAAAAAA/A0CCCCCCC/123456/' + 'EXAMPLEwebhook0000000000.',
+      'discord: https://discord.com/api/webhooks/123456789012345678/EXAMPLE_discord-webhook-token-0000000000000000000000000000000000000',
+      'old = "https://canary.discordapp.com/api/v10/webhooks/123456789012345678/EXAMPLEdiscordToken000000"',
+      'teams: https://contoso.webhook.office.com/webhookb2/11111111-2222-3333-4444-555555555555@66666666-7777-8888-9999-000000000000/IncomingWebhook/0123456789abcdef0123456789abcdef/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      'gchat=https://chat.googleapis.com/v1/spaces/AAAAbcdEfg0/messages?key=EXAMPLEkey000&token=EXAMPLEtoken000%3D',
+      'Docs: https://api.slack.com/messaging/webhooks, https://hooks.slack.com/services/ and https://discord.com/api/webhooks/123456789012345678/short'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'SLACK_WEBHOOK=https://hooks.slack.com/services/<WEBHOOK_URL_1>',
+      'wf: https://hooks.slack.com/workflows/<WEBHOOK_URL_2>.',
+      'discord: https://discord.com/api/webhooks/123456789012345678/<WEBHOOK_URL_3>',
+      'old = "https://canary.discordapp.com/api/v10/webhooks/123456789012345678/<WEBHOOK_URL_4>"',
+      'teams: https://contoso.webhook.office.com/webhookb2/<WEBHOOK_URL_5>',
+      'gchat=https://chat.googleapis.com/v1/spaces/AAAAbcdEfg0/messages?<WEBHOOK_URL_6>',
+      'Docs: https://api.slack.com/messaging/webhooks, https://hooks.slack.com/services/ and https://discord.com/api/webhooks/123456789012345678/short'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    assert.equal(vault.entries()[0].severity, 'CRITICAL');
+  });
+
   test('redacts private, CGNAT and Tailscale IPv4s but not public ones or longer dotted numbers', function () {
     var vault = Core.createVault();
     var res = vault.sanitize('a 10.1.2.3 b 172.20.0.5 c 100.64.0.1 d 8.8.8.8 e 172.32.0.1 f 1.10.2.3.4');

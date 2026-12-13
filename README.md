@@ -147,7 +147,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 
 ---
 
-## 12 Built-In Secret & PII Detectors (Free Forever)
+## 13 Built-In Secret & PII Detectors (Free Forever)
 
 | Semantic Token | Detected Credentials & Formats |
 | :--- | :--- |
@@ -159,6 +159,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 | `<DB_URI_N>` | PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP & ClickHouse URIs with embedded credentials (also `redis://:password@host`) |
 | `<URL_PASSWORD_N>` | The password in any other URL (`https://user:password@host`, git, FTP, proxies); the user and host stay readable |
 | `<HTTP_AUTH_N>` | HTTP Basic credentials (`Authorization: Basic …`) & `curl -u user:password` passwords |
+| `<WEBHOOK_URL_N>` | Slack (`hooks.slack.com/services/…`, workflows, triggers), Discord, Microsoft Teams (`*.webhook.office.com`) & Google Chat webhook URLs; the host and path prefix stay readable |
 | `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks |
 | `<INTERNAL_IP_N>` | RFC1918 (`10.x`, `172.16-31.x`, `192.168.x`) & Tailscale/CGNAT (`100.64-127.x`) private IPv4s |
 | `<EMAIL_N>` | Internal & customer email addresses |
@@ -174,7 +175,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 
 | Feature | Free Community (`$0`) | PasteShield Pro (`$9` One-Time) | Studio All-Access (`$19` One-Time) |
 | :--- | :---: | :---: | :---: |
-| **12 Built-In Cloud, LLM, DB, JWT & PEM Detectors** | ✅ | ✅ | ✅ |
+| **13 Built-In Cloud, LLM, DB, JWT & PEM Detectors** | ✅ | ✅ | ✅ |
 | **1-Click Reversible Session Vault (`Cmd+Alt+C` / `Cmd+Alt+R`)** | ✅ | ✅ | ✅ |
 | **Zero-Dependency Node/Bun CLI & Browser Playground** | ✅ | ✅ | ✅ |
 | **100% Offline Air-Gapped Execution (Zero Telemetry)** | ✅ | ✅ | ✅ |
