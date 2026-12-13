@@ -602,7 +602,7 @@
     text = text.replace(
       /(\bcurl\b(?:[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:)([^\s'"]+)/g,
       function (full, prefix, password) {
-        if (isVariableReference(password)) return full;
+        if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('HTTP_AUTH', password);
       }
     );

@@ -138,6 +138,16 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(vault.entries()[0].severity, 'CRITICAL');
   });
 
+  test('a second sanitize pass leaves curl -u placeholders alone, so restore returns the password (#35)', function () {
+    var vault = Core.createVault();
+    var input = 'curl -u alice:EXAMPLEpw' + '123 https://api.example.com\ncurl --user="bob:EXAMPLEpw' + '456" x';
+    var once = vault.sanitize(input).sanitizedText;
+    var twice = vault.sanitize(once);
+    assert.equal(twice.sanitizedText, once);
+    assert.equal(twice.totalRedactions, 0);
+    assert.equal(vault.restore(twice.sanitizedText).restoredText, input);
+  });
+
   test('redacts passwords given to command-line flags and in .netrc, keeping the command readable (#28)', function () {
     var vault = Core.createVault();
     var input = [
