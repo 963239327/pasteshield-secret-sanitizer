@@ -167,3 +167,23 @@ test('the npm package ships only the CLI, the MCP server and the core (#12)', fu
   assert.deepEqual(pack.files.map(function (f) { return f.path; }).sort(),
     ['LICENSE', 'README.md', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js', 'package.json', 'sanitizer-core.js']);
 });
+
+test('the README one-click MCP install links run the same command as its JSON block (#42)', function () {
+  var readme = fs.readFileSync(path.join(h.ROOT, 'README.md'), 'utf8');
+  var section = readme.split('### Local MCP Server')[1].split('\n### ')[0];
+  var block = JSON.parse(section.match(/```json\n([\s\S]*?)```/)[1]).mcpServers.pasteshield;
+  var link = function (label) { return new URL(section.match(new RegExp('\\[' + label + '\\]\\(([^)]+)\\)'))[1]); };
+
+  var vscode = decodeURIComponent(link('VS Code').searchParams.get('url'));
+  assert.ok(vscode.startsWith('vscode:mcp/install?'));
+  assert.deepEqual(JSON.parse(decodeURIComponent(vscode.slice('vscode:mcp/install?'.length))),
+    { name: 'pasteshield', command: block.command, args: block.args });
+
+  var cursor = link('Cursor');
+  assert.equal(cursor.origin + cursor.pathname, 'https://cursor.com/install-mcp');
+  assert.equal(cursor.searchParams.get('name'), 'pasteshield');
+  assert.deepEqual(JSON.parse(Buffer.from(cursor.searchParams.get('config'), 'base64').toString('utf8')), block);
+
+  assert.equal(link('Claude Desktop \\(`\\.mcpb`\\)').href,
+    'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb');
+});
