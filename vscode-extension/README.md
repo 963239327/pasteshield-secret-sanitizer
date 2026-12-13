@@ -2,6 +2,8 @@
 
 **Stop leaking production `.env` secrets, API keys, JWTs, database URIs, and internal corporate endpoints into ChatGPT, Claude, Cursor, or Copilot prompts.**
 
+![PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/demo-sanitize-restore.png)
+
 **PasteShield** is a **100% local-vault, zero-dependency, reversible** secret sanitizer for VS Code, Cursor, Windsurf, and VSCodium (verified on both [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) and [Open VSX Registry](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer)). Unlike destructive redaction tools that turn secrets into `***REDACTED***` (breaking AI code replies when you paste them back), PasteShield maps every unique credential to a **deterministic semantic placeholder** in local RAM (`<OPENAI_KEY_1>`, `<DB_URI_1>`, `<INTERNAL_IP_1>`) — and **restores real values in 1 click** when you copy the AI's solution back.
 
 ---

@@ -272,6 +272,23 @@ test('store listing uses the words people search for, within Marketplace limits 
   assert.match(manifest.description, /\.env secrets/);
 });
 
+test('store listing images are PNG/GIF/JPG files in this repository, linked by https or a relative path (#37)', function () {
+  var readme = fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'README.md'), 'utf8');
+  var raw = 'https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/';
+  var images = Array.from(readme.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)|<img[^>]*src="([^"]+)"/g), function (m) { return m[1] || m[2]; });
+  assert.ok(images.length > 0, 'the listing needs a picture of the product working');
+  images.forEach(function (src) {
+    assert.match(src, /\.(png|gif|jpe?g)$/i, src + ': vsce rejects SVG');
+    assert.ok(!/^http:/.test(src), src + ': https only');
+    if (/^https:/.test(src)) {
+      assert.ok(src.indexOf(raw) === 0, src + ': host listing images in this repository at main');
+      assert.ok(fs.existsSync(path.join(h.ROOT, src.slice(raw.length))), src + ' is missing');
+    } else {
+      assert.ok(fs.existsSync(path.join(h.ROOT, 'vscode-extension', src)), src + ' is missing');
+    }
+  });
+});
+
 test('sanitize clipboard: works without an editor, and restore brings the original back (#17)', async function () {
   var app = await start({ config: { showNotificationSummary: true } });
   await app.vscode.run('pasteshield.sanitizeClipboard');
