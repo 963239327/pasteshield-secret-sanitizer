@@ -22,7 +22,8 @@ export const REPO_URL = 'https://github.com/963239327/pasteshield-secret-sanitiz
 export const VSCE = '@vscode/vsce@4.1.1';
 export const MCPB_NAME = 'pasteshield-secret-sanitizer.mcpb';
 export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'bin/pasteshield-mcp.js', 'bin/pasteshield-cli.js'];
-export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js'];
+export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js',
+  'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md'];
 const SEMVER = '(\\d+\\.\\d+\\.\\d+)';
 
 export const vsixName = (version) => `pasteshield-ai-secret-sanitizer-${version}.vsix`;
@@ -191,7 +192,10 @@ export function buildVsix(root, version, dist, run = spawnSync) {
   const stage = path.join(dist, 'vsix-src');
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
-  for (const f of VSIX_FILES) fs.copyFileSync(path.join(root, 'vscode-extension', f), path.join(stage, f));
+  for (const f of VSIX_FILES) {
+    fs.mkdirSync(path.dirname(path.join(stage, f)), { recursive: true });
+    fs.copyFileSync(path.join(root, 'vscode-extension', f), path.join(stage, f));
+  }
   fs.copyFileSync(path.join(root, 'sanitizer-core.js'), path.join(stage, 'sanitizer-core.js'));
   const out = path.join(dist, vsixName(version));
   const res = run('npx', ['-y', VSCE, 'package', '--no-dependencies', '--out', out], { cwd: stage, stdio: 'inherit' });

@@ -59,7 +59,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 15);
+  assert.equal(app.context.subscriptions.length, 16);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -315,7 +315,7 @@ test('sanitize clipboard: works without an editor, and restore brings the origin
 
 test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
   var app = await start({ pasteApi: true });
-  assert.equal(app.context.subscriptions.length, 16);
+  assert.equal(app.context.subscriptions.length, 17);
   var reg = app.vscode.pasteProviders[0];
   assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
   assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
@@ -652,6 +652,9 @@ test.describe('@pasteshield chat participant (#25)', function () {
     var chat = await start({ pasteApi: true, chatApi: true });
     assert.equal(chat.context.subscriptions.length, app.context.subscriptions.length + 2);
     assert.equal(typeof chat.vscode.chatParticipants['pasteshield.chat'], 'function');
+    // The walkthrough's @pasteshield step shows only where the participant exists (#41).
+    assert.equal(app.vscode.contexts['pasteshield.chatParticipant'], undefined);
+    assert.equal(chat.vscode.contexts['pasteshield.chatParticipant'], true);
   });
 
   test('the question and attached files reach the model sanitized; the reply streams back restored', async function () {
@@ -1183,4 +1186,17 @@ test('persisted vault: restore offers the keychain once for placeholders from an
   assert.match(never.vscode.shown.info.pop(), question);
   assert.equal(never.context.store.get('pasteshield.persistVaultOffer'), 'never');
   assert.deepEqual(never.vscode.configUpdates, []);
+});
+
+test('Open a sample shows a fake .env whose every value the clipboard step masks (#41)', async function () {
+  var app = await start({});
+  await app.vscode.run('pasteshield.openSample');
+  var doc = app.vscode.shown.documents[0];
+  assert.equal(doc.language, 'properties');
+  var values = doc.content.split('\n').filter(function (l) { return /^[A-Z_]+=/.test(l); }).map(function (l) { return l.slice(l.indexOf('=') + 1); });
+  assert.equal(values.length, 4);
+  app.vscode.clipboard.text = doc.content;
+  await app.vscode.run('pasteshield.sanitizeClipboard');
+  values.forEach(function (v) { assert.equal(app.vscode.clipboard.text.indexOf(v), -1, v); });
+  assert.equal((app.vscode.clipboard.text.match(/<[A-Z_]+_1>/g) || []).length, 4);
 });

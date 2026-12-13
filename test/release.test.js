@@ -124,8 +124,9 @@ test('an npm package listed in server.json follows the release version, wherever
 test('build writes the bundle, server.json and release notes, and packages the extension with the real core', async function () {
   var r = await load();
   var dir = copyRepo('build');
-  ['vscode-extension/extension.js', 'vscode-extension/README.md', 'vscode-extension/LICENSE.txt', 'vscode-extension/icon.png'].forEach(function (f) {
-    fs.copyFileSync(path.join(h.ROOT, f), path.join(dir, f));
+  r.VSIX_FILES.forEach(function (f) {
+    fs.mkdirSync(path.dirname(path.join(dir, 'vscode-extension', f)), { recursive: true });
+    fs.copyFileSync(path.join(h.ROOT, 'vscode-extension', f), path.join(dir, 'vscode-extension', f));
   });
   var version = require('../package.json').version;
   var res = r.build({ root: dir, tag: 'v' + version, vsix: false });
@@ -137,7 +138,8 @@ test('build writes the bundle, server.json and release notes, and packages the e
 
   var seen;
   var out = r.buildVsix(dir, version, res.dist, function (cmd, args, opts) {
-    seen = { cmd: cmd, args: args, files: fs.readdirSync(opts.cwd).sort() };
+    var files = fs.readdirSync(opts.cwd, { recursive: true }).filter(function (f) { return fs.statSync(path.join(opts.cwd, f)).isFile(); });
+    seen = { cmd: cmd, args: args, files: files.sort() };
     assert.equal(fs.readFileSync(path.join(opts.cwd, 'sanitizer-core.js'), 'utf8'), fs.readFileSync(path.join(dir, 'sanitizer-core.js'), 'utf8'));
     return { status: 0 };
   });
@@ -186,4 +188,23 @@ test('the README one-click MCP install links run the same command as its JSON bl
 
   assert.equal(link('Claude Desktop \\(`\\.mcpb`\\)').href,
     'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb');
+});
+
+test('the Get Started walkthrough runs only declared commands and ships its media in the VSIX (#41)', async function () {
+  var r = await load();
+  var manifest = require('../vscode-extension/package.json');
+  var declared = manifest.contributes.commands.map(function (c) { return c.command; });
+  var builtIn = ['workbench.action.chat.open'];
+  var steps = manifest.contributes.walkthroughs[0].steps;
+  assert.equal(steps.length, 4);
+  steps.forEach(function (step) {
+    var used = step.completionEvents.map(function (e) { return e.replace(/^onCommand:/, ''); })
+      .concat((step.description.match(/\(command:([\w.]+)/g) || []).map(function (m) { return m.slice('(command:'.length); }));
+    used.forEach(function (id) {
+      assert.ok(declared.indexOf(id) !== -1 || (builtIn.indexOf(id) !== -1 && step.when === 'pasteshield.chatParticipant'), step.id + ': ' + id);
+    });
+    assert.ok(step.description.indexOf('(command:') !== -1, step.id + ' has a button');
+    assert.ok(r.VSIX_FILES.indexOf(step.media.markdown) !== -1, step.media.markdown);
+    assert.ok(fs.existsSync(path.join(h.ROOT, 'vscode-extension', step.media.markdown)), step.media.markdown);
+  });
 });

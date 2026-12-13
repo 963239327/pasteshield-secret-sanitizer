@@ -138,6 +138,49 @@
         "command": "pasteshield.showMenu",
         "title": "PasteShield: Open Shield Menu & Session Vault",
         "category": "PasteShield"
+      },
+      {
+        "command": "pasteshield.openSample",
+        "title": "PasteShield: Open a Sample .env with Fake Secrets",
+        "category": "PasteShield"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "pasteshield.getStarted",
+        "title": "Get started with PasteShield",
+        "description": "Mask secrets before code goes to an AI chat, then get the real values back in the reply.",
+        "steps": [
+          {
+            "id": "mask",
+            "title": "Mask before you paste",
+            "description": "Copy code or a log that holds a key, then press ⌘⇧⌥V (Ctrl+Shift+Alt+V): the keys on your clipboard become placeholders like <OPENAI_KEY_1>. No secret at hand? Open the sample, select all and copy it first.\n[Sanitize Clipboard](command:pasteshield.sanitizeClipboard)\n[Open a sample](command:pasteshield.openSample)",
+            "media": { "markdown": "walkthrough/mask.md" },
+            "completionEvents": ["onCommand:pasteshield.sanitizeClipboard"]
+          },
+          {
+            "id": "restore",
+            "title": "Restore the AI reply",
+            "description": "Copy the AI's reply, then press ⌘⌥V (Ctrl+Alt+V) in your editor: it pastes with the real values back in place of the placeholders. The button restores the clipboard itself, for pasting anywhere.\n[Restore Clipboard](command:pasteshield.restoreFromClipboard)",
+            "media": { "markdown": "walkthrough/restore.md" },
+            "completionEvents": ["onCommand:pasteshield.pasteAndRestoreClipboard", "onCommand:pasteshield.restoreFromClipboard"]
+          },
+          {
+            "id": "scan",
+            "title": "Check this workspace for leaks",
+            "description": "List the secrets already sitting in your files or uncommitted changes, masked, before an AI agent or a commit picks them up.\n[Scan Workspace](command:pasteshield.scanSecretLeaks)",
+            "media": { "markdown": "walkthrough/scan.md" },
+            "completionEvents": ["onCommand:pasteshield.scanSecretLeaks"]
+          },
+          {
+            "id": "chat",
+            "title": "Ask @pasteshield in Copilot Chat",
+            "description": "Start a Copilot Chat question with @pasteshield: your question and #file attachments go out masked, and the answer streams back with your real values.\n[Open Chat](command:workbench.action.chat.open?%7B%22query%22%3A%22%40pasteshield%20%22%2C%22isPartialQuery%22%3Atrue%7D)",
+            "media": { "markdown": "walkthrough/chat.md" },
+            "when": "pasteshield.chatParticipant",
+            "completionEvents": ["onCommand:workbench.action.chat.open"]
+          }
+        ]
       }
     ],
     "keybindings": [

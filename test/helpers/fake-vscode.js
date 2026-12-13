@@ -48,6 +48,7 @@ function createVscode(setup) {
   var answers = Object.assign({ info: [], warning: [], error: [], input: [], pick: [] }, setup.answers);
   var shown = { info: [], warning: [], error: [], external: [], documents: [], picks: [], inputs: [] };
   var commands = {};
+  var contexts = {};
   var hoverProviders = [];
   var clipboard = { text: setup.clipboard || '' };
   var config = setup.config || {};
@@ -66,6 +67,7 @@ function createVscode(setup) {
   }
 
   var vscode = {
+    contexts: contexts,
     shown: shown,
     answers: answers,
     commands: {
@@ -74,6 +76,7 @@ function createVscode(setup) {
         return { id: id };
       },
       executeCommand: function (id) {
+        if (id === 'setContext') { contexts[arguments[1]] = arguments[2]; return Promise.resolve(); }
         return commands[id].apply(null, Array.prototype.slice.call(arguments, 1));
       }
     },
