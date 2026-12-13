@@ -241,8 +241,26 @@ function runDemo() {
   return 0;
 }
 
+/** The checkout's top folder, where git runs the pre-commit hook; null outside a checkout. */
+function gitTopLevel(cwd) {
+  try {
+    return path.resolve(cwd, childProcess.execSync('git rev-parse --show-toplevel', { cwd: cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim());
+  } catch (_e) {
+    return null;
+  }
+}
+
+/** ./.pasteshield.json, else the checkout's top-level one, which the pre-commit hook reads (#39). */
+function defaultPolicyPath() {
+  var cwd = process.cwd();
+  var local = path.join(cwd, '.pasteshield.json');
+  if (fs.existsSync(local)) return local;
+  var top = gitTopLevel(cwd);
+  return top ? path.join(top, '.pasteshield.json') : local;
+}
+
 function applyRepoPolicy(opts) {
-  var candidate = opts.policyPath || path.join(process.cwd(), '.pasteshield.json');
+  var candidate = opts.policyPath || defaultPolicyPath();
   if (!fs.existsSync(candidate)) return null;
   var parsed = PasteShieldCore.parsePolicyConfig(fs.readFileSync(candidate, 'utf8'));
   if (!parsed || !parsed.valid) return null;
@@ -267,7 +285,7 @@ function applyRepoPolicy(opts) {
 }
 
 function runInitPolicy(opts) {
-  var target = opts.policyPath || path.join(process.cwd(), '.pasteshield.json');
+  var target = opts.policyPath || defaultPolicyPath();
   if (!fs.existsSync(target)) {
     var policyObj = {
       "$comment": "PasteShield Team Redaction & Pre-Commit Policy — safe to commit to Git",

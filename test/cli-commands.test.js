@@ -364,6 +364,30 @@ test.describe('team policy', function () {
     git(main, ['worktree', 'add', '-q', linked]);
     await expectHook(linked, path.join(fs.realpathSync(main), '.git', 'hooks', 'pre-commit'));
   });
+
+  test('from a subfolder, init-policy writes the top-level policy the hook reads, and scans find it (#39)', async function () {
+    var top = tmp('policy-top');
+    gitInit(top);
+    var src = path.join(top, 'src');
+    fs.mkdirSync(src);
+    var policyFile = path.join(fs.realpathSync(top), '.pasteshield.json');
+    var res = await withCwd(src, function () {
+      return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy'])); });
+    });
+    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + policyFile + '\n');
+    assert.equal(fs.existsSync(path.join(src, '.pasteshield.json')), false);
+
+    fs.writeFileSync(policyFile, JSON.stringify({ entropy: false }));
+    var o = args(['scan']);
+    assert.equal((await withCwd(src, function () { return cli.applyRepoPolicy(o); })).valid, true);
+    assert.equal(o.entropyDetection, false);
+
+    fs.writeFileSync(path.join(src, '.pasteshield.json'), JSON.stringify({ redactEmails: false }));
+    var own = args(['scan']);
+    await withCwd(src, function () { return cli.applyRepoPolicy(own); });
+    assert.equal(own.redactEmails, false, 'a subfolder\'s own policy wins');
+    assert.equal(own.entropyDetection, true);
+  });
 });
 
 test.describe('pre-commit', function () {
