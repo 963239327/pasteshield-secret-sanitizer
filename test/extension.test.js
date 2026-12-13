@@ -253,6 +253,25 @@ test('no default keybinding takes over a VS Code built-in chord such as Save All
   assert.equal(clipboardKb.when, undefined, 'sanitize clipboard must work with no editor focused (#17)');
 });
 
+test('store listing uses the words people search for, within Marketplace limits (#11)', function () {
+  var manifest = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'package.json'), 'utf8'));
+  var allowed = ['AI', 'Chat', 'Programming Languages', 'Snippets', 'Linters', 'Themes', 'Debuggers', 'Formatters', 'Keymaps',
+    'SCM Providers', 'Other', 'Extension Packs', 'Language Packs', 'Data Science', 'Machine Learning', 'Visualization',
+    'Notebooks', 'Education', 'Testing'];
+  assert.deepEqual(manifest.categories, ['AI', 'Chat', 'Linters']);
+  manifest.categories.forEach(function (c) { assert.ok(allowed.indexOf(c) !== -1, c + ' is not a Marketplace category'); });
+  assert.ok(manifest.contributes.chatParticipants.length > 0, 'the Chat category needs the @pasteshield participant');
+  var kw = manifest.keywords;
+  // vsce adds its own tags (keybindings, chat-participant); keep the packed total within the Marketplace's 30.
+  assert.ok(kw.length <= 28, 'at most 28 keywords');
+  assert.equal(new Set(kw).size, kw.length, 'duplicate keyword');
+  kw.forEach(function (k) { assert.equal(k, k.toLowerCase(), k); });
+  ['secrets', 'api key', '.env', 'leak', 'secret scanner'].forEach(function (k) { assert.ok(kw.indexOf(k) !== -1, k); });
+  ['quell', 'pasteguard', 'gitleaks', 'trufflehog'].forEach(function (k) { assert.equal(kw.indexOf(k), -1, 'no competitor names: ' + k); });
+  assert.match(manifest.description, /^Stop API key leaks/);
+  assert.match(manifest.description, /\.env secrets/);
+});
+
 test('sanitize clipboard: works without an editor, and restore brings the original back (#17)', async function () {
   var app = await start({ config: { showNotificationSummary: true } });
   await app.vscode.run('pasteshield.sanitizeClipboard');
