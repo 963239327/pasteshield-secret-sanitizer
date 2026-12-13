@@ -386,6 +386,15 @@ test.describe('pre-commit', function () {
     assert.match(res.stdout, /\[CRITICAL\] \.env:1  WEBHOOK_URL /);
   });
 
+  test('blocks a staged mysql -p password (#28)', async function () {
+    var diff = ['+++ b/deploy.sh', '+mysql -uroot -pEXAMPLEpw' + '01 app < dump.sql'].join('\n');
+    var res = await withGit(function () { return diff; }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(res.result, 1);
+    assert.match(res.stdout, /\[CRITICAL\] deploy\.sh:1  CLI_PASSWORD /);
+  });
+
   test('lets a clean staged change through', async function () {
     var res = await withGit(function () { return '+++ b/readme.md\n+just docs\n'; }, function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });

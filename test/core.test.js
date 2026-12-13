@@ -138,7 +138,57 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(vault.entries()[0].severity, 'CRITICAL');
   });
 
+  test('redacts passwords given to command-line flags and in .netrc, keeping the command readable (#28)', function () {
+    var vault = Core.createVault();
+    var input = [
+      'mysql -u root -pEXAMPLEpw01 -h db app',
+      'mysqldump -uroot -p"EXAMPLEpw02" app | gzip > app.sql.gz',
+      'docker login -u ci -p EXAMPLEpw03 registry.example.com',
+      'podman login --username ci \\\n  --password=EXAMPLEpw04 quay.io',
+      'helm registry login ghcr.io -u ci --password EXAMPLEpw05',
+      "sshpass -p 'EXAMPLEpw06!' ssh deploy@db.example",
+      'sshpass -e -pEXAMPLEpw07 scp a b',
+      'mongosh -u admin -p EXAMPLEpw08 --host db',
+      'redis-cli -h cache -a EXAMPLEpw09 ping',
+      'smbclient //fs/share -U alice%EXAMPLEpw10',
+      'machine api.example.com login bob password EXAMPLEpw11',
+      'machine git.example.com\n  login bob\n  password EXAMPLEpw12'
+    ].join('\n');
+    var res = vault.sanitize(input, { entropyDetection: false, redactEmails: false });
+    assert.equal(res.sanitizedText, [
+      'mysql -u root -p<CLI_PASSWORD_1> -h db app',
+      'mysqldump -uroot -p"<CLI_PASSWORD_2>" app | gzip > app.sql.gz',
+      'docker login -u ci -p <CLI_PASSWORD_3> registry.example.com',
+      'podman login --username ci \\\n  --password=<CLI_PASSWORD_4> quay.io',
+      'helm registry login ghcr.io -u ci --password <CLI_PASSWORD_5>',
+      "sshpass -p '<CLI_PASSWORD_8>' ssh deploy@db.example",
+      'sshpass -e -p<CLI_PASSWORD_9> scp a b',
+      'mongosh -u admin -p <CLI_PASSWORD_6> --host db',
+      'redis-cli -h cache -a <CLI_PASSWORD_7> ping',
+      'smbclient //fs/share -U alice%<CLI_PASSWORD_10>',
+      'machine api.example.com login bob password <CLI_PASSWORD_11>',
+      'machine git.example.com\n  login bob\n  password <CLI_PASSWORD_12>'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    assert.equal(vault.entries()[0].severity, 'CRITICAL');
+    assert.equal(vault.sanitize(res.sanitizedText, { entropyDetection: false, redactEmails: false }).sanitizedText, res.sanitizedText);
+  });
+
+  test('leaves password prompts, stdin, variables, ports and database names after -p alone (#28)', function () {
+    var input = [
+      'mysql -u root -p app',
+      'echo "$PW" | docker login -u ci --password-stdin ghcr.io',
+      'docker login -u ci -p $DOCKER_PASSWORD ghcr.io',
+      'docker run --name mysql -p3306:3306 -p 8080:80 mysql:8',
+      'mongosh -u admin -p --authenticationDatabase admin',
+      'sshpass -f pw.txt ssh -p 2222 host',
+      'ssh -p 2222 host; mysql -h db app'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
+  });
+
   test('redacts the secret part of Slack, Discord, Teams and Google Chat webhook URLs (#27)', function () {
+
     var vault = Core.createVault();
     var input = [
       'SLACK_WEBHOOK=https://hooks.slack.com/services/T0AAAAAAA/B0BBBBBBB/' + 'EXAMPLEwebhook0000000000',

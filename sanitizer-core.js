@@ -72,6 +72,7 @@
     URL_PASSWORD: 'CRITICAL',
     WEBHOOK_URL: 'CRITICAL',
     HTTP_AUTH: 'CRITICAL',
+    CLI_PASSWORD: 'CRITICAL',
     OPENAI_KEY: 'CRITICAL',
     AWS_ACCESS_KEY: 'CRITICAL',
     GITHUB_TOKEN: 'CRITICAL',
@@ -174,6 +175,30 @@
   function isVariableReference(val) {
     return /^(?:\$|\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
   }
+
+  // A command-line password flag's value (#28): not a $VAR, an existing placeholder, the next flag or a port mapping.
+  function isCliPassword(val) {
+    return !isVariableReference(val) && !hasExistingPlaceholder(val) && val.charAt(0) !== '-' &&
+      !/^[\d.]+(?::[\d.]+)+(?:\/(?:tcp|udp))?$/.test(val);
+  }
+
+  // Each rule captures the text before the password and the password. One command line ends at a newline that is not
+  // escaped with '\', or at '|', ';' or '&'.
+  var CLI_PASSWORD_RES = [
+    // mysql family: only the attached -pVALUE; a separate word after -p is the database name
+    /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t]-p['"]?)([^\s'"]+)/g,
+    // registry logins (--password-stdin never matches: '-' follows --password)
+    /(\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry)[ \t]+login\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    // MongoDB shells and tools, redis-cli -a / --pass
+    /(\b(?:mongosh|mongo|mongodump|mongorestore|mongoexport|mongoimport|mongostat|mongotop)[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\bredis-cli[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-a|--pass)[ \t]+['"]?)([^\s'"]+)/g,
+    // sshpass -p must come before the command it runs, so `ssh -p 2222` is a port
+    /(\bsshpass(?:[ \t]+-[vVeh])*[ \t]+-p[ \t]*['"]?)([^\s'"]+)/g,
+    // smbclient -U user%password
+    /(\bsmbclient[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
+    // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
+    /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g
+  ];
 
   function isBasicCredential(b64) {
     var decoded;
@@ -568,6 +593,14 @@
         return prefix + recordMatch('HTTP_AUTH', password);
       }
     );
+
+    // 7a'. Passwords given to a command-line flag or in .netrc (mysql -pX, docker login -p X, sshpass -p X…) (#28)
+    CLI_PASSWORD_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, password) {
+        if (!isCliPassword(password)) return full;
+        return prefix + recordMatch('CLI_PASSWORD', password);
+      });
+    });
 
     // 7b. Provider tokens with a fixed prefix (GitLab, Hugging Face, Groq, xAI, Shopify…) and Sentry DSNs,
     // before emails so a DSN is redacted whole
