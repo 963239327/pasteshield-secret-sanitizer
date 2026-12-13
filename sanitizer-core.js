@@ -185,6 +185,16 @@
     return CODE_REFERENCE_RE.test(trimmed);
   }
 
+  // An unquoted value that is code reading a secret (#45): a call, a member of a common code object,
+  // or a variable named like the key (`api_key = api_key`). Quoted strings never get here.
+  var CODE_CALL_RE = /^(?:[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)+\(.*|[A-Za-z_$][\w$]*\(\)?)$/;
+  var CODE_MEMBER_RE = /^(?:self|this|cls|req|request|res|ctx|context|config|cfg|conf|settings|options|opts|props|params|args|kwargs|env|app|data|body|form|input|state|store|secrets|credentials|creds|window|global|globalThis|module)(?:\.|::|->|\?\.)[A-Za-z_$][\w$.?]*$/;
+  function isUnquotedCodeValue(assignmentPrefix, val) {
+    if (CODE_CALL_RE.test(val) || CODE_MEMBER_RE.test(val)) return true;
+    var key = assignmentPrefix.replace(/[ \t]*[=:][ \t]*$/, '').split(/[.:>-]/).pop();
+    return key.toLowerCase() === val.toLowerCase();
+  }
+
   function isVariableReference(val) {
     return /^(?:\$|\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
   }
@@ -696,7 +706,7 @@
     // The key may also follow ';' (Server=db;Password=...) or a quote ("X-API-Key: ..."), not just a line start or a space.
     var unquotedEnvRe = /(^|[ \t;"'])([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
-      if (isSkippableEnvValue(secretVal)) return full;
+      if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
     });
 

@@ -1067,6 +1067,17 @@ test('type names and environment-variable reads after a secret name stay; real v
   assert.equal(mixed.sanitizedText, 'secret: string\nsecret: <ENV_SECRET_2>\nPASSWORD=<ENV_SECRET_3>\nsecret: "<ENV_SECRET_1>"');
 });
 
+test('calls, members of code objects and same-named variables after a secret name stay; look-alike values are redacted (#45)', function () {
+  var code = [
+    'let password = String::new();', 'password = getpass.getpass()', 'api_key = config.get("api_key")',
+    'secret = settings.SECRET_KEY', 'const password = req.body.password;', 'self.api_key = api_key',
+    'password = input("Password: ")', 'api_secret: ctx?.secrets?.apiSecretValue', 'token = request.headers.get("Authorization")'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(code, { redactEmails: false }).sanitizedText, code);
+  var values = Core.createVault().sanitize('DB_PASSWORD=my.secret_pw\nPASSWORD=Hunter(2)x\nsecret = "getpass.getpass()"', { redactEmails: false });
+  assert.equal(values.sanitizedText, 'DB_PASSWORD=<ENV_SECRET_2>\nPASSWORD=<ENV_SECRET_3>\nsecret = "<ENV_SECRET_1>"');
+});
+
 test('look-alikes of provider tokens stay untouched (#18)', function () {
   var text = [
     'id 123e4567-e89b-12d3-a456-426614174000',
