@@ -33,6 +33,10 @@ function withGit(impl, fn) {
   return h.withReplaced(childProcess, 'execSync', impl, fn);
 }
 
+function gitInit(dir) {
+  childProcess.execFileSync('git', ['init', '-q', dir]);
+}
+
 function withCwd(dir, fn) {
   return h.withReplaced(process, 'cwd', function () { return dir; }, fn);
 }
@@ -247,7 +251,7 @@ test.describe('team policy', function () {
 
   test('init-policy writes a starter policy once and installs the pre-commit hook in a git checkout', async function () {
     var dir = tmp('init');
-    fs.mkdirSync(path.join(dir, '.git', 'hooks'), { recursive: true });
+    gitInit(dir);
     var policyFile = path.join(dir, '.pasteshield.json');
     var hookFile = path.join(dir, '.git', 'hooks', 'pre-commit');
     var first = await withCwd(dir, function () {
@@ -276,7 +280,7 @@ test.describe('team policy', function () {
 
   test('init-policy --install-hook keeps a foreign pre-commit hook and upgrades its own (#15)', async function () {
     var dir = tmp('init-hooks');
-    fs.mkdirSync(path.join(dir, '.git', 'hooks'), { recursive: true });
+    gitInit(dir);
     var hookFile = path.join(dir, '.git', 'hooks', 'pre-commit');
     var install = function () {
       return withCwd(dir, function () {
@@ -306,13 +310,59 @@ test.describe('team policy', function () {
     assert.equal(run.status, 3, 'and passes on its exit code');
   });
 
-  test('init-policy --install-hook outside a git checkout writes only the policy', async function () {
+  test('init-policy --install-hook outside a git checkout writes the policy and says no hook was installed (#34)', async function () {
     var dir = tmp('init-nogit');
+    var notARepo = function () { throw new Error('fatal: not a git repository'); };
     var res = await withCwd(dir, function () {
-      return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--install-hook'])); });
+      return withGit(notARepo, function () {
+        return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--install-hook'])); });
+      });
     });
+    assert.equal(res.result, 1);
     assert.equal(res.stdout, '[PasteShield] Created team policy: ' + path.join(dir, '.pasteshield.json') + '\n');
+    assert.equal(res.stderr, '[PasteShield] Not inside a Git checkout: no pre-commit hook installed. Run this again inside your repository.\n');
     assert.equal(fs.existsSync(path.join(dir, '.git')), false);
+  });
+
+  test('init-policy --install-hook puts the hook where git runs it: subfolders, husky, core.hooksPath, worktrees (#34)', async function () {
+    var install = function (cwd) {
+      return withCwd(cwd, function () {
+        return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--install-hook'])); });
+      });
+    };
+    var git = function (dir, argv) { childProcess.execFileSync('git', ['-C', dir].concat(argv)); };
+    var expectHook = async function (cwd, hookFile) {
+      var res = await install(cwd);
+      assert.equal(res.result, 0);
+      assert.match(res.stdout, new RegExp('Installed Git pre-commit secret gate: ' + hookFile.replace(/[.\\/]/g, '\\$&') + '\n$'));
+      assert.match(fs.readFileSync(hookFile, 'utf8'), /# PasteShield zero-cloud staged secret gate/);
+    };
+
+    var plain = tmp('hook-subdir');
+    gitInit(plain);
+    fs.mkdirSync(path.join(plain, 'src'));
+    await expectHook(path.join(plain, 'src'), path.join(plain, '.git', 'hooks', 'pre-commit'));
+
+    var husky = tmp('hook-husky');
+    gitInit(husky);
+    git(husky, ['config', 'core.hooksPath', '.husky/_']);
+    fs.mkdirSync(path.join(husky, '.husky', '_'), { recursive: true });
+    fs.writeFileSync(path.join(husky, '.husky', '_', 'pre-commit'), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n');
+    await expectHook(husky, path.join(husky, '.husky', 'pre-commit'));
+    assert.equal(fs.readFileSync(path.join(husky, '.husky', '_', 'pre-commit'), 'utf8'), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n', 'husky\'s generated hook is left alone');
+
+    var custom = tmp('hook-custom');
+    gitInit(custom);
+    git(custom, ['config', 'core.hooksPath', 'tools/hooks']);
+    await expectHook(custom, path.join(custom, 'tools', 'hooks', 'pre-commit'));
+    assert.equal(fs.existsSync(path.join(custom, '.git', 'hooks', 'pre-commit')), false);
+
+    var main = tmp('hook-main');
+    gitInit(main);
+    git(main, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    var linked = path.join(tmp('hook-linked'), 'wt');
+    git(main, ['worktree', 'add', '-q', linked]);
+    await expectHook(linked, path.join(fs.realpathSync(main), '.git', 'hooks', 'pre-commit'));
   });
 });
 

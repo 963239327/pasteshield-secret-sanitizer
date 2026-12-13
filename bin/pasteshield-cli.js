@@ -287,20 +287,38 @@ function runInitPolicy(opts) {
   }
 
   if (opts.installHook) {
-    var hookDir = path.join(process.cwd(), '.git', 'hooks');
-    if (fs.existsSync(hookDir)) {
-      var hookFile = path.join(hookDir, 'pre-commit');
-      var existing = fs.existsSync(hookFile) ? fs.readFileSync(hookFile, 'utf8') : '';
-      if (existing && existing.indexOf(HOOK_MARKER) === -1) {
-        process.stderr.write('[PasteShield] Kept your existing Git pre-commit hook: ' + hookFile + '\n' +
-          '[PasteShield] Add this line to it to run the secret gate: ' + pinnedCliCommand() + ' pre-commit\n');
-        return 1;
-      }
-      fs.writeFileSync(hookFile, preCommitHookScript(), { mode: 0o755 });
-      process.stdout.write('[PasteShield] Installed Git pre-commit secret gate: ' + hookFile + '\n');
+    var hookFile = gitPreCommitHookPath();
+    if (!hookFile) {
+      process.stderr.write('[PasteShield] Not inside a Git checkout: no pre-commit hook installed. Run this again inside your repository.\n');
+      return 1;
     }
+    var existing = fs.existsSync(hookFile) ? fs.readFileSync(hookFile, 'utf8') : '';
+    if (existing && existing.indexOf(HOOK_MARKER) === -1) {
+      process.stderr.write('[PasteShield] Kept your existing Git pre-commit hook: ' + hookFile + '\n' +
+        '[PasteShield] Add this line to it to run the secret gate: ' + pinnedCliCommand() + ' pre-commit\n');
+      return 1;
+    }
+    fs.mkdirSync(path.dirname(hookFile), { recursive: true });
+    fs.writeFileSync(hookFile, preCommitHookScript(), { mode: 0o755 });
+    process.stdout.write('[PasteShield] Installed Git pre-commit secret gate: ' + hookFile + '\n');
   }
   return 0;
+}
+
+/** The pre-commit file git runs: honours core.hooksPath, subdirectories and linked worktrees (#34). */
+function gitPreCommitHookPath() {
+  var cwd = process.cwd();
+  var hooksDir;
+  try {
+    hooksDir = path.resolve(cwd, childProcess.execSync('git rev-parse --git-path hooks', { cwd: cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim());
+  } catch (_e) {
+    return null;
+  }
+  // husky v9 points core.hooksPath at its generated .husky/_, whose hooks run the user's .husky/<hook>
+  if (path.basename(hooksDir) === '_' && path.basename(path.dirname(hooksDir)) === '.husky') {
+    hooksDir = path.dirname(hooksDir);
+  }
+  return path.join(hooksDir, 'pre-commit');
 }
 
 /** This release, pinned, so a later push to main cannot change what the hook runs (#15). */
