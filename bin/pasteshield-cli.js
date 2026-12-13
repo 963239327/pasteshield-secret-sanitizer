@@ -590,7 +590,9 @@ async function main() {
     printHelp();
     code = 1;
   }
-  process.exit(code);
+  // stdout to a pipe is asynchronous on macOS: exiting at once would cut the output at the 64 KB pipe buffer (#26).
+  process.exitCode = code;
+  process.stdout.write('', function () { process.exit(code); });
 }
 
 if (require.main === module) {

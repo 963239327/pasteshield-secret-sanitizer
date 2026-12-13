@@ -49,6 +49,24 @@ test('CLI sanitize -> vault -> restore round trip through stdin/stdout', functio
   assert.ok(restored.stdout.indexOf('postgres://admin:S3cr3tPass!@192.168.10.25:5432/app') !== -1);
 });
 
+test('CLI output to a pipe is not cut at 64 KB (#26)', function () {
+  var lines = [];
+  for (var i = 0; i < 3000; i++) lines.push('line ' + i + ' ordinary log text with some padding to make it long');
+  lines[2900] = 'GITHUB_TOKEN=ghp_EXAMPLE00000000000000000000000002';
+  var big = lines.join('\n') + '\n';
+  var vaultFile = path.join(SCRATCH, 'big.vault.json');
+  var sanitized = h.runCli(['sanitize', '--vault', vaultFile, '--quiet'], { input: big });
+  assert.equal(sanitized.status, 0);
+  assert.ok(big.length > 150000);
+  assert.equal(sanitized.stdout, big.replace('ghp_EXAMPLE00000000000000000000000002', '<GITHUB_TOKEN_1>'));
+
+  var json = h.runCli(['sanitize', '--json', '--quiet'], { input: big });
+  assert.equal(JSON.parse(json.stdout).totalRedactions, 1);
+
+  var restored = h.runCli(['restore', '--vault', vaultFile, '--quiet'], { input: sanitized.stdout });
+  assert.equal(restored.stdout, big);
+});
+
 test('CLI demo command succeeds cleanly', function () {
   var demo = h.runCli(['demo']);
   assert.equal(demo.status, 0);
