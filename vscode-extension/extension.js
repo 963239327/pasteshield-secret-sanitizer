@@ -16,6 +16,12 @@ var ALL_ACCESS_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/craftleaf-all-ac
 var GLOBAL_VAULT_STORED_KEY = 'pasteshield.vaultStoredInKeychain';
 var GLOBAL_PERSIST_OFFER_KEY = 'pasteshield.persistVaultOffer';
 var PLACEHOLDER_DETECT_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
+var GLOBAL_RESTORE_COUNT_KEY = 'pasteshield.successfulRestores';
+var GLOBAL_RATING_ASK_AT_KEY = 'pasteshield.ratingAskAt';
+var RATING_FIRST_ASK = 3;
+var RATING_LATER_GAP = 20;
+var MARKETPLACE_RATING_URL = 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer&ssr=false#review-details';
+var OPEN_VSX_RATING_URL = 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer/reviews';
 
 function loadWorkspacePolicy() {
   try {
@@ -205,6 +211,7 @@ function activate(context) {
   // the setting is turned off. SecretStorage is only touched once the user has turned the setting on.
   var savedVaultSize = 0;
   var persistOfferShown = false;
+  var milestoneShownThisSession = false;
   var persistedVaultLoaded = false;
 
   function warnVaultNotSaved() {
@@ -294,6 +301,7 @@ function activate(context) {
     if (!targetMilestone) return false;
 
     await context.globalState.update(GLOBAL_MILESTONE_SHOWN_KEY, targetMilestone);
+    milestoneShownThisSession = true;
     var pick = await vscode.window.showInformationMessage(
       'PasteShield has protected ' + nextTotal + ' secrets locally! Need Multi-File AI Context Packs, Git Diff Leak Scans, or Custom Company Regex Rules? Unlock PasteShield Pro ($9 one-time, zero subscription).',
       'Get Pro Key ($9)',
@@ -308,6 +316,29 @@ function activate(context) {
       await context.globalState.update(GLOBAL_MILESTONE_SHOWN_KEY, 999999);
     }
     return true;
+  }
+
+  // After the user has seen Restore work, ask once for a store rating (#38). State stays in globalState: no telemetry.
+  async function maybeAskForRating() {
+    var restores = (Number(context.globalState.get(GLOBAL_RESTORE_COUNT_KEY, 0)) || 0) + 1;
+    await context.globalState.update(GLOBAL_RESTORE_COUNT_KEY, restores);
+    var askAt = Number(context.globalState.get(GLOBAL_RATING_ASK_AT_KEY, RATING_FIRST_ASK));
+    if (!askAt || restores < askAt || milestoneShownThisSession) return;
+    if (!vscode.workspace.getConfiguration('pasteshield').get('ratingPrompt', true)) return;
+    var total = Number(context.globalState.get(GLOBAL_PROTECTED_COUNT_KEY, 0));
+    var pick = await vscode.window.showInformationMessage(
+      'PasteShield has protected ' + total + ' secrets for you. A rating helps other developers find it.',
+      'Rate',
+      'Later',
+      'Never'
+    );
+    // Later (or closing the note) asks once more after 20 more restores; a second Later ends it.
+    var later = pick !== 'Rate' && pick !== 'Never' && askAt === RATING_FIRST_ASK;
+    await context.globalState.update(GLOBAL_RATING_ASK_AT_KEY, later ? restores + RATING_LATER_GAP : 0);
+    if (pick === 'Rate') {
+      var fromMarketplace = /^vscode(-insiders)?$/.test(vscode.env.uriScheme || '');
+      await vscode.env.openExternal(vscode.Uri.parse(fromMarketplace ? MARKETPLACE_RATING_URL : OPEN_VSX_RATING_URL));
+    }
   }
 
   updateStatusBar();
@@ -518,8 +549,8 @@ function activate(context) {
     }
   });
 
-  // Shared implementation for Restore Placeholders (Selection -> Editor -> Clipboard)
-  async function handleRestore(preferClipboard) {
+  // Shared implementation for Restore Placeholders (Selection -> Editor -> Clipboard); true when a real value came back
+  async function restoreOnce(preferClipboard) {
     if (vault.size() === 0) {
       if (!(await offerPersistence())) {
         vscode.window.showWarningMessage('PasteShield: Session vault is currently empty. Sanitize text first during this session.');
@@ -541,7 +572,7 @@ function activate(context) {
           vscode.window.showInformationMessage(
             'PasteShield: Restored ' + selRestored.restoredCount + ' placeholder(s) in selection.'
           );
-          return;
+          return true;
         }
       }
     }
@@ -566,7 +597,7 @@ function activate(context) {
             eb.replace(activeEd.selection, clipRes.restoredText);
           });
         }
-        return;
+        return true;
       }
     }
 
@@ -586,7 +617,7 @@ function activate(context) {
           vscode.window.showInformationMessage(
             'PasteShield: Restored ' + docRes.restoredCount + ' placeholder(s) in active editor.'
           );
-          return;
+          return true;
         }
       }
     }
@@ -599,12 +630,16 @@ function activate(context) {
         vscode.window.showInformationMessage(
           'PasteShield: Restored ' + fallbackClip.restoredCount + ' original value(s) inside your clipboard.'
         );
-        return;
+        return true;
       }
     }
 
     if (await offerPersistence()) return;
     vscode.window.showInformationMessage('PasteShield: No matching session vault placeholders (<..._1>) found in selection, editor, or clipboard.');
+  }
+
+  async function handleRestore(preferClipboard) {
+    if (await restoreOnce(preferClipboard)) await maybeAskForRating();
   }
 
   // 3. Restore Placeholders from Session Vault
@@ -635,6 +670,7 @@ function activate(context) {
         'PasteShield: Pasted AI reply & auto-unmasked ' + restored.restoredCount + ' vaulted secret(s) locally!'
       );
     }
+    if (restored.restoredCount > 0) await maybeAskForRating();
   });
 
   // 3d. Initialize Team .pasteshield.json Policy & Git Pre-Commit Hook

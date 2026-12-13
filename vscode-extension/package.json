@@ -219,6 +219,11 @@
           "default": false,
           "description": "Keep the session vault's placeholder mappings in your OS keychain (VS Code SecretStorage) so Restore still works after a reload or restart. Off by default: mappings then live only in memory. Never written to settings, files or the network."
         },
+        "pasteshield.ratingPrompt": {
+          "type": "boolean",
+          "default": true,
+          "description": "After your 3rd successful Restore, ask once whether you would rate PasteShield in the store you installed it from. Stored only in VS Code's local state; no telemetry or network call."
+        },
         "pasteshield.chat.restoreReplies": {
           "type": "boolean",
           "default": true,

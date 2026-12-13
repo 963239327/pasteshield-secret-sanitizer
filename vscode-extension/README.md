@@ -83,6 +83,7 @@ Live Interactive Browser Playground & Pro Keys: [https://963239327.github.io/cra
 - **Zero Runtime Dependencies**: Pure auditable JavaScript (`extension.js` + `sanitizer-core.js`). No `node_modules` supply-chain surface.
 - **100% Local Secret Vault**: Your code, `.env` values, and placeholder mappings stay on your machine and are NEVER transmitted anywhere (only your Gumroad license string is verified when activating Pro). By default the mappings live only in the extension host's memory and vanish on reload.
 - **Optional Keychain Vault (`pasteshield.persistVault`)**: Turn it on (or answer **Yes** when Restore meets placeholders from an earlier session) and the mappings are also kept in your OS keychain through VS Code's SecretStorage, per workspace, so `<OPENAI_KEY_1>` in yesterday's AI chat still restores after a restart. Saved mappings expire after `pasteshield.persistVaultHours` (default 24); **Clear Session Vault** or turning the setting off deletes them. Never written to settings, files or the network.
+- **One rating ask, no telemetry**: after your 3rd successful Restore, PasteShield asks once whether you would rate it (Rate, Later, Never; Later asks once more after 20 more restores). Turn it off with `pasteshield.ratingPrompt`.
 
 ---
 

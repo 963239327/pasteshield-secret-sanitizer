@@ -83,6 +83,7 @@ function createVscode(setup) {
     hoverProviders: hoverProviders,
     clipboard: clipboard,
     env: {
+      uriScheme: setup.uriScheme,
       clipboard: {
         readText: async function () { return clipboard.text; },
         writeText: async function (value) { clipboard.text = value; }

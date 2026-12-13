@@ -422,6 +422,105 @@ test('restore from clipboard: restores the clipboard first and offers to paste i
   assert.match(app.vscode.shown.info.pop(), /No matching session vault placeholders/);
 });
 
+var RESTORES_KEY = 'pasteshield.successfulRestores';
+var RATING_KEY = 'pasteshield.ratingAskAt';
+
+/** Answers `pick` to the rating ask and nothing to the other notes of the next `n` dialogs. */
+function answerRating(app, pick, n) {
+  for (var i = 0; i < (n || 3); i++) {
+    app.vscode.answers.info.push(function (msg) { return /A rating helps/.test(msg) ? pick : undefined; });
+  }
+}
+
+async function restoreClipboard(app, token) {
+  app.vscode.window.activeTextEditor = undefined;
+  app.vscode.clipboard.text = 'reply ' + token;
+  await app.vscode.run('pasteshield.restorePlaceholders');
+}
+
+function ratingAsks(app) {
+  return app.vscode.shown.info.filter(function (m) { return /A rating helps/.test(m); });
+}
+
+test('rating ask: once at the 3rd restore; Later asks once more after 20 more restores', async function () {
+  var app = await start(undefined, { globalState: NO_OFFER });
+  var token = await vaultSecret(app);
+  await restoreClipboard(app, token);
+  await restoreClipboard(app, '<UNKNOWN_9>');
+  await restoreClipboard(app, token);
+  assert.equal(app.context.store.get(RESTORES_KEY), 2);
+  assert.deepEqual(ratingAsks(app), []);
+
+  answerRating(app, 'Later');
+  await restoreClipboard(app, token);
+  assert.deepEqual(ratingAsks(app), ['PasteShield has protected 1 secrets for you. A rating helps other developers find it.']);
+  assert.equal(app.context.store.get(RATING_KEY), 23);
+  assert.deepEqual(app.vscode.shown.external, []);
+
+  for (var i = 4; i < 23; i++) await restoreClipboard(app, token);
+  assert.equal(ratingAsks(app).length, 1);
+  answerRating(app, 'Later');
+  await restoreClipboard(app, token);
+  assert.equal(ratingAsks(app).length, 2);
+  assert.equal(app.context.store.get(RATING_KEY), 0);
+  await restoreClipboard(app, token);
+  assert.equal(ratingAsks(app).length, 2);
+});
+
+test('rating ask: Never ends it; closing the note counts as Later; the setting turns it off', async function () {
+  var never = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 2 }, NO_OFFER) });
+  var token = await vaultSecret(never);
+  answerRating(never, 'Never');
+  await restoreClipboard(never, token);
+  assert.equal(never.context.store.get(RATING_KEY), 0);
+  await restoreClipboard(never, token);
+  assert.equal(ratingAsks(never).length, 1);
+
+  var closed = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 9 }, NO_OFFER) });
+  await restoreClipboard(closed, await vaultSecret(closed));
+  assert.equal(closed.context.store.get(RATING_KEY), 30);
+
+  var off = await start({ config: { ratingPrompt: false } }, { globalState: Object.assign({ [RESTORES_KEY]: 2 }, NO_OFFER) });
+  await restoreClipboard(off, await vaultSecret(off));
+  assert.deepEqual(ratingAsks(off), []);
+  assert.equal(off.context.store.get(RATING_KEY), undefined);
+});
+
+test('rating ask: Rate opens the store the host installs from', async function () {
+  var cases = [
+    ['vscode', 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer&ssr=false#review-details'],
+    ['vscode-insiders', 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer&ssr=false#review-details'],
+    ['cursor', 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer/reviews'],
+    [undefined, 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer/reviews']
+  ];
+  for (var c of cases) {
+    var app = await start({ uriScheme: c[0] }, { globalState: Object.assign({ [RESTORES_KEY]: 2 }, NO_OFFER) });
+    var token = await vaultSecret(app);
+    answerRating(app, 'Rate');
+    await restoreClipboard(app, token);
+    assert.deepEqual(app.vscode.shown.external, [c[1]], String(c[0]));
+    assert.equal(app.context.store.get(RATING_KEY), 0);
+  }
+});
+
+test('rating ask: skipped in a session that showed the Pro milestone; paste & unmask counts', async function () {
+  var app = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 2, [COUNT_KEY]: 9 }, NO_OFFER) });
+  var token = await vaultSecret(app);
+  assert.equal(app.context.store.get(MILESTONE_KEY), 10);
+  await restoreClipboard(app, token);
+  assert.equal(app.context.store.get(RESTORES_KEY), 3);
+  assert.deepEqual(ratingAsks(app), []);
+
+  var paste = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 2 }, NO_OFFER) });
+  var pasteToken = await vaultSecret(paste);
+  paste.vscode.window.activeTextEditor = fv.createEditor('', [0, 0]);
+  paste.vscode.clipboard.text = 'reply ' + pasteToken;
+  answerRating(paste, 'Never');
+  await paste.vscode.run('pasteshield.pasteAndRestoreClipboard');
+  assert.equal(ratingAsks(paste).length, 1);
+  assert.equal(paste.context.store.get(RATING_KEY), 0);
+});
+
 test('paste & auto-unmask: needs an editor and clipboard text, restores known placeholders', async function () {
   var app = await start();
   await app.vscode.run('pasteshield.pasteAndRestoreClipboard');
