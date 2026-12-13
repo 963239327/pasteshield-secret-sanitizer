@@ -2,8 +2,10 @@
 // Layout check for the PasteShield playground page (963239327/craftleaf-studio extensions/pasteshield/, #23).
 // Muted headless Chromium at phone, landscape and desktop sizes, in English and Chinese: the page must not
 // scroll sideways, and every header control must sit inside the viewport (and inside its scroll box), be at
-// least 24×24 px, be the element hit at its centre and keep its label on one line. The 中文 / EN toggle is
-// tapped and must switch the page to Chinese.
+// least 24×24 px, be the element hit at its centre and keep its label on one line. No visible element may
+// run past the right edge of the screen unless it sits in a sideways scroller (#30). The 中文 / EN toggle is
+// tapped and must switch the page to Chinese and set <html lang>, and back (#29); in both languages every text
+// field needs an accessible name that is not its placeholder (#29).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -19,9 +21,9 @@ const url = fs.existsSync(arg) ? pathToFileURL(arg).href : arg;
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 
-function measure() {
-  const out = { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, controls: [] };
-  const vw = window.innerWidth;
+// Mobile emulation widens innerWidth to the content, so overflow is measured against the width we set.
+function measure(vw) {
+  const out = { scrollWidth: document.documentElement.scrollWidth, lang: document.documentElement.lang, controls: [], overflow: [], placeholders: [] };
   const vh = window.innerHeight;
   for (const el of document.querySelectorAll('.navbar a, .navbar button')) {
     const r = el.getBoundingClientRect();
@@ -50,6 +52,20 @@ function measure() {
     if (lines.size > 1) problems.push('label wraps onto ' + lines.size + ' lines');
     if (problems.length) out.controls.push(`"${label}": ${problems.join(', ')}`);
   }
+  const scrolls = (el) => {
+    for (let box = el.parentElement; box && box !== document.body; box = box.parentElement) {
+      if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(box).overflowX)) return true;
+    }
+    return false;
+  };
+  for (const el of document.body.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || r.right <= vw + 0.5 || el.closest('.sr-only')) continue;
+    if (getComputedStyle(el).visibility === 'hidden' || scrolls(el)) continue;
+    if (el.parentElement && el.parentElement.getBoundingClientRect().right > vw + 0.5) continue;
+    out.overflow.push(`<${el.tagName.toLowerCase()}> "${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}" ends at ${Math.round(r.right)} px`);
+  }
+  for (const el of document.querySelectorAll('input[placeholder], textarea[placeholder]')) out.placeholders.push(el.placeholder);
   return out;
 }
 
@@ -70,11 +86,22 @@ try {
           continue;
         }
       }
-      const m = await page.evaluate(measure);
+      const m = await page.evaluate(measure, width);
       const where = `${width}×${height} ${lang}`;
-      if (m.scrollWidth > m.innerWidth) failures.push(`${where}: page scrolls sideways (${m.scrollWidth} > ${m.innerWidth})`);
+      if (m.scrollWidth > width) failures.push(`${where}: page scrolls sideways (${m.scrollWidth} > ${width})`);
       for (const c of m.controls) failures.push(`${where}: ${c}`);
+      for (const o of m.overflow) failures.push(`${where}: runs off the screen: ${o}`);
+      if (!m.lang.startsWith(lang)) failures.push(`${where}: <html lang="${m.lang}">`);
+      for (const line of (await page.locator('body').ariaSnapshot()).split('\n')) {
+        const box = /^\s*- textbox(?: "((?:[^"\\]|\\.)*)")?/.exec(line);
+        if (!box) continue;
+        if (!box[1]) failures.push(`${where}: text field with no accessible name: ${line.trim().slice(0, 60)}`);
+        else if (m.placeholders.includes(box[1])) failures.push(`${where}: text field named only by its placeholder "${box[1]}"`);
+      }
     }
+    await page.locator('#langToggleBtn').click({ timeout: 3000 }).catch(() => {});
+    const back = await page.evaluate(() => document.documentElement.lang);
+    if (back !== 'en') failures.push(`${width}×${height}: <html lang="${back}"> after switching back to English`);
     await context.close();
   }
 } finally {
@@ -85,4 +112,4 @@ if (failures.length) {
   console.error(`❌ playground layout: ${failures.length} problem(s) on ${url}\n  ` + failures.join('\n  '));
   process.exit(1);
 }
-console.log(`✅ playground layout: header fits at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese (${url})`);
+console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese (${url})`);
