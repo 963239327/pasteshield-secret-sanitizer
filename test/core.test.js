@@ -184,6 +184,27 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(vault.sanitize(res.sanitizedText, { entropyDetection: false, redactEmails: false }).sanitizedText, res.sanitizedText);
   });
 
+  test('redacts a password given as the first option after the command (#28)', function () {
+    var vault = Core.createVault();
+    var input = [
+      'mysql -pEXAMPLEpw21 app',
+      'mysqldump -p"EXAMPLEpw22" app',
+      'mongosh -p EXAMPLEpw23',
+      'redis-cli -a EXAMPLEpw24 ping',
+      'smbclient -U alice%EXAMPLEpw25 //fs/share'
+    ].join('\n');
+    var res = vault.sanitize(input, { entropyDetection: false });
+    assert.equal(res.sanitizedText, [
+      'mysql -p<CLI_PASSWORD_1> app',
+      'mysqldump -p"<CLI_PASSWORD_2>" app',
+      'mongosh -p <CLI_PASSWORD_3>',
+      'redis-cli -a <CLI_PASSWORD_4> ping',
+      'smbclient -U alice%<CLI_PASSWORD_5> //fs/share'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    assert.equal(Core.createVault().sanitize('mysql -p app\nmongosh -p --quiet').sanitizedText, 'mysql -p app\nmongosh -p --quiet');
+  });
+
   test('leaves password prompts, stdin, variables, ports and database names after -p alone (#28)', function () {
     var input = [
       'mysql -u root -p app',

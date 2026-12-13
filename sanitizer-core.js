@@ -199,16 +199,16 @@
   // escaped with '\', or at '|', ';' or '&'.
   var CLI_PASSWORD_RES = [
     // mysql family: only the attached -pVALUE; a separate word after -p is the database name
-    /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t]-p['"]?)([^\s'"]+)/g,
+    /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?-p['"]?)([^\s'"]+)/g,
     // registry logins (--password-stdin never matches: '-' follows --password)
     /(\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry)[ \t]+login\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     // MongoDB shells and tools, redis-cli -a / --pass
-    /(\b(?:mongosh|mongo|mongodump|mongorestore|mongoexport|mongoimport|mongostat|mongotop)[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
-    /(\bredis-cli[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-a|--pass)[ \t]+['"]?)([^\s'"]+)/g,
+    /(\b(?:mongosh|mongo|mongodump|mongorestore|mongoexport|mongoimport|mongostat|mongotop)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\bredis-cli[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-a|--pass)[ \t]+['"]?)([^\s'"]+)/g,
     // sshpass -p must come before the command it runs, so `ssh -p 2222` is a port
     /(\bsshpass(?:[ \t]+-[vVeh])*[ \t]+-p[ \t]*['"]?)([^\s'"]+)/g,
     // smbclient -U user%password
-    /(\bsmbclient[ \t](?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
+    /(\bsmbclient[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
     // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
     /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g
   ];
