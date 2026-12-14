@@ -1078,6 +1078,27 @@ test('calls, members of code objects and same-named variables after a secret nam
   assert.equal(values.sanitizedText, 'DB_PASSWORD=<ENV_SECRET_2>\nPASSWORD=<ENV_SECRET_3>\nsecret = "<ENV_SECRET_1>"');
 });
 
+test('secrets in XML elements and key/name + value attributes are redacted and restored; look-alikes stay (#46)', async function () {
+  var secrets = [
+    '<server><username>deploy</username><password>Mvn_Pw_7c4e91</password></server>',
+    '<add key="ApiKey" value="Net_Key_5d2a8f" />', '<entry key="db.password">Props_Pw_3b6e</entry>',
+    "<property name='password' value='Spring_Pw_8a1c'/>", '<client_secret>Oauth_Sec_2f9d</client_secret>'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets, { redactEmails: false });
+  assert.equal(res.countsByCategory.ENV_SECRET, 5);
+  assert.doesNotMatch(res.sanitizedText, /_Pw_|_Key_|_Sec_/);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  assert.equal(Core.createVault().sanitize(res.sanitizedText).sanitizedText, res.sanitizedText);
+  var lookAlikes = [
+    '<password>${env.MVN_PASSWORD}</password>', '<passwordPolicy>strict-mode</passwordPolicy>',
+    '<add key="Theme" value="dark-mode" />', '<add key="TokenLifetime" value="3600000" />', '<input name="password" value="">'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(lookAlikes).sanitizedText, lookAlikes);
+  var report = (await proVault()).buildSecretAuditReport([{ path: 'settings.xml', content: lookAlikes + '\n' + secrets }]);
+  assert.deepEqual(report.findings.map(function (f) { return f.line; }), [6, 7, 8, 9, 10]);
+});
+
 test('look-alikes of provider tokens stay untouched (#18)', function () {
   var text = [
     'id 123e4567-e89b-12d3-a456-426614174000',

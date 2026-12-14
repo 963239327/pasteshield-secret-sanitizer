@@ -723,6 +723,29 @@
       /\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AIza[A-Za-z0-9_-]{35}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{32,})\b/g
     );
 
+    // 11e. XML config (#46): <password>v</password>, <add key="ApiKey" value="v"/>, <entry key="db.password">v</entry>.
+    // The name must end in a secret word, so <passwordPolicy> or key="TokenLifetime" stay.
+    var xmlName = '[\\w.:-]*?(?:secret|password|passphrase|passwd|pwd|api[_-]?key|(?:private|access|signing|encryption|master)[_-]?key|token)';
+    var xmlValue = function (full, head, secretVal, tail) {
+      if (isSkippableEnvValue(secretVal)) return full;
+      return head + recordMatch('ENV_SECRET', secretVal) + tail;
+    };
+    text = text.replace(new RegExp('(<(' + xmlName + ')(?:\\s[^<>]{0,300})?>)([^<\\r\\n]+)(</\\2>)', 'gi'), function (full, head, tag, val, tail) {
+      return xmlValue(full, head, val, tail);
+    });
+    text = text.replace(
+      new RegExp('(<[\\w:.-]+[^<>]{0,300}?\\s(?:key|name)=(["\'])' + xmlName + '\\2[^<>]{0,300}?\\svalue=(["\']))([^"\'<>\\r\\n]+)(\\3)', 'gi'),
+      function (full, head, q1, q2, val, tail) {
+        return xmlValue(full, head, val, tail);
+      }
+    );
+    text = text.replace(
+      new RegExp('(<([\\w:.-]+)[^<>]{0,300}?\\s(?:key|name)=(["\'])' + xmlName + '\\3[^<>]{0,300}>)([^<\\r\\n]+)(</\\2>)', 'gi'),
+      function (full, head, tag, q, val, tail) {
+        return xmlValue(full, head, val, tail);
+      }
+    );
+
     // 12. Keys with no known prefix (#24): a random-looking token of 20+ characters in a value position —
     // a whole quoted string, or the value after `name =` / `name:` / `Header: [Token]`.
     if (options.entropyDetection !== false) {
