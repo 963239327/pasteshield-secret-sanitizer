@@ -163,13 +163,13 @@ test('the command line: check passes, a bad command prints usage', async functio
   assert.match(usage.stderr, /usage:/);
 });
 
-test('the npm package ships only the CLI, the MCP server and the core (#12)', function () {
+test('the npm package ships only the CLI, the agent hooks, the MCP server and the core (#12, #64)', function () {
   var res = childProcess.spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: h.ROOT, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   var pack = JSON.parse(res.stdout)[0];
   assert.equal(pack.name, 'pasteshield');
   assert.deepEqual(pack.files.map(function (f) { return f.path; }).sort(),
-    ['LICENSE', 'README.md', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js', 'package.json', 'sanitizer-core.js']);
+    ['LICENSE', 'README.md', 'bin/pasteshield-cli.js', 'bin/pasteshield-hook.js', 'bin/pasteshield-mcp.js', 'package.json', 'sanitizer-core.js']);
 });
 
 test('the README one-click MCP install links run the same command as its JSON block (#42)', function () {

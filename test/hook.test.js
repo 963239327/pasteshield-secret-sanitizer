@@ -1,0 +1,363 @@
+'use strict';
+
+// Agent hooks for Claude Code and Cursor (#64): recorded hook events in, host-format answers out.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+
+var h = require('./helpers/harness');
+var Core = require('../sanitizer-core');
+var hook = require('../bin/pasteshield-hook');
+
+var SCRATCH = h.scratchDir('hook');
+var OPENAI = 'sk-proj-EXAMPLE000000000000000000000001';
+var GITHUB = 'ghp_EXAMPLE00000000000000000000000001';
+var ENV_FILE = 'OPENAI_API_KEY=' + OPENAI + '\nNOTE=<OPENAI_KEY_1> is a literal\n';
+var PINNED = 'npx --yes pasteshield@' + Core.VERSION;
+
+function tmp(label) {
+  return fs.mkdtempSync(path.join(SCRATCH, label + '-'));
+}
+
+/** Runs fn with a fresh agent vault directory; fn gets the directory. */
+function withAgentDir(fn) {
+  var dir = tmp('agent');
+  return h.withEnv({ PASTESHIELD_AGENT_DIR: dir }, function () { return fn(dir); });
+}
+
+function claude(name, fields) {
+  return Object.assign({ session_id: 'sess-1', cwd: '/repo', hook_event_name: name }, fields);
+}
+
+function cursor(name, fields) {
+  return Object.assign({ conversation_id: 'conv-1', cursor_version: '1.7.2', hook_event_name: name }, fields);
+}
+
+function readEnvOutput(opts) {
+  return hook.handleHookEvent(claude('PostToolUse', {
+    tool_name: 'Read',
+    tool_input: { file_path: '/repo/.env' },
+    tool_response: { type: 'text', file: { filePath: '/repo/.env', content: ENV_FILE, numLines: 2 } }
+  }), opts || {});
+}
+
+test.describe('Claude Code events', function () {
+  test('a Read of .env reaches the model with placeholders only; a literal placeholder keeps its number', function () {
+    return withAgentDir(function (dir) {
+      var out = readEnvOutput().hookSpecificOutput;
+      assert.equal(out.hookEventName, 'PostToolUse');
+      assert.deepEqual(out.updatedToolOutput, {
+        type: 'text',
+        file: { filePath: '/repo/.env', content: 'OPENAI_API_KEY=<OPENAI_KEY_2>\nNOTE=<OPENAI_KEY_1> is a literal\n', numLines: 2 }
+      });
+      assert.match(out.additionalContext, /masked 1 secret \(OPENAI_KEY\)/);
+      var vaultFile = path.join(dir, 'sess-1.json');
+      assert.equal(fs.statSync(vaultFile).mode & 0o777, 0o600);
+      assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+      // The same secret keeps its placeholder for the whole session; nothing new means the vault is not rewritten.
+      var before = fs.readFileSync(vaultFile, 'utf8');
+      assert.equal(readEnvOutput().hookSpecificOutput.updatedToolOutput.file.content.indexOf('<OPENAI_KEY_2>'), 15);
+      assert.equal(fs.readFileSync(vaultFile, 'utf8'), before);
+    });
+  });
+
+  test('clean tool output, Bash output with two secrets and MCP content blocks', function () {
+    return withAgentDir(function () {
+      assert.equal(hook.handleHookEvent(claude('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: 'ok', stderr: '', interrupted: false } }), {}), null);
+      var bash = hook.handleHookEvent(claude('PostToolUse', {
+        tool_name: 'Bash',
+        tool_response: { stdout: 'token ' + GITHUB + ' key ' + OPENAI, stderr: '', interrupted: false, isImage: false }
+      }), {}).hookSpecificOutput;
+      assert.deepEqual(bash.updatedToolOutput, { stdout: 'token <GITHUB_TOKEN_1> key <OPENAI_KEY_1>', stderr: '', interrupted: false, isImage: false });
+      assert.match(bash.additionalContext, /2 secrets \(OPENAI_KEY, GITHUB_TOKEN\)/);
+      var mcp = hook.handleHookEvent(claude('PostToolUse', {
+        tool_name: 'mcp__db__query',
+        tool_response: [{ type: 'text', text: 'conn ' + GITHUB }]
+      }), {}).hookSpecificOutput;
+      assert.deepEqual(mcp.updatedToolOutput, [{ type: 'text', text: 'conn <GITHUB_TOKEN_1>' }]);
+    });
+  });
+
+  test('edits and writes get the real values back; unknown placeholders are named, not invented', function () {
+    return withAgentDir(function () {
+      readEnvOutput();
+      var edit = hook.handleHookEvent(claude('PreToolUse', {
+        tool_name: 'MultiEdit',
+        tool_input: { file_path: '/repo/<OPENAI_KEY_2>.env', edits: [{ old_string: 'OPENAI_API_KEY=<OPENAI_KEY_2>', new_string: 'KEY=<OPENAI_KEY_2>', replace_all: false }] }
+      }), {}).hookSpecificOutput;
+      assert.equal(edit.hookEventName, 'PreToolUse');
+      assert.equal(edit.permissionDecision, undefined, 'the user\'s permission prompt still decides');
+      assert.deepEqual(edit.updatedInput, {
+        file_path: '/repo/<OPENAI_KEY_2>.env',
+        edits: [{ old_string: 'OPENAI_API_KEY=' + OPENAI, new_string: 'KEY=' + OPENAI, replace_all: false }]
+      });
+      assert.equal(edit.additionalContext, undefined);
+
+      var mixed = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Write', tool_input: { content: '<OPENAI_KEY_2> <OPENAI_KEY_1>' } }), {}).hookSpecificOutput;
+      assert.equal(mixed.updatedInput.content, OPENAI + ' <OPENAI_KEY_1>');
+      assert.match(mixed.additionalContext, /no saved value for <OPENAI_KEY_1>/);
+
+      var onlyUnknown = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Edit', tool_input: { old_string: 'a', new_string: '<DB_URI_9>' } }), {}).hookSpecificOutput;
+      assert.equal(onlyUnknown.updatedInput, undefined);
+      assert.match(onlyUnknown.additionalContext, /<DB_URI_9>/);
+
+      assert.equal(hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Edit', tool_input: { old_string: 'a', new_string: 'b' } }), {}), null);
+      assert.equal(hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Read', tool_input: { file_path: '/x' } }), {}), null);
+    });
+  });
+
+  test('shell commands are restored only with --restore-shell; no vault means nothing to restore', function () {
+    return withAgentDir(function () {
+      var call = claude('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'curl -H "Authorization: <OPENAI_KEY_2>" https://example.com' } });
+      assert.equal(hook.handleHookEvent(call, { restoreShell: true }), null, 'no vault for this session yet');
+      readEnvOutput();
+      assert.equal(hook.handleHookEvent(call, {}), null);
+      assert.equal(hook.handleHookEvent(call, { restoreShell: true }).hookSpecificOutput.updatedInput.command,
+        'curl -H "Authorization: ' + OPENAI + '" https://example.com');
+    });
+  });
+
+  test('a prompt with a secret is stopped with a masked copy whose placeholders later restore', function () {
+    return withAgentDir(function () {
+      assert.equal(hook.handleHookEvent(claude('UserPromptSubmit', { prompt: 'refactor the parser' }), {}), null);
+      assert.equal(hook.handleHookEvent(claude('UserPromptSubmit', {}), {}), null);
+      var blocked = hook.handleHookEvent(claude('UserPromptSubmit', { prompt: 'deploy with ' + GITHUB }), {});
+      assert.equal(blocked.decision, 'block');
+      assert.match(blocked.reason, /1 secret \(GITHUB_TOKEN\)/);
+      assert.ok(blocked.reason.endsWith('\n\ndeploy with <GITHUB_TOKEN_1>'));
+      assert.equal(blocked.reason.indexOf(GITHUB), -1);
+      assert.deepEqual(blocked.hookSpecificOutput, { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true });
+      var write = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Write', tool_input: { content: 'T=<GITHUB_TOKEN_1>' } }), {});
+      assert.equal(write.hookSpecificOutput.updatedInput.content, 'T=' + GITHUB);
+    });
+  });
+
+  test('SessionEnd deletes the session vault and vaults older than 7 days; other events are ignored', function () {
+    return withAgentDir(function (dir) {
+      readEnvOutput();
+      fs.writeFileSync(path.join(dir, 'old.json'), '{}');
+      fs.writeFileSync(path.join(dir, 'recent.json'), '{}');
+      fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+      var old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+      fs.utimesSync(path.join(dir, 'old.json'), old, old);
+      fs.utimesSync(path.join(dir, 'notes.txt'), old, old);
+      assert.equal(hook.handleHookEvent(claude('SessionEnd', { reason: 'other' }), {}), null);
+      assert.deepEqual(fs.readdirSync(dir).sort(), ['notes.txt', 'recent.json']);
+      assert.equal(hook.handleHookEvent(claude('Stop', {}), {}), null);
+    });
+  });
+
+  test('pruning with no vault directory is a no-op', function () {
+    return h.withEnv({ PASTESHIELD_AGENT_DIR: path.join(SCRATCH, 'missing') }, function () {
+      hook.pruneOldVaults(Date.now());
+      assert.equal(fs.existsSync(path.join(SCRATCH, 'missing')), false);
+    });
+  });
+
+  test('a 1 MB tool output is masked in linear time', function () {
+    return withAgentDir(function () {
+      var line = 'INFO request served in 12 ms by worker-7 for tenant acme with status 200 and no secrets at all\n';
+      var big = line.repeat(Math.ceil(1048576 / line.length)) + 'GITHUB_TOKEN=' + GITHUB + '\n';
+      var started = Date.now();
+      var out = hook.handleHookEvent(claude('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: big, stderr: '' } }), {});
+      assert.ok(Date.now() - started < 5000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(out.hookSpecificOutput.updatedToolOutput.stdout.endsWith('GITHUB_TOKEN=<GITHUB_TOKEN_1>\n'));
+    });
+  });
+});
+
+test.describe('Cursor events', function () {
+  test('beforeSubmitPrompt stops a prompt with a secret and shows the masked copy', function () {
+    assert.deepEqual(hook.handleHookEvent(cursor('beforeSubmitPrompt', { prompt: 'hello' }), { host: 'cursor' }), { continue: true });
+    var stop = hook.handleHookEvent(cursor('beforeSubmitPrompt', { prompt: 'use ' + GITHUB }), { host: 'cursor' });
+    assert.equal(stop.continue, false);
+    assert.ok(stop.user_message.endsWith('\n\nuse <GITHUB_TOKEN_1>'));
+    assert.equal(stop.user_message.indexOf(GITHUB), -1);
+  });
+
+  test('beforeReadFile denies a file with secrets, naming the file and categories but never the values', function () {
+    var deny = hook.handleHookEvent(cursor('beforeReadFile', { file_path: '/repo/config/.env', content: ENV_FILE }), {});
+    assert.equal(deny.permission, 'deny');
+    assert.match(deny.user_message, /kept \.env from the agent: it contains 1 secret \(OPENAI_KEY\)/);
+    assert.equal(deny.user_message.indexOf(OPENAI), -1);
+    assert.match(hook.handleHookEvent(cursor('beforeReadFile', { content: ENV_FILE }), {}).user_message, /kept this file/);
+    assert.deepEqual(hook.handleHookEvent(cursor('beforeReadFile', { file_path: '/repo/a.js' }), {}), { permission: 'allow' });
+    assert.deepEqual(hook.handleHookEvent(cursor('stop', {}), { host: 'cursor' }), {});
+  });
+
+  test('Claude entries that Cursor imports pass through in Cursor\'s shape (no double blocking)', function () {
+    var asClaude = { host: 'claude' };
+    assert.deepEqual(hook.handleHookEvent(cursor('beforeSubmitPrompt', { prompt: 'use ' + GITHUB }), asClaude), { continue: true });
+    ['preToolUse', 'beforeReadFile', 'beforeTabFileRead', 'beforeShellExecution', 'beforeMCPExecution', 'subagentStart'].forEach(function (name) {
+      assert.deepEqual(hook.handleHookEvent(cursor(name, { content: ENV_FILE }), asClaude), { permission: 'allow' }, name);
+    });
+    assert.deepEqual(hook.handleHookEvent({ hook_event_name: 'postToolUse', tool_output: OPENAI }, asClaude), {});
+    assert.deepEqual(hook.handleHookEvent({ cursor_version: '1.7.2' }, asClaude), {});
+    // A Cursor entry never answers a Claude Code event.
+    assert.equal(hook.handleHookEvent(claude('UserPromptSubmit', { prompt: GITHUB }), { host: 'cursor' }), null);
+    assert.equal(hook.isCursorEvent({}), false);
+  });
+});
+
+test.describe('helpers', function () {
+  test('vault file names are safe and per session', function () {
+    return h.withEnv({ PASTESHIELD_AGENT_DIR: undefined, HOME: SCRATCH }, function () {
+      assert.equal(hook.vaultFileFor('../../etc/x'), path.join(SCRATCH, '.pasteshield', 'agent', '______etc_x.json'));
+      assert.equal(path.basename(hook.vaultFileFor('')), 'default.json');
+    });
+  });
+
+  test('mapStrings keeps paths, names and non-strings', function () {
+    var up = function (s) { return s.toUpperCase(); };
+    assert.deepEqual(
+      hook.mapStrings({ path: 'a', filenames: ['b'], text: 'c', list: ['d', null, 3, true], nested: { type: 'e', content: 'f' } }, up),
+      { path: 'a', filenames: ['b'], text: 'C', list: ['D', null, 3, true], nested: { type: 'e', content: 'F' } }
+    );
+  });
+
+  test('reserveLiteralPlaceholders never lowers a counter and skips known placeholders', function () {
+    var vault = Core.createVault();
+    vault.sanitize('k=' + GITHUB);
+    hook.reserveLiteralPlaceholders(vault, '<GITHUB_TOKEN_1> <DB_URI_3> <DB_URI_2>');
+    assert.deepEqual(Object.assign({}, vault.categoryCounters), { GITHUB_TOKEN: 1, DB_URI: 3 });
+  });
+
+  test('withLock: one holder at a time, stale locks are broken, a live lock times out', function () {
+    var file = path.join(tmp('lock'), 'v.json');
+    assert.equal(hook.withLock(file, function () { return fs.existsSync(file + '.lock'); }), true);
+    assert.equal(fs.existsSync(file + '.lock'), false);
+    fs.mkdirSync(file + '.lock');
+    assert.throws(function () { hook.withLock(file, function () {}, 30); }, /vault is locked/);
+    var old = new Date(Date.now() - 60000);
+    fs.utimesSync(file + '.lock', old, old);
+    assert.equal(hook.withLock(file, function () { return 'ran'; }, 0), 'ran');
+    assert.throws(function () { hook.withLock(path.join(SCRATCH, 'no', 'such', 'v.json'), function () {}); }, /ENOENT/);
+    assert.equal(hook.lockAge(path.join(SCRATCH, 'nothing-here')), 0);
+  });
+
+  test('hookFlags reads the action, host and options in any order', function () {
+    assert.deepEqual(hook.hookFlags(['install', '--cursor', '--project', '--restore-shell', 'extra']),
+      { action: 'install', host: 'cursor', project: true, restoreShell: true });
+    assert.deepEqual(hook.hookFlags(['claude']), { action: '', host: 'claude', project: false, restoreShell: false });
+    assert.equal(hook.hookFlags(['uninstall', '--claude']).action, 'uninstall');
+  });
+
+  test('hookCommand: project configs pin the release; user configs prefer a global pasteshield', function () {
+    var bin = tmp('bin');
+    fs.writeFileSync(path.join(bin, 'pasteshield'), '');
+    return h.withEnv({ PATH: '' + path.delimiter + bin }, function () {
+      assert.equal(hook.hookCommand('claude', { project: false, restoreShell: true }), 'pasteshield hook claude --restore-shell');
+      assert.equal(hook.hookCommand('cursor', { project: true }), PINNED + ' hook cursor');
+    }).then(function () {
+      return h.withEnv({ PATH: undefined }, function () {
+        assert.equal(hook.hookCommand('claude', {}), PINNED + ' hook claude');
+      });
+    });
+  });
+
+  test('updateConfig keeps foreign hooks and odd shapes as they are', function () {
+    var config = { hooks: { Stop: 'not-a-list', PreToolUse: [null, { matcher: 'X' }, { hooks: [{ command: 'pasteshield hook claude' }] }] } };
+    assert.deepEqual(hook.updateConfig(config, 'claude', null), { hooks: { Stop: 'not-a-list', PreToolUse: [null, { matcher: 'X' }] } });
+    assert.deepEqual(hook.updateConfig({ version: 2, hooks: { beforeReadFile: [{}, { command: 'pasteshield@1.0.0 hook cursor' }] } }, 'cursor', null),
+      { version: 2, hooks: { beforeReadFile: [{}] } });
+    assert.deepEqual(hook.updateConfig({ hooks: { Stop: { odd: true } } }, 'claude', { Stop: { hooks: [] } }), { hooks: { Stop: [{ odd: true }, { hooks: [] }] } });
+  });
+});
+
+test.describe('pasteshield hook (command)', function () {
+  function run(argv, stdin) {
+    return h.withStdin(stdin === undefined ? '' : stdin, function () {
+      return h.captureOutput(function () {
+        var cli = require('../bin/pasteshield-cli');
+        return hook.runHook(cli.parseArgs(argv));
+      });
+    });
+  }
+
+  test('answers one event from stdin as one JSON line, and nothing when there is nothing to say', function () {
+    return withAgentDir(async function () {
+      var r = await run(['hook', 'claude'], JSON.stringify(claude('UserPromptSubmit', { prompt: GITHUB })));
+      assert.equal(r.result, 0);
+      assert.equal(JSON.parse(r.stdout).decision, 'block');
+      var quiet = await run(['hook'], 'null');
+      assert.deepEqual([quiet.result, quiet.stdout], [0, '']);
+      var bad = await run(['hook', 'claude'], 'not json');
+      assert.equal(bad.result, 1);
+      assert.match(bad.stderr, /expected one JSON hook event on stdin/);
+    });
+  });
+
+  test('install merges into existing settings, is idempotent, and uninstall restores them', function () {
+    var home = tmp('home');
+    var project = tmp('project');
+    var existing = { permissions: { allow: ['Bash(ls)'] }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './mine.sh' }] }] } };
+    h.writeTree(project, { '.claude/settings.json': JSON.stringify(existing) });
+    return h.withEnv({ HOME: home, PATH: '' }, function () {
+      return h.withReplaced(process, 'cwd', function () { return project; }, async function () {
+        var settings = path.join(project, '.claude', 'settings.json');
+        assert.equal((await run(['hook', 'install', '--claude', '--project'])).result, 0);
+        var once = fs.readFileSync(settings, 'utf8');
+        var r = await run(['hook', 'install', '--claude', '--project']);
+        assert.match(r.stdout, /Installed the agent hooks in .*settings\.json/);
+        assert.equal(fs.readFileSync(settings, 'utf8'), once, 'idempotent');
+        var parsed = JSON.parse(once);
+        assert.deepEqual(parsed.permissions, existing.permissions);
+        assert.deepEqual(parsed.hooks.PreToolUse[0], existing.hooks.PreToolUse[0]);
+        assert.deepEqual(parsed.hooks.PreToolUse[1], { matcher: 'Edit|MultiEdit|Write|NotebookEdit', hooks: [{ type: 'command', command: PINNED + ' hook claude' }] });
+        assert.equal(parsed.hooks.PostToolUse[0].matcher, hook.CLAUDE_MASK_MATCHER);
+        assert.deepEqual(Object.keys(parsed.hooks).sort(), ['PostToolUse', 'PreToolUse', 'SessionEnd', 'UserPromptSubmit']);
+
+        await run(['hook', 'install', '--claude', '--project', '--restore-shell']);
+        var shell = JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.PreToolUse;
+        assert.equal(shell.length, 2);
+        assert.equal(shell[1].matcher, 'Edit|MultiEdit|Write|NotebookEdit|Bash');
+        assert.equal(shell[1].hooks[0].command, PINNED + ' hook claude --restore-shell');
+
+        r = await run(['hook', 'uninstall', '--claude', '--project']);
+        assert.match(r.stdout, /Removed the agent hooks from/);
+        assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), existing);
+
+        await run(['hook', 'install', '--cursor']);
+        var cursorFile = path.join(home, '.cursor', 'hooks.json');
+        assert.deepEqual(JSON.parse(fs.readFileSync(cursorFile, 'utf8')), {
+          version: 1,
+          hooks: { beforeSubmitPrompt: [{ command: PINNED + ' hook cursor' }], beforeReadFile: [{ command: PINNED + ' hook cursor' }] }
+        });
+        await run(['hook', 'uninstall', '--cursor']);
+        assert.deepEqual(JSON.parse(fs.readFileSync(cursorFile, 'utf8')), { version: 1 });
+        await run(['hook', 'install', '--claude']);
+        assert.ok(fs.existsSync(path.join(home, '.claude', 'settings.json')));
+      });
+    });
+  });
+
+  test('install refuses a missing agent and leaves broken or non-object configs unchanged', function () {
+    var project = tmp('broken');
+    h.writeTree(project, { '.claude/settings.json': '{ broken', '.cursor/hooks.json': '[]' });
+    return h.withReplaced(process, 'cwd', function () { return project; }, async function () {
+      var r = await run(['hook', 'install']);
+      assert.equal(r.result, 1);
+      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude` or `--cursor`/);
+      r = await run(['hook', 'install', '--claude', '--project']);
+      assert.equal(r.result, 1);
+      assert.match(r.stderr, /Left .*settings\.json unchanged: it is not valid JSON/);
+      assert.equal(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'), '{ broken');
+      r = await run(['hook', 'uninstall', '--cursor', '--project']);
+      assert.match(r.stderr, /not a JSON object/);
+      fs.writeFileSync(path.join(project, '.cursor', 'hooks.json'), 'null');
+      assert.equal((await run(['hook', 'install', '--cursor', '--project'])).result, 1);
+    });
+  });
+
+  test('the real binary handles a Claude Code event end to end', function () {
+    var agent = tmp('e2e-agent');
+    var res = h.runCli(['hook', 'claude'], {
+      env: { PASTESHIELD_AGENT_DIR: agent },
+      input: JSON.stringify(claude('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: GITHUB, stderr: '' } }))
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(JSON.parse(res.stdout).hookSpecificOutput.updatedToolOutput.stdout, '<GITHUB_TOKEN_1>');
+  });
+});

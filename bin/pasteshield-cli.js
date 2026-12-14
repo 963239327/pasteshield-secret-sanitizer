@@ -40,6 +40,10 @@ function printHelp() {
     '  pasteshield pre-commit  [--license <KEY>]    Scan staged `git diff --cached` & block secret commits',
     '  pasteshield init-policy [--install-hook]     Create starter `.pasteshield.json` (+ Git pre-commit hook)',
     '  pasteshield pack        <files...> --license <KEY> [--vault <vault.json>]',
+    '  pasteshield hook install   --claude|--cursor [--project] [--restore-shell]',
+    '  pasteshield hook uninstall --claude|--cursor [--project]',
+    '                            Protect AI coding agents: mask secrets in what Claude Code reads and',
+    '                            restore them in what it writes; stop prompts with secrets (Claude Code, Cursor)',
     '',
     'STDIN / PIPE EXAMPLES:',
     '  cat .env | node bin/pasteshield-cli.js sanitize --vault .pasteshield-vault.json',
@@ -621,6 +625,8 @@ async function main() {
     code = await runScan(opts);
   } else if (opts.command === 'pack') {
     code = await runPack(opts);
+  } else if (opts.command === 'hook') {
+    code = require('./pasteshield-hook').runHook(opts);
   } else {
     process.stderr.write('[PasteShield] Unknown command: ' + opts.command + '\n\n');
     printHelp();
@@ -629,14 +635,6 @@ async function main() {
   // stdout to a pipe is asynchronous on macOS: exiting at once would cut the output at the 64 KB pipe buffer (#26).
   process.exitCode = code;
   process.stdout.write('', function () { process.exit(code); });
-}
-
-if (require.main === module) {
-  main().catch(function (err) {
-    /* node:coverage ignore next */ // every rejection of main() is an Error with a message; String(err) is a guard
-    process.stderr.write('[PasteShield] Fatal error: ' + (err && err.message ? err.message : String(err)) + '\n');
-    process.exit(1);
-  });
 }
 
 module.exports = {
@@ -653,5 +651,14 @@ module.exports = {
   runSanitize: runSanitize,
   runRestore: runRestore,
   runScan: runScan,
-  runPack: runPack
+  runPack: runPack,
+  pinnedCliCommand: pinnedCliCommand
 };
+
+if (require.main === module) {
+  main().catch(function (err) {
+    /* node:coverage ignore next */ // every rejection of main() is an Error with a message; String(err) is a guard
+    process.stderr.write('[PasteShield] Fatal error: ' + (err && err.message ? err.message : String(err)) + '\n');
+    process.exit(1);
+  });
+}
