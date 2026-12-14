@@ -138,6 +138,48 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(vault.entries()[0].severity, 'CRITICAL');
   });
 
+  test('redacts Authorization credentials under any other scheme, keeping the scheme (#49)', function () {
+    var hex = '0123456789abcdef' + '0123456789abcdef01234567';
+    var vault = Core.createVault();
+    var input = [
+      'curl -H "Authorization: token ' + hex + '" https://api.github.com/user',
+      'authorization: bearer abcdEFGH1234' + 'ijklMNOP5678',
+      'Proxy-Authorization: SSWS 00QCjAl4MlV-' + 'WPXM-Zq8rT2vB9xKmN4pW',
+      'Authorization: key=AAAAx1y2z3w:' + 'APA91bHPRgkF3JUikC4ENAHE',
+      'Authorization: Discogs token=AbCdEf123456' + 'GhIjKl789',
+      "$h = ['Authorization' => 'Token " + hex + "'];",
+      'req.Header.Set("Authorization", "token ' + hex + '")',
+      "headers['Authorization'] = 'token " + hex + "'"
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'curl -H "Authorization: token <HTTP_AUTH_1>" https://api.github.com/user',
+      'authorization: bearer <HTTP_AUTH_2>',
+      'Proxy-Authorization: SSWS <HTTP_AUTH_3>',
+      'Authorization: key=<HTTP_AUTH_4>',
+      'Authorization: Discogs token=<HTTP_AUTH_5>',
+      "$h = ['Authorization' => 'Token <HTTP_AUTH_1>'];",
+      'req.Header.Set("Authorization", "token <HTTP_AUTH_1>")',
+      "headers['Authorization'] = 'token <HTTP_AUTH_1>'"
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves Authorization values that are references, placeholders, code or prose (#49)', function () {
+    var input = [
+      'Authorization: token $GITHUB_TOKEN',
+      'Authorization: token ${{ secrets.GITHUB_TOKEN }}',
+      'Authorization: token {{token}} and token <your-token>',
+      'Authorization: token YOUR_GITHUB_TOKEN_HERE',
+      'headers = {"Authorization": "token " + tok}',
+      'Authorization: Bot config.discordToken12345',
+      'Authorization: see https://docs.example.com/v2/auth',
+      'Authorization, required for api/v2/items/1234',
+      'Authorization: Bearer <BEARER_JWT_1>'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
+  });
+
   test('a second sanitize pass leaves curl -u placeholders alone, so restore returns the password (#35)', function () {
     var vault = Core.createVault();
     var input = 'curl -u alice:EXAMPLEpw' + '123 https://api.example.com\ncurl --user="bob:EXAMPLEpw' + '456" x';

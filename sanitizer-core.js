@@ -226,6 +226,10 @@
     /((?:^|[ \t])--(?:password|passwd|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm
   ];
 
+  // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
+  // Header.Set("Authorization", …). Basic keeps rule 7a; Bearer's value is already a placeholder by then (#49).
+  var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
+
   function isBasicCredential(b64) {
     var decoded;
     try {
@@ -619,6 +623,11 @@
         return prefix + recordMatch('HTTP_AUTH', password);
       }
     );
+    // Any other Authorization scheme (token, bearer, SSWS, Bot, GenieKey, key=…): the scheme stays readable (#49)
+    text = text.replace(AUTH_HEADER_RE, function (full, prefix, credential) {
+      if (!/\d/.test(credential) || credential.indexOf('//') !== -1 || CODE_MEMBER_RE.test(credential)) return full;
+      return prefix + recordMatch('HTTP_AUTH', credential);
+    });
 
     // 7a'. Passwords given to a command-line flag or in .netrc (mysql -pX, docker login -p X, sshpass -p X…) (#28)
     CLI_PASSWORD_RES.forEach(function (re) {

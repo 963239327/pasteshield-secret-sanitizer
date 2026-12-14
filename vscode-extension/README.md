@@ -41,7 +41,7 @@
 | `<AZURE_CONN_STR_N>` | Azure Storage, Service Bus, Cosmos DB, IoT Hub & Azure SQL connection strings |
 | `<DB_URI_N>` | PostgreSQL, MySQL, MariaDB, MongoDB, Redis, AMQP & ClickHouse URIs with embedded credentials (also `redis://:password@host`) |
 | `<URL_PASSWORD_N>` | The password in any other URL (`https://user:password@host`, git, FTP, proxies); the user and host stay readable |
-| `<HTTP_AUTH_N>` | HTTP Basic credentials (`Authorization: Basic …`) & `curl -u user:password` passwords |
+| `<HTTP_AUTH_N>` | HTTP credentials under any `Authorization` scheme (`Basic …`, `token …`, `SSWS …`, `Bot …`, `key=…`) & `curl -u user:password` passwords |
 | `<CLI_PASSWORD_N>` | Passwords given on the command line (`mysql -pPASS`, `docker`/`podman`/`helm registry login -p`, `sshpass -p`, `mongosh -p`, `redis-cli -a`, `smbclient -U user%pass`, `az login -p`, any command's `--password`/`--token`/`--api-key`/`--client-secret` flag) & `.netrc` `password` entries; `$VAR`, `--password-stdin` and port mappings stay |
 | `<WEBHOOK_URL_N>` | Slack (`hooks.slack.com/services/…`, workflows, triggers), Discord, Microsoft Teams (`*.webhook.office.com`) & Google Chat webhook URLs; the host and path prefix stay readable |
 | `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks |
