@@ -206,6 +206,32 @@
     return /^(?:\$|\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
   }
 
+  // A password word in prose (#62), then "is" / "was" / "will be" / "has been" (optionally with ':' or "now" /
+  // "reset to" / "set to" / "changed to") or " - ", or "use" / "with" / "enter" / "type" before the password word.
+  // Every part is a fixed word or a bounded run, so a long line of password words stays linear.
+  var PROSE_PASSWORD_WORD = '(?:password|passphrase|passwd|passcode|pwd|pw)';
+  var PROSE_PASSWORD_RE = new RegExp(
+    '(\\b' + PROSE_PASSWORD_WORD + '(?:[ \\t]+for(?:[ \\t]+(?!(?:is|was)\\b)[\\w.@-]+){1,3})?' +
+      '(?:[ \\t]+(?:is|was|will[ \\t]+be|has[ \\t]+been)(?:[ \\t]*:|[ \\t]+(?:now|(?:re)?set[ \\t]+to|changed[ \\t]+to))?|[ \\t]+-)[ \\t]+' +
+      '|\\b(?:use|with|enter|type)[ \\t]+(?:(?:the|a|new|your|my)[ \\t]+){0,2}' + PROSE_PASSWORD_WORD + '[ \\t]+)' +
+      '(?:(["\'])([^"\'\\r\\n]+)\\2|([^\\s"\'<>]+))',
+    'gi'
+  );
+  var HASH_NAME_RE = /^(?:sha-?\d+|md5|bcrypt(?:-\d+)?|s?crypt|argon2(?:id|i|d)?|pbkdf2(?:-sha-?\d+)?|sha\d+crypt)$/i;
+
+  function isSkippableProseValue(val) {
+    var trimmed = String(val).trim();
+    return PLACEHOLDER_EXACT_RE.test(trimmed) || hasExistingPlaceholder(trimmed) ||
+      /^\{\{.*\}\}$/.test(trimmed) || /^<.*>$/.test(trimmed);
+  }
+
+  function looksLikeProsePassword(val) {
+    if (isSkippableEnvValue(val) || isVariableReference(val)) return false;
+    if (!/[A-Za-z]/.test(val) || !/[^A-Za-z]/.test(val)) return false;
+    if (/^~?\//.test(val) || HASH_NAME_RE.test(val)) return false;
+    return !CODE_CALL_RE.test(val) && !CODE_MEMBER_RE.test(val);
+  }
+
   // A command-line password flag's value (#28): not a $VAR, an existing placeholder, the next flag or a port mapping.
   function isCliPassword(val) {
     return !isVariableReference(val) && !hasExistingPlaceholder(val) && val.charAt(0) !== '-' &&
@@ -891,6 +917,22 @@
         return xmlValue(full, head, val, tail);
       }
     );
+
+    // 11f. Passwords written in prose (#62): "the password is X", "password for root is: X", "Password - X",
+    // "use the new password X". A quoted value is always a secret. An unquoted one must mix a letter with a digit or
+    // symbol and not be a variable, path, placeholder, code reference or hash name, so "the password is incorrect",
+    // "password is $DB_PASS" and "the password is hashed with SHA256" stay.
+    text = text.replace(PROSE_PASSWORD_RE, function (full, prefix, quoteChar, quotedVal, bareVal) {
+      if (quoteChar) {
+        if (!quotedVal.trim() || isVariableReference(quotedVal) || isSkippableProseValue(quotedVal)) return full;
+        return prefix + quoteChar + recordMatch('ENV_SECRET', quotedVal) + quoteChar;
+      }
+      // sentence punctuation after the value is not part of it
+      var trail = /[.,;:?)\]]*$/.exec(bareVal)[0];
+      var value = bareVal.slice(0, bareVal.length - trail.length);
+      if (!looksLikeProsePassword(value)) return full;
+      return prefix + recordMatch('ENV_SECRET', value) + trail;
+    });
 
     // 12. Keys with no known prefix (#24): a random-looking token of 20+ characters in a value position —
     // a whole quoted string, or the value after `name =` / `name:` / `Header: [Token]`.

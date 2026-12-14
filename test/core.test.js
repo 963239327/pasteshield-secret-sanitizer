@@ -1631,3 +1631,61 @@ test.describe('entropy detection of keys with no known prefix (#24)', function (
     assert.equal(Core.parsePolicyConfig('[]').entropy, undefined);
   });
 });
+
+test('passwords written in prose are redacted and restored; prose with no password stays (#62)', function () {
+  var pw = 'Tr0ub4dor' + '3xq';
+  var vault = Core.createVault();
+  var input = [
+    'The password is ' + pw + ' so log in',
+    'the staging db password is: ' + pw,
+    'Password for root is ' + pw,
+    'my pw is ' + pw,
+    'Password - ' + pw,
+    'use password ' + pw + ' for admin',
+    'The passphrase was "correct horse battery staple"',
+    'the wifi passcode has been reset to ' + pw + '.',
+    'enter the new password Xy7' + 'Kq2wz and save'
+  ].join('\n');
+  var res = vault.sanitize(input);
+  assert.equal(res.sanitizedText, [
+    'The password is <ENV_SECRET_1> so log in',
+    'the staging db password is: <ENV_SECRET_1>',
+    'Password for root is <ENV_SECRET_1>',
+    'my pw is <ENV_SECRET_1>',
+    'Password - <ENV_SECRET_1>',
+    'use password <ENV_SECRET_1> for admin',
+    'The passphrase was "<ENV_SECRET_2>"',
+    'the wifi passcode has been reset to <ENV_SECRET_1>.',
+    'enter the new password <ENV_SECRET_3> and save'
+  ].join('\n'));
+  assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+
+  var keep = [
+    'Password is required',
+    'the password is incorrect',
+    'your password is too short',
+    'the password is stored in the vault',
+    'password is $DB_PASS',
+    'the password is {{ db_password }}',
+    'the password is <your-password>',
+    'the password is hashed with SHA256',
+    'the password is bcrypt-12',
+    'pwd is /home/me/project',
+    'the password is config.dbPassword',
+    'use password authentication for admin',
+    'the password was reset',
+    'the password is "$DB_PASS"',
+    'the password is "<your-password>"',
+    'the password is " "'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+});
+
+test('long runs of prose password words sanitize in linear time (#62)', function () {
+  ['password ', 'password is ', 'password for root ', 'use the password ', 'pw - '].forEach(function (word) {
+    var text = word.repeat(Math.floor(300000 / word.length));
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, JSON.stringify(word) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
