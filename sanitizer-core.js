@@ -703,7 +703,7 @@
     // The match starts at '://' and the scheme is a lookbehind, so a long dotted run is not rescanned from every
     // word start (#52).
     text = text.replace(
-      /(?<=\b[a-z][a-z0-9+.-]*)(:\/\/[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
+      /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
       function (full, prefix, password) {
         if (isVariableReference(password)) return full;
         return prefix + recordMatch('URL_PASSWORD', password);
