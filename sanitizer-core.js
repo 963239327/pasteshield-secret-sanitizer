@@ -192,6 +192,8 @@
   function isUnquotedCodeValue(assignmentPrefix, val) {
     if (CODE_CALL_RE.test(val) || CODE_MEMBER_RE.test(val)) return true;
     var key = assignmentPrefix.replace(/[ \t]*[=:][ \t]*$/, '').split(/[.:>-]/).pop();
+    // a CLI subcommand such as `eas secret:create` (#53)
+    if (/^secrets?:$/.test(assignmentPrefix) && /^[a-z]+$/.test(val)) return true;
     return key.toLowerCase() === val.toLowerCase();
   }
 
@@ -207,6 +209,15 @@
 
   // Each rule captures the text before the password and the password. One command line ends at a newline that is not
   // escaped with '\', or at '|', ';' or '&'.
+  var SECRET_STDIN_STORE = '(?:vercel[ \\t]+env[ \\t]+add|gh[ \\t]+secret[ \\t]+set|wrangler[ \\t]+(?:pages[ \\t]+)?secret[ \\t]+put|' +
+    'firebase[ \\t]+functions:secrets:set|(?:docker|podman)[ \\t]+secret[ \\t]+create|gcloud[ \\t]+secrets[ \\t]+(?:create|versions[ \\t]+add)|' +
+    'doppler[ \\t]+secrets[ \\t]+set)';
+  // A rule that scans to the end of the command runs only when the text holds its marker, so a long line of
+  // repeated command words costs nothing extra (#53)
+  function whenPresent(marker, re) {
+    re.marker = marker;
+    return re;
+  }
   var CLI_PASSWORD_RES = [
     // mysql family: only the attached -pVALUE; a separate word after -p is the database name
     /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?-p['"]?)([^\s'"]+)/g,
@@ -226,7 +237,18 @@
     /((?:^|[ \t])--(?:password|passwd|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm,
     // secret stores whose value flag is secret only there (#51)
     /(\bgh[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:--body|-b)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
-    /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g
+    /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    // secret stores whose every value is a secret (#53): AWS Secrets Manager (not file:// or inline JSON, which 11a
+    // reads), SSM SecureString, the macOS keychain, .NET user secrets, EAS secrets
+    /((?:^|[ \t])--secret-string(?:[ \t]+|=)['"]?)((?!fileb?:\/\/)[^\s'"{][^\s'"]*)/gm,
+    whenPresent('SecureString', /(\baws[ \t]+ssm[ \t]+put-parameter\b(?=(?:[^\r\n|;&]|\\\r?\n)*?SecureString)(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g),
+    whenPresent(' -w', /(\bsecurity[ \t]+add-(?:generic|internet)-password\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]-w[ \t]+['"]?)([^\s'"]+)/g),
+    /(\bdotnet[ \t]+user-secrets[ \t]+set[ \t]+(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s'"]+)[ \t]+['"]?)([^\s'"]+)/g,
+    /(\beas[ \t]+secret:create\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    // a secret fed on stdin to a store: `store … <<< value` and `echo -n value | store …` (#53)
+    whenPresent('<<<', new RegExp('(\\b' + SECRET_STDIN_STORE + '\\b(?:[^\\r\\n|;&]|\\\\\\r?\\n)*?<<<[ \\t]*[\'"]?)([^\\s\'"]+)', 'g')),
+    new RegExp('(\\b(?:echo(?:[ \\t]+-[neE]+)*|printf(?:[ \\t]+(?:\'%s(?:\\\\n)?\'|"%s(?:\\\\n)?"|%s))?)[ \\t]+[\'"]?)([^\\s\'"|]+)' +
+      '(?=[\'"]?[ \\t]*\\|[ \\t]*(?:(?:npx|bunx|pnpm[ \\t]+dlx)[ \\t]+)?' + SECRET_STDIN_STORE + '\\b)', 'g')
   ];
 
   // A secret-named variable set with its value as a separate argument (#51): fish `set -gx`, csh `setenv`, `setx`,
@@ -235,6 +257,8 @@
     /((?:^|[\s;&|(])(?:set(?:[ \t]+--?[A-Za-z]+)*|setenv|setx|aws[ \t]+configure[ \t]+set)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm,
     /(\b(?:setProperty|[Ss]etenv|putenv|SetEnvironmentVariable)\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g
   ];
+  // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name.
+  var SECRET_STORE_SET_RE = /(\b(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
   var SECRET_NAME_RE = /SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|(?:TOKEN|(?<![A-Z])PASS)$/i;
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
@@ -649,6 +673,7 @@
 
     // 7a'. Passwords given to a command-line flag or in .netrc (mysql -pX, docker login -p X, sshpass -p X…) (#28)
     CLI_PASSWORD_RES.forEach(function (re) {
+      if (re.marker && text.indexOf(re.marker) < 0) return;
       text = text.replace(re, function (full, prefix, password) {
         if (!isCliPassword(password)) return full;
         return prefix + recordMatch('CLI_PASSWORD', password);
@@ -659,6 +684,12 @@
         if (!SECRET_NAME_RE.test(name) || !isCliPassword(value) || isSkippableEnvValue(value)) return full;
         // An unquoted lower-case word is prose ("set API_KEY before running"), not a secret
         if (/^[a-z]+$/.test(value) && !/["']$/.test(prefix)) return full;
+        return prefix + recordMatch('ENV_SECRET', value);
+      });
+    });
+    text = text.replace(SECRET_STORE_SET_RE, function (full, command, args) {
+      return command + args.replace(/((?:^|[ \t])[A-Za-z_][\w.:-]*=['"]?)([^\s'"]+)/g, function (pair, prefix, value) {
+        if (!isCliPassword(value) || isSkippableEnvValue(value)) return pair;
         return prefix + recordMatch('ENV_SECRET', value);
       });
     });

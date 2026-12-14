@@ -224,6 +224,49 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
   });
 
+  test('redacts values handed to secret stores: flags, NAME=VALUE pairs, here-strings and echo pipes (#53)', function () {
+    var key = 'AbCd1234EfGh' + '5678IjKl';
+    var vault = Core.createVault();
+    var input = [
+      'aws secretsmanager create-secret --name db --secret-string ' + key,
+      'aws ssm put-parameter --name /db/pw --type SecureString --value Pa55w0rd' + 'Xyz',
+      'security add-generic-password -a me -s svc -w "' + key + '"',
+      'dotnet user-secrets set "Stripe:Key" sk' + 'Abc12345xyz',
+      'eas secret:create --scope project --name API --value ' + key,
+      'fly secrets set DATABASE_URL=pgpass' + 'word9 PORT=8080 A=$B',
+      'gh secret set NPM_TOKEN <<< "' + key + 'x"',
+      'echo -n ' + key + 'y | npx vercel env add API production',
+      "printf '%s' Pa55w0rd" + "Qrs | wrangler secret put API_KEY"
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'aws secretsmanager create-secret --name db --secret-string <CLI_PASSWORD_1>',
+      'aws ssm put-parameter --name /db/pw --type SecureString --value <CLI_PASSWORD_2>',
+      'security add-generic-password -a me -s svc -w "<CLI_PASSWORD_1>"',
+      'dotnet user-secrets set "Stripe:Key" <CLI_PASSWORD_3>',
+      'eas secret:create --scope project --name API --value <CLI_PASSWORD_1>',
+      'fly secrets set DATABASE_URL=<ENV_SECRET_1> PORT=8080 A=$B',
+      'gh secret set NPM_TOKEN <<< "<CLI_PASSWORD_4>"',
+      'echo -n <CLI_PASSWORD_5> | npx vercel env add API production',
+      "printf '%s' <CLI_PASSWORD_6> | wrangler secret put API_KEY"
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves secret-store commands without a literal value, file inputs and unrelated pipes (#53)', function () {
+    var input = [
+      'echo hello world | gh secret set X',
+      'echo $TOKEN | gh secret set X',
+      'gh secret set X <<< "$TOKEN"',
+      'aws secretsmanager create-secret --name db --secret-string file://s.json',
+      'aws ssm put-parameter --name n --type String --value plainvalue',
+      'security add-generic-password -a me -s svc -w',
+      'eas secret:create --scope project --name API',
+      'echo something | grep some'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();
