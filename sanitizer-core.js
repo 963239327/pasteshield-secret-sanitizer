@@ -247,6 +247,9 @@
     // positional word followed only by /options (#56)
     /(\bnet[ \t]+use(?:[ \t]+(?:[A-Za-z]:|\*))?[ \t]+(?:"\\\\[^"\r\n]+"|\\\\[^\s"]+)(?:[ \t]+\/[^\s"]+)*[ \t]+['"]?)([^\s'"\/*][^\s'"]*)(?=['"]?(?:[ \t]+\/[^\s"]+)*[ \t]*(?:[\r\n|;&]|$))/gi,
     /(\bnet[ \t]+user[ \t]+(?:"[^"\r\n]+"|[^\s"\/]+)[ \t]+['"]?)([^\s'"\/*][^\s'"]*)(?=['"]?(?:[ \t]+\/[^\s"]+)*[ \t]*(?:[\r\n|;&]|$))/gi,
+    // expect/Tcl: `send [--] "value"` answering a prompt that asks for a password or passphrase, after `;`, `{` or a
+    // newline; the value stops before an escaped \r or \n (#57)
+    whenPresent('send', /((?:"[^"\r\n]*?(?:ass(?:word|wd|phrase)|ASS(?:WORD|WD|PHRASE))[^"\r\n]*"|\{[^{}\r\n]*?(?:ass(?:word|wd|phrase)|ASS(?:WORD|WD|PHRASE))[^{}\r\n]*\})[ \t]*(?:[;{][ \t]*|\r?\n[ \t]*)+(?:exp_)?send(?:[ \t]+--)?[ \t]+["{])((?:[^"{}\\\s]|\\(?![rn]).)(?:[^"{}\\\r\n]|\\(?![rn]).)*)/g),
     // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
     /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g,
     // any other command's long flag named only for a secret, value after a space (#48),
@@ -813,6 +816,8 @@
     var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
+      // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
+      if (assignmentPrefix.charAt(0) === quoteChar && assignmentPrefix.indexOf(quoteChar, 1) < 0) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
     });
 

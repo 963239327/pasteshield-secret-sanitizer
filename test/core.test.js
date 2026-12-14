@@ -365,6 +365,45 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
   });
 
+  test('redacts the password an expect script sends after a password prompt, never the text between (#57)', function () {
+    var k = 'Tr0ub4dor' + '3x';
+    var vault = Core.createVault();
+    var input = [
+      "expect -c 'spawn ssh admin@host; expect \"password:\"; send \"" + k + "\\r\"; interact'",
+      'expect "*assword*"',
+      'send -- "' + k + 'A\\r"',
+      'expect {',
+      '  "Enter passphrase" { send "' + k + 'B\\r"; exp_continue }',
+      '}',
+      'expect {PASSWORD:} ; exp_send {' + k + '\\$C\\n}'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      "expect -c 'spawn ssh admin@host; expect \"password:\"; send \"<CLI_PASSWORD_1>\\r\"; interact'",
+      'expect "*assword*"',
+      'send -- "<CLI_PASSWORD_2>\\r"',
+      'expect {',
+      '  "Enter passphrase" { send "<CLI_PASSWORD_3>\\r"; exp_continue }',
+      '}',
+      'expect {PASSWORD:} ; exp_send {<CLI_PASSWORD_4>\\n}'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    var keep = [
+      'expect "password:"; send "$password\\r"',
+      'expect "password:"; send "\\r"',
+      'expect "login:"; send "admin\\r"',
+      '"yes/no" { send "yes\\r" }',
+      'send "lonely\\r"',
+      'expect "password:" ; send_user "done\\n"'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+    ['"password '.repeat(60000) + ' send', '"password" ;'.repeat(40000) + ' send'].forEach(function (text) {
+      var started = Date.now();
+      Core.createVault().sanitize(text);
+      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    });
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();
