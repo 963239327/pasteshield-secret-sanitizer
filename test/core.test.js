@@ -404,6 +404,26 @@ test.describe('sanitize: built-in detectors', function () {
     });
   });
 
+  test('redacts the password field of .pgpass lines, leaving other colon-separated lines (#58)', function () {
+    var k = 'Xk9vQ2mP' + 'z7Lw';
+    var vault = Core.createVault();
+    var input = [
+      'db.example.com:5432:appdb:appuser:' + k,
+      '*:*:*:postgres:' + k + 'A',
+      'pg\\:host:5432:*:replicator:a\\:b\\\\' + k + '   '
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'db.example.com:5432:appdb:appuser:<CLI_PASSWORD_1>',
+      '*:*:*:postgres:<CLI_PASSWORD_2>',
+      'pg\\:host:5432:*:replicator:<CLI_PASSWORD_3>   '
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    var keep = ['#db:5432:x:y:commented', 'db:5432:x:y', 'db:5432:x:y:z:w', 'db:port:x:y:z', '12:30:45:00:01',
+      'localhost:5432:*:me:$PGPW'].join('\n');
+    assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();

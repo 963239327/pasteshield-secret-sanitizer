@@ -250,6 +250,9 @@
     // expect/Tcl: `send [--] "value"` answering a prompt that asks for a password or passphrase, after `;`, `{` or a
     // newline; the value stops before an escaped \r or \n (#57)
     whenPresent('send', /((?:"[^"\r\n]*?(?:ass(?:word|wd|phrase)|ASS(?:WORD|WD|PHRASE))[^"\r\n]*"|\{[^{}\r\n]*?(?:ass(?:word|wd|phrase)|ASS(?:WORD|WD|PHRASE))[^{}\r\n]*\})[ \t]*(?:[;{][ \t]*|\r?\n[ \t]*)+(?:exp_)?send(?:[ \t]+--)?[ \t]+["{])((?:[^"{}\\\s]|\\(?![rn]).)(?:[^"{}\\\r\n]|\\(?![rn]).)*)/g),
+    // .pgpass / PGPASSFILE: a whole line host:port:database:user:password, '\' escaping ':' and '\'; the host holds a
+    // letter, '.', '*' or an escape, so a clock time such as 12:30:45:00:01 stays (#58)
+    /^((?!#)(?=[^:\s]*[A-Za-z.*\\])(?:[^:\s\\]|\\.)+:(?:\*|\d{1,5}):(?:[^:\s\\]|\\.)+:(?:[^:\s\\]|\\.)+:)((?:[^:\s\\]|\\.)+)(?=[ \t]*$)/gm,
     // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
     /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g,
     // any other command's long flag named only for a secret, value after a space (#48),
