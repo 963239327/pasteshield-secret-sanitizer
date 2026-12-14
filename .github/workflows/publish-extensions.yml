@@ -79,7 +79,9 @@ jobs:
 
   publish-vscode-marketplace:
     name: Visual Studio Marketplace (OIDC)
-    needs: [build, release]
+    # After npm: the extension writes hooks that run `npx pasteshield@<version>` (#12), so npm must serve it first.
+    needs: [build, release, publish-npm]
+    if: ${{ !cancelled() && needs.release.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.publish-npm.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -99,7 +101,9 @@ jobs:
 
   publish-open-vsx:
     name: Open VSX Registry
-    needs: [build, release]
+    # After npm: the extension writes hooks that run `npx pasteshield@<version>` (#12), so npm must serve it first.
+    needs: [build, release, publish-npm]
+    if: ${{ !cancelled() && needs.release.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.publish-npm.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
