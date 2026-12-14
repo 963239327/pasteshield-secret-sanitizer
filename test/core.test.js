@@ -1099,6 +1099,14 @@ test('secrets in XML elements and key/name + value attributes are redacted and r
   assert.deepEqual(report.findings.map(function (f) { return f.line; }), [6, 7, 8, 9, 10]);
 });
 
+test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
+  ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
+    var started = Date.now();
+    assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
+    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('look-alikes of provider tokens stay untouched (#18)', function () {
   var text = [
     'id 123e4567-e89b-12d3-a456-426614174000',

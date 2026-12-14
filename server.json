@@ -12,7 +12,7 @@
     {
       "registryType": "mcpb",
       "identifier": "https://github.com/963239327/pasteshield-secret-sanitizer/releases/download/v1.2.12/pasteshield-secret-sanitizer.mcpb",
-      "fileSha256": "a1ac49f4caa5bb0f3ffb4f7686c27948bf069030f84c80d90f24789b3e7d1730",
+      "fileSha256": "425b46a860ee8f47af3cc5b52c04a33e2b2e99ae94ca072e8b43ddb6abaa2162",
       "transport": {
         "type": "stdio"
       }
