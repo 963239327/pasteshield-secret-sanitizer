@@ -424,6 +424,29 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
   });
 
+  test('redacts a secret key that follows a comma, as in mount and fstab option lists (#59)', function () {
+    var k = 'CifsPass' + 'w0rd';
+    var vault = Core.createVault();
+    var input = [
+      'mount -t cifs //srv/s /mnt -o username=bob,password=' + k + ',uid=1000',
+      '//srv/s /mnt cifs username=bob,password=' + k + 'A,vers=3.0 0 0',
+      'sshfs bob@host:/ /mnt -o reconnect,passwd=' + k + 'B'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'mount -t cifs //srv/s /mnt -o username=bob,password=<ENV_SECRET_1>,uid=1000',
+      '//srv/s /mnt cifs username=bob,password=<ENV_SECRET_2>,vers=3.0 0 0',
+      'sshfs bob@host:/ /mnt -o reconnect,passwd=<ENV_SECRET_3>'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    var keep = ['f(a,password=password)', 'f(a, password=password)', 'f(a,pwd=get_pwd())', 'login(user,password=self.pw)',
+      'cols: id,password_hash,created_at'].join('\n');
+    assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+    var started = Date.now();
+    Core.createVault().sanitize('password=' + ')'.repeat(300000) + 'x');
+    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();

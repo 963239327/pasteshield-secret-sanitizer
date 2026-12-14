@@ -190,6 +190,11 @@
   var CODE_CALL_RE = /^(?:[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)+\(.*|[A-Za-z_$][\w$]*\(\)?)$/;
   var CODE_MEMBER_RE = /^(?:self|this|cls|req|request|res|ctx|context|config|cfg|conf|settings|options|opts|props|params|args|kwargs|env|app|data|body|form|input|state|store|secrets|credentials|creds|window|global|globalThis|module)(?:\.|::|->|\?\.)[A-Za-z_$][\w$.?]*$/;
   function isUnquotedCodeValue(assignmentPrefix, val) {
+    // a keyword argument's value ends where its call closes: `f(a,password=password)`, `f(pwd=get_pwd())` (#59)
+    var unclosed = val.split(')').length - val.split('(').length;
+    var end = val.length;
+    while (unclosed > 0 && val.charAt(end - 1) === ')') { end--; unclosed--; }
+    val = val.slice(0, end);
     if (CODE_CALL_RE.test(val) || CODE_MEMBER_RE.test(val)) return true;
     var key = assignmentPrefix.replace(/[ \t]*[=:][ \t]*$/, '').split(/[.:>-]/).pop();
     // a CLI subcommand such as `eas secret:create` (#53)
@@ -825,8 +830,9 @@
     });
 
     // 11b. Unquoted .env / YAML / INI secret assignments
-    // The key may also follow ';' (Server=db;Password=...) or a quote ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
+    // ("X-API-Key: ..."), not just a line start or a space.
+    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
