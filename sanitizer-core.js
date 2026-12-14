@@ -243,6 +243,10 @@
     // htpasswd -b takes the password last, after the user (and after the file unless -n prints to stdout)
     /(\bhtpasswd(?=(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*b)(?=(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*n)(?:[ \t]+-[A-Za-z]+)+[ \t]+['"]?[^\s'"]+['"]?[ \t]+['"]?)([^\s'"]+)(?=['"]?[ \t]*(?:[\r\n|;&)`]|$))/g,
     /(\bhtpasswd(?=(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*b)(?!(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*n)(?:[ \t]+-[A-Za-z]+)+[ \t]+['"]?[^\s'"]+['"]?[ \t]+['"]?[^\s'"]+['"]?[ \t]+['"]?)([^\s'"]+)(?=['"]?[ \t]*(?:[\r\n|;&)`]|$))/g,
+    // Windows `net use [drive] \\host\share <pw> [/user:…]` and `net user <name> <pw> [/add]`: the password is the
+    // positional word followed only by /options (#56)
+    /(\bnet[ \t]+use(?:[ \t]+(?:[A-Za-z]:|\*))?[ \t]+(?:"\\\\[^"\r\n]+"|\\\\[^\s"]+)(?:[ \t]+\/[^\s"]+)*[ \t]+['"]?)([^\s'"\/*][^\s'"]*)(?=['"]?(?:[ \t]+\/[^\s"]+)*[ \t]*(?:[\r\n|;&]|$))/gi,
+    /(\bnet[ \t]+user[ \t]+(?:"[^"\r\n]+"|[^\s"\/]+)[ \t]+['"]?)([^\s'"\/*][^\s'"]*)(?=['"]?(?:[ \t]+\/[^\s"]+)*[ \t]*(?:[\r\n|;&]|$))/gi,
     // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
     /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g,
     // any other command's long flag named only for a secret, value after a space (#48),

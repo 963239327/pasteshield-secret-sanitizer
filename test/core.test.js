@@ -335,6 +335,36 @@ test.describe('sanitize: built-in detectors', function () {
     });
   });
 
+  test('redacts Windows net use and net user passwords, leaving prompts, options and prose (#56)', function () {
+    var k = 'Pa55w0rd' + 'Xyz';
+    var vault = Core.createVault();
+    var input = [
+      'net use Z: \\\\srv\\share ' + k + ' /user:DOM\\me /persistent:yes',
+      'net use \\\\srv\\ipc$ /user:DOM\\me ' + k + 'A',
+      'NET USE * "\\\\srv\\my share" "' + k + 'B" /USER:me',
+      'net user backup ' + k + 'C /add',
+      'net user "Backup User" ' + k + 'D /add /y'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'net use Z: \\\\srv\\share <CLI_PASSWORD_1> /user:DOM\\me /persistent:yes',
+      'net use \\\\srv\\ipc$ /user:DOM\\me <CLI_PASSWORD_2>',
+      'NET USE * "\\\\srv\\my share" "<CLI_PASSWORD_3>" /USER:me',
+      'net user backup <CLI_PASSWORD_4> /add',
+      'net user "Backup User" <CLI_PASSWORD_5> /add /y'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    var keep = [
+      'net use Z: \\\\srv\\share /persistent:yes',
+      'net use * \\\\srv\\share /user:me *',
+      'net use Z: /delete',
+      'net user me /domain',
+      'net user me *',
+      'net user accounts are managed centrally'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();
