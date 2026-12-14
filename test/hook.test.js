@@ -361,3 +361,29 @@ test.describe('pasteshield hook (command)', function () {
     assert.equal(JSON.parse(res.stdout).hookSpecificOutput.updatedToolOutput.stdout, '<GITHUB_TOKEN_1>');
   });
 });
+
+test.describe('Claude Code plugin (#64)', function () {
+  function readJson(file) { return JSON.parse(fs.readFileSync(path.join(h.ROOT, file), 'utf8')); }
+
+  test('hooks/hooks.json is what the installer would write, and the marketplace lists the plugin at the repo root', function () {
+    assert.deepEqual(readJson('hooks/hooks.json'), hook.pluginHooks());
+    var plugin = readJson('.claude-plugin/plugin.json');
+    var market = readJson('.claude-plugin/marketplace.json');
+    assert.equal(plugin.version, Core.VERSION);
+    assert.equal(market.plugins.length, 1);
+    assert.equal(market.plugins[0].name, plugin.name);
+    assert.equal(market.plugins[0].source, './');
+    assert.equal(market.plugins[0].version, undefined, 'plugin.json alone carries the version');
+  });
+
+  test("the plugin's command runs the plugin's own CLI through a shell", function () {
+    var command = hook.pluginHooks().hooks.PostToolUse[0].hooks[0].command;
+    var res = require('node:child_process').spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8',
+      env: Object.assign({}, process.env, { CLAUDE_PLUGIN_ROOT: h.ROOT, PASTESHIELD_AGENT_DIR: tmp('plugin-agent') }),
+      input: JSON.stringify(claude('PostToolUse', { tool_name: 'Read', tool_response: { file: { content: 'TOKEN=' + GITHUB } } }))
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(JSON.parse(res.stdout).hookSpecificOutput.updatedToolOutput.file.content, 'TOKEN=<GITHUB_TOKEN_1>');
+  });
+});

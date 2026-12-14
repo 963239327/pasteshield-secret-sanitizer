@@ -70,7 +70,7 @@
 
 ## Protect AI Coding Agents (Claude Code, Cursor)
 
-Agents read `.env` files and logs on their own, so nothing is pasted. Install the free `pasteshield` command-line tool (`npm install -g pasteshield`) and run `pasteshield hook install --claude` or `--cursor` (`--project` for the repository only). In Claude Code, what the agent reads reaches the model with placeholders and its file edits get your real values back, so files on disk stay correct without interrupting you; shell commands are not restored unless you pass `--restore-shell`. In Claude Code and Cursor, a prompt with a secret is stopped with a masked copy to send instead, and Cursor denies the agent's reads of files with secrets. The placeholder map stays on your machine and is deleted when the session ends.
+Agents read `.env` files and logs on their own, so nothing is pasted. Install the free `pasteshield` command-line tool (`npm install -g pasteshield`) and run `pasteshield hook install --claude` or `--cursor` (`--project` for the repository only); in Claude Code you can instead run `/plugin marketplace add 963239327/pasteshield-secret-sanitizer` and `/plugin install pasteshield@pasteshield`. In Claude Code, what the agent reads reaches the model with placeholders and its file edits get your real values back, so files on disk stay correct without interrupting you; shell commands are not restored unless you pass `--restore-shell`. In Claude Code and Cursor, a prompt with a secret is stopped with a masked copy to send instead, and Cursor denies the agent's reads of files with secrets. The placeholder map stays on your machine and is deleted when the session ends.
 
 ## PasteShield Pro ($9 One-Time, Lifetime Gumroad License)
 

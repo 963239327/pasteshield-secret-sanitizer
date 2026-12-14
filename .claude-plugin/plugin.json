@@ -1,0 +1,13 @@
+{
+  "name": "pasteshield",
+  "version": "1.2.13",
+  "description": "Masks API keys, .env secrets and tokens in what Claude Code reads and restores them in the files it writes. Local, reversible, zero dependencies.",
+  "author": {
+    "name": "CraftLeaf Studio",
+    "url": "https://github.com/963239327"
+  },
+  "homepage": "https://github.com/963239327/pasteshield-secret-sanitizer#protect-ai-coding-agents-claude-code--cursor",
+  "repository": "https://github.com/963239327/pasteshield-secret-sanitizer",
+  "license": "MIT",
+  "keywords": ["secrets", "redaction", "dlp", "env", "api-keys", "privacy", "hooks"]
+}

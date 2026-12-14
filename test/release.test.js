@@ -18,7 +18,7 @@ var load = function () { return import('../scripts/release.mjs'); };
 function copyRepo(name) {
   var dir = path.join(SCRATCH, name);
   ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js',
-    'mcpb/manifest.json', 'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
+    'mcpb/manifest.json', '.claude-plugin/plugin.json', 'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.copyFileSync(path.join(h.ROOT, f), path.join(dir, f));
   });
@@ -82,6 +82,7 @@ test('bump writes the new version everywhere and adds one CHANGELOG stub', async
   assert.equal(server.version, '7.8.9');
   assert.equal(server.packages[0].fileSha256, r.sha256(r.buildMcpb(dir, '7.8.9')));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'mcpb/manifest.json'), 'utf8')).version, '7.8.9');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin/plugin.json'), 'utf8')).version, '7.8.9');
 
   r.bumpVersion('7.8.9', dir, '2030-01-03');
   assert.equal(fs.readFileSync(path.join(dir, 'vscode-extension/CHANGELOG.md'), 'utf8'), changelog);

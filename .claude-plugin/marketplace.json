@@ -1,0 +1,15 @@
+{
+  "name": "pasteshield",
+  "description": "PasteShield by CraftLeaf Studio: reversible secret masking for AI coding agents.",
+  "owner": {
+    "name": "CraftLeaf Studio",
+    "url": "https://github.com/963239327"
+  },
+  "plugins": [
+    {
+      "name": "pasteshield",
+      "source": "./",
+      "description": "Masks secrets in what Claude Code reads and restores them in the files it writes."
+    }
+  ]
+}

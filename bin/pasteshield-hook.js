@@ -334,6 +334,14 @@ function claudeEntries(command, flags) {
   };
 }
 
+/** The Claude Code plugin's hooks/hooks.json: it runs the plugin's own copy of the CLI, so no npm fetch per call. */
+function pluginHooks() {
+  var entries = claudeEntries('node "${CLAUDE_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook claude', {});
+  var hooks = {};
+  Object.keys(entries).forEach(function (event) { hooks[event] = [entries[event]]; });
+  return { hooks: hooks };
+}
+
 function cursorEntries(command) {
   return { beforeSubmitPrompt: { command: command }, beforeReadFile: { command: command } };
 }
@@ -409,5 +417,6 @@ module.exports = {
   updateConfig: updateConfig,
   pruneOldVaults: pruneOldVaults,
   runHook: runHook,
+  pluginHooks: pluginHooks,
   CLAUDE_MASK_MATCHER: CLAUDE_MASK_MATCHER
 };
