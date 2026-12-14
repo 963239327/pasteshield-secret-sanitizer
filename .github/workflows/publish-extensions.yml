@@ -130,8 +130,8 @@ jobs:
           npx -y "$OVSX" publish "dist/pasteshield-ai-secret-sanitizer-${VERSION}.vsix" -p "$OVSX_PAT" --skip-duplicate
 
   publish-npm:
-    # On while the repository variable NPM_PUBLISH is true (#12). The first versions go through the secret NPM_TOKEN,
-    # staged when npm asks for 2FA; once npm trusted publishing is registered for this workflow, drop the token.
+    # On while the repository variable NPM_PUBLISH is true (#12). npm trusted publishing (OIDC) only: no token and
+    # no staged fallback, so a failed or token-authenticated publish fails the release loudly (#32).
     name: npm (pasteshield)
     needs: [build, release]
     if: vars.NPM_PUBLISH == 'true'
@@ -147,25 +147,26 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - name: Publish with provenance
+      - name: Publish through trusted publishing
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
+          # npm records a trusted (OIDC) publish in _npmUser.trustedPublisher; a token publish has none (#32).
+          publisher() { npm view "pasteshield@$VERSION" _npmUser --json; }
           if [ "$(npm view "pasteshield@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
-            echo "npm already serves pasteshield@$VERSION."
+            echo "npm already serves pasteshield@$VERSION, published by: $(publisher)"
             exit 0
           fi
-          if npx -y "$NPM" publish --provenance --access public --ignore-scripts 2>publish.err; then
-            test "$(npm view "pasteshield@$VERSION" version)" = "$VERSION"
-            exit 0
-          fi
-          cat publish.err >&2
-          grep -q EOTP publish.err || exit 1
-          # The token may not publish without 2FA (npm restricts such tokens, #12): stage the version instead;
-          # it goes live once a maintainer approves it with 2FA under Staged Packages on npmjs.com.
-          npx -y "$NPM" stage publish --provenance --access public --ignore-scripts
-          echo "::warning title=npm staged::pasteshield@$VERSION is staged; approve it with 2FA under Staged Packages in the npm account settings (#12)."
+          npx -y "$NPM" publish --provenance --access public --ignore-scripts
+          # The registry can 404 a new version for a few seconds after publishing (run 49369031546).
+          for i in $(seq 10); do
+            [ "$(npm view "pasteshield@$VERSION" version 2>/dev/null)" = "$VERSION" ] && break
+            [ "$i" = 10 ] && { echo "::error::npm does not serve pasteshield@$VERSION 150 s after publishing."; exit 1; }
+            sleep 15
+          done
+          user="$(publisher)"
+          echo "Published by: $user"
+          grep -q '"trustedPublisher"' <<<"$user" || { echo "::error::pasteshield@$VERSION was not published through trusted publishing."; exit 1; }
 
   publish-mcp-registry:
     name: Official MCP Registry (GitHub OIDC)
