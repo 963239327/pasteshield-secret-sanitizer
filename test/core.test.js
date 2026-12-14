@@ -447,6 +447,38 @@ test.describe('sanitize: built-in detectors', function () {
     assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
   });
 
+  test('redacts openssl -k/-K, ssh-keygen -P/-N and rclone config secret pairs, every one in a command (#60)', function () {
+    var k = 'EncKeyPa' + 'ss42';
+    var vault = Core.createVault();
+    var input = [
+      'openssl enc -aes-256-cbc -salt -in db.sql -out db.enc -k ' + k,
+      'openssl enc -d -aes-128-cbc -K "' + k + 'A" -iv 0102 -in x',
+      'ssh-keygen -p -P ' + k + 'B -N ' + k + 'C -f ~/.ssh/id_rsa',
+      'rclone config create s3r s3 access_key_id AKIAEXAMPLE secret_access_key ' + k + 'D',
+      'rclone config create ftp1 ftp host ftp.x.com user bob pass ' + k + 'E --obscure',
+      'rclone config update b2r key=' + k + 'F'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'openssl enc -aes-256-cbc -salt -in db.sql -out db.enc -k <CLI_PASSWORD_1>',
+      'openssl enc -d -aes-128-cbc -K "<CLI_PASSWORD_2>" -iv 0102 -in x',
+      'ssh-keygen -p -P <CLI_PASSWORD_3> -N <CLI_PASSWORD_4> -f ~/.ssh/id_rsa',
+      'rclone config create s3r s3 access_key_id AKIAEXAMPLE secret_access_key <CLI_PASSWORD_5>',
+      'rclone config create ftp1 ftp host ftp.x.com user bob pass <CLI_PASSWORD_6> --obscure',
+      'rclone config update b2r key=<CLI_PASSWORD_7>'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    var keep = ['ssh-keygen -t rsa -N "" -f k', "ssh-keygen -N '' -f k", 'openssl enc -k $PW -in f',
+      'openssl enc -kfile pw.txt -in f', 'tar -N 2024-01-01 -c .', 'curl -k https://x', 'rclone config create pass ftp host h',
+      "rclone config create gd drive token '{}'"].join('\n');
+    assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+    ['openssl '.repeat(80000), 'ssh-keygen '.repeat(60000) + ' -N', 'rclone config create '.repeat(30000)].forEach(function (text) {
+      var started = Date.now();
+      Core.createVault().sanitize(text);
+      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    });
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();

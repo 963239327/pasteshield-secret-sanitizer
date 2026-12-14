@@ -288,6 +288,16 @@
   // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name; `vault kv put k=@file`
   // reads a file.
   var SECRET_STORE_SET_RE = /(\b(?:(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set|vault[ \t]+kv[ \t]+(?:put|patch))\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
+  // Commands that can hold several secrets (#60): each match is the whole command, then every secret option or pair in
+  // it is replaced. openssl enc -k <password> / -K <hex key>; ssh-keygen -P <old> -N <new passphrase>;
+  // `rclone config create|update|password <remote> …` `key value` (or key=value) pairs, only secret keys, a JSON token
+  // left to rule 11a.
+  var COMMAND_SECRET_RES = [
+    [/(\bopenssl[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-[kK][ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g],
+    [/(\bssh-keygen[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-[NP][ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g],
+    [/(\brclone[ \t]+config[ \t]+(?:create|update|password)[ \t]+[^\s|;&]+)((?:[^\r\n|;&]|\\\r?\n)*)/g,
+      /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g]
+  ];
   var SECRET_NAME_RE = /SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|(?:TOKEN|(?<![A-Z])PASS)$/i;
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
@@ -729,6 +739,14 @@
       return command + args.replace(/((?:^|[ \t])[A-Za-z_][\w.:-]*=['"]?)([^\s'"]+)/g, function (pair, prefix, value) {
         if (!isCliPassword(value) || isSkippableEnvValue(value) || value.charAt(0) === '@') return pair;
         return prefix + recordMatch('ENV_SECRET', value);
+      });
+    });
+    COMMAND_SECRET_RES.forEach(function (rule) {
+      text = text.replace(rule[0], function (full, command, args) {
+        return command + args.replace(rule[1], function (pair, prefix, value) {
+          if (!isCliPassword(value)) return pair;
+          return prefix + recordMatch('CLI_PASSWORD', value);
+        });
       });
     });
 
