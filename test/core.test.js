@@ -1514,6 +1514,33 @@ test('secrets in XML elements and key/name + value attributes are redacted and r
   assert.deepEqual(report.findings.map(function (f) { return f.line; }), [6, 7, 8, 9, 10]);
 });
 
+test('passwords written in prose are redacted and restored; prose and code without one stay (#62)', function () {
+  var secrets = [
+    'The password is Tr0ub4dor3xq so log in', 'the staging db password is: Stg-Pw_7731.', 'Password for root is P@ssw0rd!',
+    'my pw was reset to Welcome2024', 'Password - Kx9#mQ2v', 'use password Adm1n!pass for admin',
+    'The passphrase was "correct horse battery staple"', 'enter the new pwd `hunter-22b`'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets, { redactEmails: false });
+  assert.equal(res.countsByCategory.ENV_SECRET, 8);
+  assert.equal(res.sanitizedText.split('\n')[1], 'the staging db password is: <ENV_SECRET_2>.');
+  assert.doesNotMatch(res.sanitizedText, /Tr0ub|Stg-Pw|P@ss|Welcome|Kx9|Adm1n|horse|hunter/);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  assert.equal(Core.createVault().sanitize(res.sanitizedText).sanitizedText, res.sanitizedText);
+  var prose = [
+    'Password is required', 'the password is incorrect', 'your password is too short', 'The password is stored in the vault',
+    'password is $DB_PASS', 'the password is DB_PASSWORD', 'password is SHA256-hashed', 'the pwd is /home/bob/x1',
+    'if password is None:', 'assert password is hashed_pw', 'the password is config.db_pass1', "password is ''",
+    'Password - see the wiki', 'sign in with password authentication', 'the password is %APP_PW%', 'the password is <ENV_SECRET_9>'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
+  ['password is '.repeat(60000), 'use password '.repeat(50000) + 'x'.repeat(300000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

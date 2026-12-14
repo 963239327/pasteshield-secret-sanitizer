@@ -202,6 +202,27 @@
     return key.toLowerCase() === val.toLowerCase();
   }
 
+  // Prose that names a password and then gives it (#62). Each rule starts at its password word or verb, and the
+  // value is bounded, so a long line costs one short attempt per word.
+  var PROSE_SECRET_WORD = '(?:password|passphrase|passwd|passcode|pwd|pw)';
+  var PROSE_VALUE = '(?:(["\'`])([^"\'`\\r\\n]{6,100})\\2|([^\\s"\'`]{6,200})(?![^\\s"\'`]))';
+  var PROSE_PASSWORD_RES = [
+    new RegExp('(\\b' + PROSE_SECRET_WORD + '(?:[ \\t]+(?:for|of|on|to|at)(?:[ \\t]+[^\\s:]{1,40}){1,3}?)?' +
+      '(?:[ \\t]+(?:is|was|has[ \\t]+been|will[ \\t]+be|should[ \\t]+be)' +
+      '(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated)[ \\t]+to))?[ \\t]*:?|[ \\t]+[-\u2013\u2014])[ \\t]+)' + PROSE_VALUE, 'gi'),
+    new RegExp('(\\b(?:use|using|with|enter|type)[ \\t]+(?:the[ \\t]+|a[ \\t]+)?(?:new[ \\t]+)?' + PROSE_SECRET_WORD + '[ \\t]+)' +
+      PROSE_VALUE, 'gi')
+  ];
+  var ALGORITHM_NAME_RE = /^(?:sha|md|bcrypt|argon|pbkdf|scrypt|hmac|aes|rsa|ed|utf|base|des|crc|x)[-_]?\d/i;
+  function isProsePassword(val) {
+    if (isSkippableEnvValue(val) || isVariableReference(val) || /^%/.test(val)) return false;
+    if (!/[A-Za-z]/.test(val) || !/[\d!@#$%^&*+=?~_|\\]/.test(val)) return false;
+    // env var names, algorithm names, file names and code (`config.db_pass`, `get_password()`)
+    if (/^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(val) || /^[A-Za-z]+(?:_[A-Za-z]+)+$/.test(val) ||
+      ALGORITHM_NAME_RE.test(val) || ASSET_NAME_RE.test(val)) return false;
+    return !CODE_CALL_RE.test(val) && !CODE_MEMBER_RE.test(val);
+  }
+
   function isVariableReference(val) {
     return /^(?:\$|\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
   }
@@ -891,6 +912,20 @@
         return xmlValue(full, head, val, tail);
       }
     );
+
+    // 11f. Passwords written in prose (#62): "the password is X", "Password for root is: X", "Password - X",
+    // "use password X". A quoted value always counts; an unquoted one only when it looks like a password.
+    PROSE_PASSWORD_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, quote, quoted, bare) {
+        if (quote) {
+          if (isSkippableEnvValue(quoted)) return full;
+          return prefix + quote + recordMatch('ENV_SECRET', quoted) + quote;
+        }
+        var value = bare.replace(/[.,;:)\]]+$/, '');
+        if (!isProsePassword(value)) return full;
+        return prefix + recordMatch('ENV_SECRET', value) + bare.slice(value.length);
+      });
+    });
 
     // 12. Keys with no known prefix (#24): a random-looking token of 20+ characters in a value position —
     // a whole quoted string, or the value after `name =` / `name:` / `Header: [Token]`.
