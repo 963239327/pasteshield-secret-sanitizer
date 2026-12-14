@@ -242,7 +242,8 @@
   var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
 
   var REGISTRY_CREDENTIAL_RES = [
-    /(\/\/[^\s=]*:_(?:authToken|auth|password)[ \t]*=[ \t]*)([^\s"'#;]+)/g,
+    // starts at ':_auth…=' and only then looks back for '//', not at every '//' of a long line of URLs (#52)
+    /(:_(?:authToken|auth|password)[ \t]*=(?<=\/\/[^\s=]*?:_(?:authToken|auth|password)[ \t]*=)[ \t]*)([^\s"'#;]+)/g,
     /(\bnpmAuthIdent["']?[ \t]*:[ \t]*["']?(?:[^\s:"']+:)?)([^\s"']+)/g,
     /("(?:github-oauth|gitlab-oauth|gitlab-token|bearer)"\s*:\s*\{\s*"[^"\s]+"\s*:\s*")([^"\s]+)(?=")/g
   ];
@@ -667,9 +668,11 @@
     applyWholeMatch('ENV_SECRET', PROVIDER_TOKEN_RE);
 
     // 7c. The password in any other URL's userinfo (https://user:pw@host, git, ftp, socks5…): it keeps the scheme,
-    // user and host readable and must not depend on the EMAIL rule, which misses hosts without a TLD (#19)
+    // user and host readable and must not depend on the EMAIL rule, which misses hosts without a TLD (#19).
+    // The match starts at '://' and the scheme is a lookbehind, so a long dotted run is not rescanned from every
+    // word start (#52).
     text = text.replace(
-      /\b([a-z][a-z0-9+.-]*:\/\/[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
+      /(?<=\b[a-z][a-z0-9+.-]*)(:\/\/[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
       function (full, prefix, password) {
         if (isVariableReference(password)) return full;
         return prefix + recordMatch('URL_PASSWORD', password);
@@ -686,11 +689,16 @@
     );
 
     // 8. Email Addresses (runs before Company Domain rules so user@corp.internal -> <EMAIL_N>)
+    // An address lies inside one run of these characters, so only runs holding '@' are searched: a long run
+    // without one (a percent-encoded SVG data URI, base64url) is not rescanned from every word start (#52).
     if (options.redactEmails !== false) {
-      applyWholeMatch(
-        'EMAIL',
-        /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\b/g
-      );
+      var emailRe = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\b/g;
+      text = text.replace(/(?<![A-Za-z0-9._%+@-])[A-Za-z0-9._%+-]*@[A-Za-z0-9._%+@-]*/g, function (run) {
+        // an address has no '<', so it can never hold a placeholder
+        return run.replace(emailRe, function (fullMatch) {
+          return recordMatch('EMAIL', fullMatch);
+        });
+      });
     }
 
     // 9. Pro Custom Regex & Company Domain Rules (gated by verified Pro license)
@@ -742,7 +750,9 @@
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
     // 11a. Quoted secret assignments
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
+    // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
+    // fails once instead of retrying every secret word inside it (#52).
+    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
@@ -750,7 +760,7 @@
 
     // 11b. Unquoted .env / YAML / INI secret assignments
     // The key may also follow ';' (Server=db;Password=...) or a quote ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;"']|--from-literal=)([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);

@@ -1254,6 +1254,20 @@ test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (
   });
 });
 
+test('long runs of address, URL and key characters sanitize in linear time (#52)', function () {
+  var path = '';
+  for (var i = 0; i < 9000; i++) path += 'L' + ((i * 7) % 500) + '.25,' + ((i * 13) % 500) + '.5 ';
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg"><path fill="#123" d="' + path + '"/></svg>';
+  var unchanged = ['.i{background:url("data:image/svg+xml,' + encodeURIComponent(svg) + '")}', 'x.'.repeat(150000), 'pwd.'.repeat(75000), '//h/:_auth/'.repeat(27000)];
+  unchanged.concat('https://u:pw1234@h"'.repeat(16000)).forEach(function (text, index) {
+    var started = Date.now();
+    var result = Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, 'input ' + index + ' took ' + (Date.now() - started) + ' ms');
+    if (index < unchanged.length) assert.equal(result.sanitizedText, text);
+    else assert.equal(result.countsByCategory.URL_PASSWORD, 16000);
+  });
+});
+
 test('look-alikes of provider tokens stay untouched (#18)', function () {
   var text = [
     'id 123e4567-e89b-12d3-a456-426614174000',
