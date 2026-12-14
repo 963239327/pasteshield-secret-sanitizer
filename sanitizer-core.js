@@ -230,6 +230,12 @@
   // Header.Set("Authorization", …). Basic keeps rule 7a; Bearer's value is already a placeholder by then (#49).
   var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
 
+  var REGISTRY_CREDENTIAL_RES = [
+    /(\/\/[^\s=]*:_(?:authToken|auth|password)[ \t]*=[ \t]*)([^\s"'#;]+)/g,
+    /(\bnpmAuthIdent["']?[ \t]*:[ \t]*["']?(?:[^\s:"']+:)?)([^\s"']+)/g,
+    /("(?:github-oauth|gitlab-oauth|gitlab-token|bearer)"\s*:\s*\{\s*"[^"\s]+"\s*:\s*")([^"\s]+)(?=")/g
+  ];
+
   function isBasicCredential(b64) {
     var decoded;
     try {
@@ -705,6 +711,15 @@
     }
 
     // 11. .env / YAML / JSON / Code Secret Key-Value Assignments + Well-Known SaaS Tokens
+    // 11'. Package-registry credentials (#50): .npmrc `[//host/:]_authToken|_auth|_password=`, Yarn `npmAuthIdent`
+    // (the user stays) and Composer auth.json host maps, also pretty-printed
+    REGISTRY_CREDENTIAL_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, secretVal) {
+        if (isSkippableEnvValue(secretVal)) return full;
+        return prefix + recordMatch('ENV_SECRET', secretVal);
+      });
+    });
+
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
     // 11a. Quoted secret assignments

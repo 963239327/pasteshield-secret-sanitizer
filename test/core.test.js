@@ -180,6 +180,43 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
   });
 
+  test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
+    var hex = '0123456789abcdef' + '0123456789abcdef01234567';
+    var vault = Core.createVault();
+    var input = [
+      '//npm.pkg.github.com/:_authToken=' + hex,
+      '//pkgs.dev.azure.com/org/_packaging/feed/npm/registry/:_password=YWJjZGVmZ2hp' + 'amtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=',
+      '//registry.example.com/:_auth = dXNlcjpQYTU1' + 'dzByZFh5eg==',
+      'npmAuthIdent: "deploy:Pa55w0rd' + 'Xyz"',
+      'npmAuthIdent: ZGVwbG95OlBh' + 'NTV3MHJkWHl6',
+      '"github-oauth": {"github.com": "' + hex + '"}',
+      '"gitlab-token": {\n    "gitlab.example.com": "AbCd1234' + 'EfGh5678"\n}'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      '//npm.pkg.github.com/:_authToken=<ENV_SECRET_1>',
+      '//pkgs.dev.azure.com/org/_packaging/feed/npm/registry/:_password=<ENV_SECRET_2>',
+      '//registry.example.com/:_auth = <ENV_SECRET_3>',
+      'npmAuthIdent: "deploy:<ENV_SECRET_4>"',
+      'npmAuthIdent: <ENV_SECRET_5>',
+      '"github-oauth": {"github.com": "<ENV_SECRET_1>"}',
+      '"gitlab-token": {\n    "gitlab.example.com": "<ENV_SECRET_6>"\n}'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves registry settings that are references, placeholders or not credentials (#50)', function () {
+    var input = [
+      '//registry.npmjs.org/:_authToken=${NPM_TOKEN}',
+      '//registry.npmjs.org/:always-auth=true',
+      '//registry.example.com/:username=deploy',
+      'npmAuthIdent: "${NPM_USER}:${NPM_PASS}"',
+      '"bearer": {"api.example.com": "<your-token>"}',
+      '    _auth = HTTPBasicAuth(user, pw)'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
+  });
+
   test('a second sanitize pass leaves curl -u placeholders alone, so restore returns the password (#35)', function () {
     var vault = Core.createVault();
     var input = 'curl -u alice:EXAMPLEpw' + '123 https://api.example.com\ncurl --user="bob:EXAMPLEpw' + '456" x';
