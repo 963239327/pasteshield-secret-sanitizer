@@ -2,6 +2,32 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.13] - 2026-12-14
+
+### Fixed
+- **Command-line passwords given first are redacted**: `mysql -pPASS db`, `mongosh -p PASS`, `redis-cli -a PASS`, `smbclient -U user%PASS` ([#28](https://github.com/963239327/pasteshield-secret-sanitizer/issues/28))
+- **Passwords written in prose are redacted**: "the password is X", "Password for root is: X", "use password X" ([#62](https://github.com/963239327/pasteshield-secret-sanitizer/issues/62))
+- **More command-line secrets are redacted**: `az login -p`, any command's `--password`/`--token`/`--api-key`/`--client-secret` value and `kubectl --from-literal=password=` ([#48](https://github.com/963239327/pasteshield-secret-sanitizer/issues/48))
+- **Credentials after any `Authorization` scheme** (`token`, `bearer`, `SSWS`, `Bot`, `GenieKey`…) are redacted, keeping the scheme ([#49](https://github.com/963239327/pasteshield-secret-sanitizer/issues/49))
+- **Lower-case `basic` credentials** after an Authorization header (git `http.extraheader`) are redacted ([#54](https://github.com/963239327/pasteshield-secret-sanitizer/issues/54))
+- **Registry credentials** in `.npmrc` (`//host/:_authToken=`, `_auth=`, `_password=`), Yarn `npmAuthIdent` and Composer `auth.json` are redacted ([#50](https://github.com/963239327/pasteshield-secret-sanitizer/issues/50))
+- **Secrets set as a separate argument** (fish `set -gx`, csh `setenv`, Windows `setx`, `aws configure set`, `System.setProperty` / `os.Setenv` / `putenv`, `gh secret set --body`, `az keyvault secret set --value`) are redacted; variable references such as `--body "$VAR"` stay ([#51](https://github.com/963239327/pasteshield-secret-sanitizer/issues/51))
+- **Values handed to secret stores are redacted**: `--secret-string`, SSM SecureString, keychain `-w`, `dotnet user-secrets`, `eas secret:create`, `fly`/`doppler`/`supabase secrets set`, `vault kv put`/`patch` pairs, and secrets fed through `<<<` or `echo … |` ([#53](https://github.com/963239327/pasteshield-secret-sanitizer/issues/53))
+- **Tool-specific password options are redacted**: zip/unzip, 7z/rar, ldap* `-w`, sqlcmd/bcp, mosquitto, keytool/jarsigner, `gpg --passphrase`, `htpasswd -b`, and passwords piped into `sudo -S` or `--password-stdin` ([#55](https://github.com/963239327/pasteshield-secret-sanitizer/issues/55))
+- **Windows `net use` and `net user` passwords are redacted** ([#56](https://github.com/963239327/pasteshield-secret-sanitizer/issues/56))
+- **expect scripts**: the password sent after a password prompt is redacted, and `"password:"; send` no longer masks the text in between ([#57](https://github.com/963239327/pasteshield-secret-sanitizer/issues/57))
+- **PostgreSQL `.pgpass` lines**: the password field is redacted ([#58](https://github.com/963239327/pasteshield-secret-sanitizer/issues/58))
+- **Secrets after a comma** (`mount -o username=bob,password=…`, fstab, sshfs) are redacted; `f(a, password=password)` stays as code ([#59](https://github.com/963239327/pasteshield-secret-sanitizer/issues/59))
+- **openssl `-k`/`-K`, ssh-keygen `-P`/`-N` and rclone `config create|update` secret pairs are redacted** ([#60](https://github.com/963239327/pasteshield-secret-sanitizer/issues/60))
+- **Secrets in XML config are redacted**: Maven `settings.xml` `<password>`, .NET `<add key="ApiKey" value="…"/>`, `<entry key="db.password">` ([#46](https://github.com/963239327/pasteshield-secret-sanitizer/issues/46))
+- **Code that reads a secret stays readable**: `getpass.getpass()`, `config.get(...)`, `self.api_key` are no longer masked ([#45](https://github.com/963239327/pasteshield-secret-sanitizer/issues/45))
+- **No more freezes on long lines**: a base64 image, a minified bundle or minified CSS with SVG data URIs sanitizes in milliseconds instead of seconds or minutes ([#47](https://github.com/963239327/pasteshield-secret-sanitizer/issues/47)) ([#52](https://github.com/963239327/pasteshield-secret-sanitizer/issues/52))
+- **Long lines of repeated CLI commands** (mysql, curl, mongo, redis-cli, smbclient, docker login, gh/az/eas secrets) no longer freeze sanitizing ([#61](https://github.com/963239327/pasteshield-secret-sanitizer/issues/61))
+- **`init-policy` run from a subfolder** writes `.pasteshield.json` at the repository top level, where `scan` and the pre-commit gate read it ([#39](https://github.com/963239327/pasteshield-secret-sanitizer/issues/39))
+
+### Added
+- **Get Started walkthrough** for new installs: mask a paste, restore the AI reply, scan the workspace and ask @pasteshield, with a fake-secrets sample to try it ([#41](https://github.com/963239327/pasteshield-secret-sanitizer/issues/41))
+
 ## [1.2.12] - 2026-12-13
 
 ### Fixed
