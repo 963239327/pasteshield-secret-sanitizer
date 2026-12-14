@@ -212,6 +212,9 @@
   var SECRET_STDIN_STORE = '(?:vercel[ \\t]+env[ \\t]+add|gh[ \\t]+secret[ \\t]+set|wrangler[ \\t]+(?:pages[ \\t]+)?secret[ \\t]+put|' +
     'firebase[ \\t]+functions:secrets:set|(?:docker|podman)[ \\t]+secret[ \\t]+create|gcloud[ \\t]+secrets[ \\t]+(?:create|versions[ \\t]+add)|' +
     'doppler[ \\t]+secrets[ \\t]+set)';
+  // commands that read a password on stdin: `sudo -S`, registry `login --password-stdin` (#55)
+  var STDIN_PASSWORD_READER = '(?:sudo(?:[ \\t]+-[A-Za-z]+)*?[ \\t]+-[A-Za-z]*S\\b|' +
+    '(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \\t]+registry)[ \\t]+login\\b[^\\r\\n|;&]*?[ \\t]--password-stdin\\b)';
   // A rule that scans to the end of the command runs only when the text holds its marker, so a long line of
   // repeated command words costs nothing extra (#53)
   function whenPresent(marker, re) {
@@ -230,11 +233,21 @@
     /(\bsshpass(?:[ \t]+-[vVeh])*[ \t]+-p[ \t]*['"]?)([^\s'"]+)/g,
     // smbclient -U user%password
     /(\bsmbclient[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
+    // archive, LDAP, SQL Server, MQTT and Java keystore tools take their password as a tool-specific option (#55):
+    // zip/unzip -P, 7z -p<pw>, rar -p<pw>/-hp<pw>, ldap* -w, sqlcmd/bcp/osql -P, mosquitto_* -P, -storepass/-keypass;
+    // the scan stops at the next same command word, so a run of them stays linear
+    whenPresent(' -P', /(\b(?:zip|unzip|sqlcmd|bcp|osql|mosquitto_(?:pub|sub|rr))[ \t](?:(?:(?!\b(?:zip|unzip|sqlcmd|bcp|osql|mosquitto_(?:pub|sub|rr))[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?-P[ \t]*['"]?)([^\s'"<{,][^\s'"]*)/g),
+    /(\b(?:7z[arz]?|rar|unrar)[ \t](?:(?:(?!\b(?:7z[arz]?|rar|unrar)[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?-h?p['"]?)([^\s'"<{,][^\s'"]*)/g,
+    whenPresent(' -w', /(\bldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop|url)[ \t](?:(?:(?!\bldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop|url)[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?-w[ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g),
+    /((?:^|[ \t])-(?:src|dest|new)?(?:store|key)pass[ \t]+['"]?)([^\s'"<{,][^\s'"]*)/gm,
+    // htpasswd -b takes the password last, after the user (and after the file unless -n prints to stdout)
+    /(\bhtpasswd(?=(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*b)(?=(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*n)(?:[ \t]+-[A-Za-z]+)+[ \t]+['"]?[^\s'"]+['"]?[ \t]+['"]?)([^\s'"]+)(?=['"]?[ \t]*(?:[\r\n|;&)`]|$))/g,
+    /(\bhtpasswd(?=(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*b)(?!(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*n)(?:[ \t]+-[A-Za-z]+)+[ \t]+['"]?[^\s'"]+['"]?[ \t]+['"]?[^\s'"]+['"]?[ \t]+['"]?)([^\s'"]+)(?=['"]?[ \t]*(?:[\r\n|;&)`]|$))/g,
     // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
     /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g,
     // any other command's long flag named only for a secret, value after a space (#48),
     // not a doc placeholder (<your-key>, {{ … }}); `--name=value` is rule 11b
-    /((?:^|[ \t])--(?:password|passwd|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm,
+    /((?:^|[ \t])--(?:password|passwd|passphrase|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm,
     // secret stores whose value flag is secret only there (#51)
     /(\bgh[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:--body|-b)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
@@ -245,10 +258,10 @@
     whenPresent(' -w', /(\bsecurity[ \t]+add-(?:generic|internet)-password\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]-w[ \t]+['"]?)([^\s'"]+)/g),
     /(\bdotnet[ \t]+user-secrets[ \t]+set[ \t]+(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s'"]+)[ \t]+['"]?)([^\s'"]+)/g,
     /(\beas[ \t]+secret:create\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
-    // a secret fed on stdin to a store: `store … <<< value` and `echo -n value | store …` (#53)
+    // a secret fed on stdin to a store: `store … <<< value` and `echo -n value | store …` (#53), `| sudo -S` (#55)
     whenPresent('<<<', new RegExp('(\\b' + SECRET_STDIN_STORE + '\\b(?:[^\\r\\n|;&]|\\\\\\r?\\n)*?<<<[ \\t]*[\'"]?)([^\\s\'"]+)', 'g')),
     new RegExp('(\\b(?:echo(?:[ \\t]+-[neE]+)*|printf(?:[ \\t]+(?:\'%s(?:\\\\n)?\'|"%s(?:\\\\n)?"|%s))?)[ \\t]+[\'"]?)([^\\s\'"|]+)' +
-      '(?=[\'"]?[ \\t]*\\|[ \\t]*(?:(?:npx|bunx|pnpm[ \\t]+dlx)[ \\t]+)?' + SECRET_STDIN_STORE + '\\b)', 'g')
+      '(?=[\'"]?[ \\t]*\\|[ \\t]*(?:(?:(?:npx|bunx|pnpm[ \\t]+dlx)[ \\t]+)?' + SECRET_STDIN_STORE + '\\b|' + STDIN_PASSWORD_READER + '))', 'g')
   ];
 
   // A secret-named variable set with its value as a separate argument (#51): fish `set -gx`, csh `setenv`, `setx`,

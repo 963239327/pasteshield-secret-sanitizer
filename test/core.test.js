@@ -273,6 +273,66 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
   });
 
+  test('redacts tool-specific password options: zip, 7z, rar, ldap*, sqlcmd, mosquitto, keytool, gpg, htpasswd, stdin (#55)', function () {
+    var k = 'Pa55w0rd' + 'Xyz';
+    var vault = Core.createVault();
+    var input = [
+      'zip -r -P ' + k + ' out.zip dir',
+      'unzip -P "' + k + '" a.zip',
+      '7z a -p' + k + ' -mhe=on out.7z dir',
+      'rar a -hp' + k + ' a.rar f',
+      'ldapsearch -x -D cn=admin,dc=x -w ' + k + ' -b dc=x',
+      'sqlcmd -S srv -U sa -P' + k + 'Q -Q "select 1"',
+      'mosquitto_pub -h h -u me -P ' + k + 'R -t t -m m',
+      'keytool -genkeypair -keystore ks.jks -storepass ' + k + 'S -keypass ' + k + 'T',
+      'gpg --batch --passphrase ' + k + 'U -c f',
+      'htpasswd -bc .htpasswd admin ' + k + 'V',
+      'htpasswd -nbB admin ' + k + 'W',
+      'echo ' + k + 'X | sudo -S apt update',
+      'echo "' + k + 'Y" | docker login -u me --password-stdin ghcr.io'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'zip -r -P <CLI_PASSWORD_1> out.zip dir',
+      'unzip -P "<CLI_PASSWORD_1>" a.zip',
+      '7z a -p<CLI_PASSWORD_1> -mhe=on out.7z dir',
+      'rar a -hp<CLI_PASSWORD_1> a.rar f',
+      'ldapsearch -x -D cn=admin,dc=x -w <CLI_PASSWORD_1> -b dc=x',
+      'sqlcmd -S srv -U sa -P<CLI_PASSWORD_2> -Q "select 1"',
+      'mosquitto_pub -h h -u me -P <CLI_PASSWORD_3> -t t -m m',
+      'keytool -genkeypair -keystore ks.jks -storepass <CLI_PASSWORD_4> -keypass <CLI_PASSWORD_5>',
+      'gpg --batch --passphrase <CLI_PASSWORD_8> -c f',
+      'htpasswd -bc .htpasswd admin <CLI_PASSWORD_7>',
+      'htpasswd -nbB admin <CLI_PASSWORD_6>',
+      'echo <CLI_PASSWORD_9> | sudo -S apt update',
+      'echo "<CLI_PASSWORD_10>" | docker login -u me --password-stdin ghcr.io'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves password prompts, env and file references and unrelated -P/-p/-w options alone (#55)', function () {
+    var input = [
+      'zip -r out.zip dir && grep -P "\\d+" log',
+      '7z a -p out.7z dir',
+      'rar a -p- a.rar f',
+      'ldapsearch -x -W -b dc=x',
+      'sqlcmd -S srv -E',
+      'keytool -list -keystore ks.jks -storepass:env KS_PASS',
+      'keytool -list -storepass $KS_PASS',
+      'gpg --passphrase-fd 0 -c f',
+      'htpasswd -c .htpasswd admin',
+      'echo $PW | sudo -S apt update',
+      'echo hello | sudo tee /etc/x',
+      'cat pw.txt | docker login -u me --password-stdin'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
+    ['7z '.repeat(100000), 'zip '.repeat(75000) + ' -P', 'ldapsearch '.repeat(27000) + ' -w'].forEach(function (text) {
+      var started = Date.now();
+      Core.createVault().sanitize(text);
+      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    });
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();
