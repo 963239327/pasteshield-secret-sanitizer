@@ -109,7 +109,7 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(res.sanitizedText, input);
   });
 
-  test('redacts HTTP Basic credentials and curl -u passwords, keeping the user name (#20)', function () {
+  test('redacts HTTP Basic credentials and curl -u passwords, keeping the user name (#20, #54)', function () {
     var b64 = Buffer.from('alice:' + 'EXAMPLEpw').toString('base64');
     var vault = Core.createVault();
     var input = [
@@ -120,7 +120,10 @@ test.describe('sanitize: built-in detectors', function () {
       'curl --user=carol:EXAMPLEpw' + '789 x',
       'curl -u alice https://api.example.com',
       'Basic authentication, Basic abcdefghi and Basic ' + Buffer.from('a\u0001:b').toString('base64') + ' stay',
-      'docker run -u 1000:1000 img'
+      'docker run -u 1000:1000 img',
+      'git -c http.extraheader="AUTHORIZATION: basic ' + b64 + '" fetch',
+      'authorization: BASIC ' + b64,
+      'basic ' + b64 + ' and Authorization: basic abcdefghi stay'
     ].join('\n');
     var res = vault.sanitize(input);
     assert.equal(res.sanitizedText, [
@@ -131,9 +134,12 @@ test.describe('sanitize: built-in detectors', function () {
       'curl --user=carol:<HTTP_AUTH_4> x',
       'curl -u alice https://api.example.com',
       'Basic authentication, Basic abcdefghi and Basic ' + Buffer.from('a\u0001:b').toString('base64') + ' stay',
-      'docker run -u 1000:1000 img'
+      'docker run -u 1000:1000 img',
+      'git -c http.extraheader="AUTHORIZATION: basic <HTTP_AUTH_1>" fetch',
+      'authorization: BASIC <HTTP_AUTH_1>',
+      'basic ' + b64 + ' and Authorization: basic abcdefghi stay'
     ].join('\n'));
-    assert.equal(res.countsByCategory.HTTP_AUTH, 5);
+    assert.equal(res.countsByCategory.HTTP_AUTH, 7);
     assert.equal(vault.restore(res.sanitizedText).restoredText, input);
     assert.equal(vault.entries()[0].severity, 'CRITICAL');
   });

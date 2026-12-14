@@ -658,6 +658,15 @@
       if (!isBasicCredential(b64)) return full;
       return prefix + recordMatch('HTTP_AUTH', b64);
     });
+    // The scheme is case-insensitive in a header (git's `http.extraheader="AUTHORIZATION: basic …"`); in prose a
+    // lower-case "basic" is only a word, so other cases need the header name (#54)
+    text = text.replace(
+      /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*basic[ \t]+)([A-Za-z0-9+\/]{4,}={0,2})(?![A-Za-z0-9+\/=])/gi,
+      function (full, prefix, b64) {
+        if (!isBasicCredential(b64)) return full;
+        return prefix + recordMatch('HTTP_AUTH', b64);
+      }
+    );
     text = text.replace(
       /(\bcurl\b(?:[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:)([^\s'"]+)/g,
       function (full, prefix, password) {
