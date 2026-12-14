@@ -180,6 +180,50 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
   });
 
+  test('redacts secrets given as a separate argument: set -gx, setenv, setx, aws configure set, Setenv, secret stores (#51)', function () {
+    var key = 'AbCd1234EfGh' + '5678IjKl';
+    var vault = Core.createVault();
+    var input = [
+      'set -gx OPENAI_API_KEY ' + key,
+      'setenv AWS_SECRET_ACCESS_KEY wJalrXUtnFEMI/K7MDENG/' + 'bPxRfiCYEXAMPLEKEY',
+      'setx GITHUB_TOKEN "' + key + 'x" /M',
+      'aws configure set default.aws_secret_access_key Pa55w0rd' + 'Xyz',
+      'System.setProperty("db.password", "hunter' + 'two");',
+      'os.Setenv("GITHUB_TOKEN", "' + key + 'x")',
+      'set password "hunter"',
+      'gh secret set API_KEY --env prod --body ' + key,
+      'az keyvault secret set --vault-name v --name db --value Pa55w0rd' + 'Xyz'
+    ].join('\n');
+    var res = vault.sanitize(input);
+    assert.equal(res.sanitizedText, [
+      'set -gx OPENAI_API_KEY <ENV_SECRET_1>',
+      'setenv AWS_SECRET_ACCESS_KEY <ENV_SECRET_2>',
+      'setx GITHUB_TOKEN "<ENV_SECRET_3>" /M',
+      'aws configure set default.aws_secret_access_key <ENV_SECRET_4>',
+      'System.setProperty("db.password", "<ENV_SECRET_6>");',
+      'os.Setenv("GITHUB_TOKEN", "<ENV_SECRET_3>")',
+      'set password "<ENV_SECRET_5>"',
+      'gh secret set API_KEY --env prod --body <CLI_PASSWORD_1>',
+      'az keyvault secret set --vault-name v --name db --value <CLI_PASSWORD_2>'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+  });
+
+  test('leaves separate-argument settings that are not secrets, references, flags or prose (#51)', function () {
+    var input = [
+      'set -x PATH /usr/bin $PATH',
+      'setenv EDITOR vim',
+      'aws configure set region us-east-1',
+      'gh secret set API_KEY --body "$VAR"',
+      'setx API_KEY %KEY%',
+      'set API_KEY before running',
+      'set -x PWD /tmp',
+      'set tokens 100000000',
+      'System.setProperty("user.home", "/tmp/x")'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();

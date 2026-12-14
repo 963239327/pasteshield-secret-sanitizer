@@ -223,8 +223,19 @@
     /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g,
     // any other command's long flag named only for a secret, value after a space (#48),
     // not a doc placeholder (<your-key>, {{ … }}); `--name=value` is rule 11b
-    /((?:^|[ \t])--(?:password|passwd|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm
+    /((?:^|[ \t])--(?:password|passwd|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm,
+    // secret stores whose value flag is secret only there (#51)
+    /(\bgh[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:--body|-b)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g
   ];
+
+  // A secret-named variable set with its value as a separate argument (#51): fish `set -gx`, csh `setenv`, `setx`,
+  // `aws configure set`, and setProperty / Setenv / putenv("name", "value") calls. The name is checked in the callback.
+  var SECRET_ARGUMENT_RES = [
+    /((?:^|[\s;&|(])(?:set(?:[ \t]+--?[A-Za-z]+)*|setenv|setx|aws[ \t]+configure[ \t]+set)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm,
+    /(\b(?:setProperty|[Ss]etenv|putenv|SetEnvironmentVariable)\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g
+  ];
+  var SECRET_NAME_RE = /SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|(?:TOKEN|(?<![A-Z])PASS)$/i;
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
   // Header.Set("Authorization", …). Basic keeps rule 7a; Bearer's value is already a placeholder by then (#49).
@@ -640,6 +651,14 @@
       text = text.replace(re, function (full, prefix, password) {
         if (!isCliPassword(password)) return full;
         return prefix + recordMatch('CLI_PASSWORD', password);
+      });
+    });
+    SECRET_ARGUMENT_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, name, value) {
+        if (!SECRET_NAME_RE.test(name) || !isCliPassword(value) || isSkippableEnvValue(value)) return full;
+        // An unquoted lower-case word is prose ("set API_KEY before running"), not a secret
+        if (/^[a-z]+$/.test(value) && !/["']$/.test(prefix)) return full;
+        return prefix + recordMatch('ENV_SECRET', value);
       });
     });
 
