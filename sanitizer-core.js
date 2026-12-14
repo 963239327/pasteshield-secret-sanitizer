@@ -228,16 +228,16 @@
   }
   var CLI_PASSWORD_RES = [
     // mysql family: only the attached -pVALUE; a separate word after -p is the database name
-    /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?-p['"]?)([^\s'"]+)/g,
+    /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:(?:(?!\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?-p['"]?)([^\s'"]+)/g,
     // registry logins (--password-stdin never matches: '-' follows --password)
-    /(\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry|az)[ \t]+login\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry|az)[ \t]+login\b(?:(?!\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry|az)[ \t]+login\b)[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     // MongoDB shells and tools, redis-cli -a / --pass
-    /(\b(?:mongosh|mongo|mongodump|mongorestore|mongoexport|mongoimport|mongostat|mongotop)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
-    /(\bredis-cli[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-a|--pass)[ \t]+['"]?)([^\s'"]+)/g,
+    /(\b(?:mongosh|mongo|mongodump|mongorestore|mongoexport|mongoimport|mongostat|mongotop)[ \t](?:(?:(?!\bmongo(?:sh|dump|restore|export|import|stat|top)?[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\bredis-cli[ \t](?:(?:(?!\bredis-cli[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-a|--pass)[ \t]+['"]?)([^\s'"]+)/g,
     // sshpass -p must come before the command it runs, so `ssh -p 2222` is a port
     /(\bsshpass(?:[ \t]+-[vVeh])*[ \t]+-p[ \t]*['"]?)([^\s'"]+)/g,
     // smbclient -U user%password
-    /(\bsmbclient[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
+    /(\bsmbclient[ \t](?:(?:(?!\bsmbclient[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
     // archive, LDAP, SQL Server, MQTT and Java keystore tools take their password as a tool-specific option (#55):
     // zip/unzip -P, 7z -p<pw>, rar -p<pw>/-hp<pw>, ldap* -w, sqlcmd/bcp/osql -P, mosquitto_* -P, -storepass/-keypass;
     // the scan stops at the next same command word, so a run of them stays linear
@@ -264,15 +264,15 @@
     // not a doc placeholder (<your-key>, {{ … }}); `--name=value` is rule 11b
     /((?:^|[ \t])--(?:password|passwd|passphrase|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm,
     // secret stores whose value flag is secret only there (#51)
-    /(\bgh[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:--body|-b)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
-    /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\bgh[ \t]+secret[ \t]+set\b(?:(?!\bgh[ \t]+secret[ \t]+set\b)[^\r\n|;&]|\\\r?\n)*?[ \t](?:--body|-b)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:(?!\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b)[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     // secret stores whose every value is a secret (#53): AWS Secrets Manager (not file:// or inline JSON, which 11a
     // reads), SSM SecureString, the macOS keychain, .NET user secrets, EAS secrets
     /((?:^|[ \t])--secret-string(?:[ \t]+|=)['"]?)((?!fileb?:\/\/)[^\s'"{][^\s'"]*)/gm,
     whenPresent('SecureString', /(\baws[ \t]+ssm[ \t]+put-parameter\b(?=(?:[^\r\n|;&]|\\\r?\n)*?SecureString)(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g),
     whenPresent(' -w', /(\bsecurity[ \t]+add-(?:generic|internet)-password\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]-w[ \t]+['"]?)([^\s'"]+)/g),
     /(\bdotnet[ \t]+user-secrets[ \t]+set[ \t]+(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s'"]+)[ \t]+['"]?)([^\s'"]+)/g,
-    /(\beas[ \t]+secret:create\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\beas[ \t]+secret:create\b(?:(?!\beas[ \t]+secret:create\b)[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     // a secret fed on stdin to a store: `store … <<< value` and `echo -n value | store …` (#53), `| sudo -S` (#55)
     whenPresent('<<<', new RegExp('(\\b' + SECRET_STDIN_STORE + '\\b(?:[^\\r\\n|;&]|\\\\\\r?\\n)*?<<<[ \\t]*[\'"]?)([^\\s\'"]+)', 'g')),
     new RegExp('(\\b(?:echo(?:[ \\t]+-[neE]+)*|printf(?:[ \\t]+(?:\'%s(?:\\\\n)?\'|"%s(?:\\\\n)?"|%s))?)[ \\t]+[\'"]?)([^\\s\'"|]+)' +
@@ -707,7 +707,7 @@
       }
     );
     text = text.replace(
-      /(\bcurl\b(?:[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:)([^\s'"]+)/g,
+      /(\bcurl\b(?:(?!\bcurl\b)[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:)([^\s'"]+)/g,
       function (full, prefix, password) {
         if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('HTTP_AUTH', password);

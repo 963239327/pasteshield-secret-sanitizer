@@ -479,6 +479,19 @@ test.describe('sanitize: built-in detectors', function () {
     });
   });
 
+  test('a long line of older CLI command words stays linear, and a command word as an argument still works (#61)', function () {
+    ['mysql', 'docker login', 'mongo', 'redis-cli', 'smbclient', 'curl', 'gh secret set', 'az keyvault secret set',
+      'eas secret:create'].forEach(function (word) {
+      var text = (word + ' ').repeat(Math.floor(300000 / (word.length + 1)));
+      var started = Date.now();
+      Core.createVault().sanitize(text);
+      assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+    });
+    var k = 'S3cret' + 'Xyz';
+    assert.equal(Core.createVault().sanitize('mysql -u root mysql -p' + k + '\ncurl https://curl.se -u me:' + k).sanitizedText,
+      'mysql -u root mysql -p<CLI_PASSWORD_1>\ncurl https://curl.se -u me:<HTTP_AUTH_1>');
+  });
+
   test('redacts package-registry credentials in .npmrc, .yarnrc.yml and Composer auth.json (#50)', function () {
     var hex = '0123456789abcdef' + '0123456789abcdef01234567';
     var vault = Core.createVault();
