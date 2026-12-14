@@ -211,7 +211,7 @@
     // mysql family: only the attached -pVALUE; a separate word after -p is the database name
     /(\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlsh|mariadb(?:-dump|-admin|-import|-check)?)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?-p['"]?)([^\s'"]+)/g,
     // registry logins (--password-stdin never matches: '-' follows --password)
-    /(\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry)[ \t]+login\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
+    /(\b(?:docker|podman|nerdctl|buildah|skopeo|oras|helm[ \t]+registry|az)[ \t]+login\b(?:[^\r\n|;&]|\\\r?\n)*?[ \t](?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     // MongoDB shells and tools, redis-cli -a / --pass
     /(\b(?:mongosh|mongo|mongodump|mongorestore|mongoexport|mongoimport|mongostat|mongotop)[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-p|--password)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     /(\bredis-cli[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-a|--pass)[ \t]+['"]?)([^\s'"]+)/g,
@@ -220,7 +220,10 @@
     // smbclient -U user%password
     /(\bsmbclient[ \t](?:(?:[^\r\n|;&]|\\\r?\n)*?[ \t])?(?:-U|--user)(?:[ \t]+|=)['"]?[^\s%'"]+%)([^\s'"]+)/g,
     // .netrc: machine <host> [login <user>] [account <a>] password <value>, on one line or several
-    /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g
+    /(\bmachine[ \t]+\S+(?:\s+(?:login|account|port)[ \t]+\S+)*\s+password[ \t]+['"]?)([^\s'"]+)/g,
+    // any other command's long flag named only for a secret, value after a space (#48),
+    // not a doc placeholder (<your-key>, {{ … }}); `--name=value` is rule 11b
+    /((?:^|[ \t])--(?:password|passwd|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm
   ];
 
   function isBasicCredential(b64) {
@@ -704,7 +707,7 @@
 
     // 11b. Unquoted .env / YAML / INI secret assignments
     // The key may also follow ';' (Server=db;Password=...) or a quote ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;"'])([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;"']|--from-literal=)([A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);

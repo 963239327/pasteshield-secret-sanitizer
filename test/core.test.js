@@ -218,6 +218,30 @@ test.describe('sanitize: built-in detectors', function () {
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
   });
 
+  test('redacts secret long flags of any command, az login -p and kubectl --from-literal (#48)', function () {
+    var vault = Core.createVault();
+    var input = [
+      'az login --service-principal -u app -p EXAMPLEpw31 --tenant t',
+      'mycli deploy --api-key EXAMPLEpw32 --region eu',
+      'vault login --token "EXAMPLEpw33"',
+      'kubectl create secret generic db --from-literal=password=EXAMPLEpw34'
+    ].join('\n');
+    var res = vault.sanitize(input, { entropyDetection: false });
+    assert.equal(res.sanitizedText, [
+      'az login --service-principal -u app -p <CLI_PASSWORD_1> --tenant t',
+      'mycli deploy --api-key <CLI_PASSWORD_2> --region eu',
+      'vault login --token "<CLI_PASSWORD_3>"',
+      'kubectl create secret generic db --from-literal=password=<ENV_SECRET_1>'
+    ].join('\n'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, input);
+    var keep = [
+      'az login --password $AZ_PW', 'x --password --tenant t', 'x --password-file pw.txt --password-stdin',
+      'docker build --secret id=npmrc,src=.npmrc .', 'gh auth login --with-token < tok.txt',
+      'mycli --api-key <your-key>', 'mycli --token {{ secrets.T }}'
+    ].join('\n');
+    assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
+  });
+
   test('redacts the secret part of Slack, Discord, Teams and Google Chat webhook URLs (#27)', function () {
 
     var vault = Core.createVault();
