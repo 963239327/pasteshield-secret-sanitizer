@@ -240,6 +240,7 @@ test.describe('sanitize: built-in detectors', function () {
       'dotnet user-secrets set "Stripe:Key" sk' + 'Abc12345xyz',
       'eas secret:create --scope project --name API --value ' + key,
       'fly secrets set DATABASE_URL=pgpass' + 'word9 PORT=8080 A=$B',
+      'vault kv put -mount=secret app value=Pa55w0rd' + 'Xyz cert=@cert.pem',
       'gh secret set NPM_TOKEN <<< "' + key + 'x"',
       'echo -n ' + key + 'y | npx vercel env add API production',
       "printf '%s' Pa55w0rd" + "Qrs | wrangler secret put API_KEY"
@@ -252,6 +253,7 @@ test.describe('sanitize: built-in detectors', function () {
       'dotnet user-secrets set "Stripe:Key" <CLI_PASSWORD_3>',
       'eas secret:create --scope project --name API --value <CLI_PASSWORD_1>',
       'fly secrets set DATABASE_URL=<ENV_SECRET_1> PORT=8080 A=$B',
+      'vault kv put -mount=secret app value=<ENV_SECRET_2> cert=@cert.pem',
       'gh secret set NPM_TOKEN <<< "<CLI_PASSWORD_4>"',
       'echo -n <CLI_PASSWORD_5> | npx vercel env add API production',
       "printf '%s' <CLI_PASSWORD_6> | wrangler secret put API_KEY"

@@ -270,8 +270,9 @@
     /((?:^|[\s;&|(])(?:set(?:[ \t]+--?[A-Za-z]+)*|setenv|setx|aws[ \t]+configure[ \t]+set)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm,
     /(\b(?:setProperty|[Ss]etenv|putenv|SetEnvironmentVariable)\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g
   ];
-  // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name.
-  var SECRET_STORE_SET_RE = /(\b(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
+  // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name; `vault kv put k=@file`
+  // reads a file.
+  var SECRET_STORE_SET_RE = /(\b(?:(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set|vault[ \t]+kv[ \t]+(?:put|patch))\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
   var SECRET_NAME_RE = /SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|(?:TOKEN|(?<![A-Z])PASS)$/i;
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
@@ -711,7 +712,7 @@
     });
     text = text.replace(SECRET_STORE_SET_RE, function (full, command, args) {
       return command + args.replace(/((?:^|[ \t])[A-Za-z_][\w.:-]*=['"]?)([^\s'"]+)/g, function (pair, prefix, value) {
-        if (!isCliPassword(value) || isSkippableEnvValue(value)) return pair;
+        if (!isCliPassword(value) || isSkippableEnvValue(value) || value.charAt(0) === '@') return pair;
         return prefix + recordMatch('ENV_SECRET', value);
       });
     });
