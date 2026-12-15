@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 16px; box-sizing: border-box; }
+header { display: flex; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 24px; }
+h2 { font-size: 18px; margin: 24px 0 8px; }
+label { display: block; margin: 10px 0 4px; }
+label.check { display: flex; gap: 8px; align-items: flex-start; }
+textarea, input[type="text"] { width: 100%; box-sizing: border-box; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row input { flex: 1 1 220px; }
+button { min-height: 32px; padding: 4px 14px; font: inherit; cursor: pointer; }
+code { overflow-wrap: anywhere; }
+.muted { opacity: .8; }
+#license-error { color: #dc2626; }

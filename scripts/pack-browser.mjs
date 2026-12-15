@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// Builds and audits the PasteShield browser extension (#65).
+//
+//   node scripts/pack-browser.mjs     dist/browser/{chromium,firefox}/ and dist/pasteshield-browser-<version>-<target>.zip
+//
+// One source: browser-extension/ plus the unchanged root sanitizer-core.js. The audit fails the build on remote or
+// generated code, HTML sinks, broad host access, store limits and Firefox's manifest rules.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'];
+export const HOST_PERMISSIONS = ['https://api.gumroad.com/*'];
+export const GECKO_ID = 'pasteshield@craftleaf-studio';
+export const TARGETS = ['chromium', 'firefox'];
+// Store reviewers read a list of brands in the summary as keyword spam (L-0100)
+const BRANDS_RE = /\b(?:ChatGPT|OpenAI|Claude|Anthropic|Gemini|Google|Copilot|Cursor)\b/i;
+const FORBIDDEN_JS = [
+  [/\.innerHTML\b/, 'innerHTML'],
+  [/\.outerHTML\s*=/, 'outerHTML assignment'],
+  [/insertAdjacentHTML/, 'insertAdjacentHTML'],
+  [/document\.write\s*\(/, 'document.write'],
+  [/\beval\s*\(/, 'eval'],
+  [/new\s+Function\s*\(/, 'new Function'],
+  [/https?:\/\/[^'"\s]*\.js\b/, 'remote script URL']
+];
+
+/** The manifest shipped for a target; the repository copy is the Chromium one. */
+export function manifestFor(base, target, version) {
+  const m = JSON.parse(JSON.stringify(base));
+  m.version = version;
+  if (target === 'firefox') {
+    m.background = { scripts: ['background.js'] };
+    delete m.minimum_chrome_version;
+    m.browser_specific_settings = {
+      gecko: {
+        id: GECKO_ID,
+        strict_min_version: '140.0',
+        // the only data that leaves: the licence key, sent to Gumroad when the user activates Pro
+        data_collection_permissions: { required: ['none'], optional: ['authenticationInfo'] }
+      }
+    };
+  }
+  return m;
+}
+
+/** Files referenced by the manifest (icons, scripts, pages). */
+export function referencedFiles(m) {
+  const refs = new Set(Object.values(m.icons || {}));
+  for (const p of Object.values((m.action && m.action.default_icon) || {})) refs.add(p);
+  for (const cs of m.content_scripts) for (const js of cs.js || []) refs.add(js);
+  if (m.background.service_worker) refs.add(m.background.service_worker);
+  for (const s of m.background.scripts || []) refs.add(s);
+  if (m.options_ui) refs.add(m.options_ui.page);
+  return [...refs];
+}
+
+/** Problems that stop a release; `files` maps package paths to their contents. */
+export function audit(m, target, files, version) {
+  const problems = [];
+  const fail = (msg) => problems.push(`${target}: ${msg}`);
+  if (m.manifest_version !== 3) fail('manifest_version must be 3');
+  if (m.version !== version) fail(`version ${m.version} differs from package.json ${version}`);
+  const nameMax = target === 'firefox' ? 45 : 75;
+  if (m.name.length > nameMax) fail(`name is ${m.name.length} characters (max ${nameMax})`);
+  if (m.description.length > 132) fail(`description is ${m.description.length} characters (max 132)`);
+  if (BRANDS_RE.test(m.name + ' ' + m.description)) fail('name or description names a brand (store keyword-spam rule)');
+  const json = JSON.stringify(m);
+  if (/<all_urls>|\*:\/\/\*\//.test(json)) fail('broad host access');
+  for (const h of m.host_permissions || []) if (!HOST_PERMISSIONS.includes(h)) fail(`unexpected host permission ${h}`);
+  for (const cs of m.content_scripts) for (const u of cs.matches) if (!CHAT_MATCHES.includes(u)) fail(`unexpected content script match ${u}`);
+  for (const ref of referencedFiles(m)) if (!files.has(ref)) fail(`missing ${ref}`);
+  for (const [name, data] of files) {
+    const text = data.toString('utf8');
+    if (name.endsWith('.js')) {
+      for (const [re, what] of FORBIDDEN_JS) if (re.test(text)) fail(`${name} uses ${what}`);
+    } else if (name.endsWith('.html')) {
+      if (/<script(?![^>]*\ssrc="[\w./-]+")[^>]*>/i.test(text)) fail(`${name} has an inline or remote script`);
+    }
+  }
+  if (target === 'firefox') {
+    const gecko = (m.browser_specific_settings || {}).gecko || {};
+    if (!gecko.id) fail('gecko id missing');
+    if (gecko.strict_min_version !== '140.0') fail('strict_min_version must be 140.0');
+    if (!gecko.data_collection_permissions || String(gecko.data_collection_permissions.required) !== 'none') fail('data_collection_permissions.required must be ["none"]');
+    if (m.background.service_worker || !m.background.scripts) fail('background must use scripts');
+  }
+  return problems;
+}
+
+/** A ZIP archive (deflate, fixed 1980-01-01 timestamps, so a rebuild is byte-identical). */
+export function zip(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const { name, data } of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const raw = Buffer.from(data);
+    const packed = zlib.deflateRawSync(raw, { level: 9 });
+    const crc = zlib.crc32(raw);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0x21, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(packed.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0x21, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(packed.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBuf, packed);
+    centrals.push(central, nameBuf);
+    offset += local.length + nameBuf.length + packed.length;
+  }
+  const centralBuf = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralBuf.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBuf, end]);
+}
+
+/** Package files for one target: browser-extension/src, the shared engine and the target's manifest. */
+export function packageFiles(root, target, version) {
+  const src = path.join(root, 'browser-extension', 'src');
+  const files = new Map();
+  const walk = (dir, prefix) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = prefix + ent.name;
+      if (ent.isDirectory()) walk(path.join(dir, ent.name), rel + '/');
+      else files.set(rel, fs.readFileSync(path.join(dir, ent.name)));
+    }
+  };
+  walk(src, '');
+  files.set('sanitizer-core.js', fs.readFileSync(path.join(root, 'sanitizer-core.js')));
+  const base = JSON.parse(fs.readFileSync(path.join(root, 'browser-extension', 'manifest.json'), 'utf8'));
+  const manifest = manifestFor(base, target, version);
+  files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
+  return { manifest, files };
+}
+
+/** Builds every target into `out`; returns { version, results: [{ target, dir, zip, problems }] }. */
+export function build(root = ROOT, out = path.join(root, 'dist')) {
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  const results = [];
+  for (const target of TARGETS) {
+    const { manifest, files } = packageFiles(root, target, version);
+    const problems = audit(manifest, target, files, version);
+    const dir = path.join(out, 'browser', target);
+    fs.rmSync(dir, { recursive: true, force: true });
+    for (const [name, data] of files) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(dir, name), data);
+    }
+    const zipPath = path.join(out, `pasteshield-browser-${version}-${target}.zip`);
+    fs.writeFileSync(zipPath, zip([...files].sort((a, b) => a[0].localeCompare(b[0])).map(([name, data]) => ({ name, data }))));
+    results.push({ target, dir, zip: zipPath, problems });
+  }
+  return { version, results };
+}
+
+/** CLI entry: prints each package and returns the exit code. */
+export function main(root = ROOT, out, log = console.log) {
+  const { results } = build(root, out);
+  let code = 0;
+  for (const r of results) {
+    for (const p of r.problems) log(`✗ ${p}`);
+    if (r.problems.length) code = 1;
+    else log(`✓ ${path.relative(root, r.zip)}`);
+  }
+  return code;
+}
+
+/* node:coverage ignore next 3 */ // the tests call main() directly
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main();
+}

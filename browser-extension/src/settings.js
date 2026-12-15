@@ -1,0 +1,75 @@
+/**
+ * PasteShield browser extension: settings shared by the content script, the options page and the tests (#65).
+ * Plain script (no modules) so it loads as a content script next to sanitizer-core.js.
+ */
+(function (root) {
+  'use strict';
+
+  var DEFAULTS = {
+    enabled: true,
+    revealReplies: true,
+    redactEmails: true,
+    redactInternalIps: true,
+    entropyDetection: true,
+    licenseKey: '',
+    customPatterns: [],
+    companyDomains: []
+  };
+  var FLAGS = ['enabled', 'revealReplies', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
+
+  function cleanList(value) {
+    if (!Array.isArray(value)) return [];
+    return value.map(function (v) { return String(v == null ? '' : v).trim(); }).filter(Boolean);
+  }
+
+  /** Stored settings with every field present and typed; unknown fields are dropped. */
+  function normalize(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var out = {};
+    for (var i = 0; i < FLAGS.length; i++) {
+      out[FLAGS[i]] = typeof src[FLAGS[i]] === 'boolean' ? src[FLAGS[i]] : DEFAULTS[FLAGS[i]];
+    }
+    out.licenseKey = typeof src.licenseKey === 'string' ? src.licenseKey.trim() : '';
+    out.customPatterns = cleanList(src.customPatterns);
+    out.companyDomains = cleanList(src.companyDomains);
+    return out;
+  }
+
+  /** Options for SessionVault.sanitize; the core applies custom rules only when its vault holds a verified licence. */
+  function toSanitizerOptions(settings) {
+    var s = normalize(settings);
+    return {
+      redactEmails: s.redactEmails,
+      redactInternalIps: s.redactInternalIps,
+      entropyDetection: s.entropyDetection,
+      customPatterns: s.customPatterns,
+      companyDomains: s.companyDomains
+    };
+  }
+
+  /** One entry per non-empty line of a textarea. */
+  function parseLines(text) {
+    return cleanList(String(text == null ? '' : text).split(/\r?\n/));
+  }
+
+  /** The paste notice: what was masked and where the real values show. */
+  function describeMasking(result) {
+    var total = result.totalRedactions;
+    var cats = Object.keys(result.countsByCategory || {});
+    var text = 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' (' + cats.join(', ') + ').';
+    if (result.proGatedCustomRules > 0) {
+      text += ' Your custom rules apply with Pro.';
+    }
+    return text + ' The AI sees placeholders; replies show the real values only on this screen.';
+  }
+
+  var api = {
+    DEFAULTS: DEFAULTS,
+    normalize: normalize,
+    toSanitizerOptions: toSanitizerOptions,
+    parseLines: parseLines,
+    describeMasking: describeMasking
+  };
+  root.PasteShieldSettings = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(globalThis);

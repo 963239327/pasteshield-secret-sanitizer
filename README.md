@@ -241,6 +241,8 @@ npm run check           # CI gate: tests pass and coverage stays at the floor in
 
 The VS Code / Cursor extension lives in [`vscode-extension/`](vscode-extension/) and uses the root `sanitizer-core.js`; the build copies the core into the `.vsix`.
 
+The browser extension for AI chat pages lives in [`browser-extension/`](browser-extension/) and ships the same unchanged `sanitizer-core.js`: `npm run pack:browser` builds and audits the Chromium and Firefox packages into `dist/`, and `npm run e2e:browser` loads the build in muted headless Chromium against local copies of each chat page (needs `npx playwright install chromium` once).
+
 ### Releasing
 
 ```bash

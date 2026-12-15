@@ -1,0 +1,119 @@
+'use strict';
+
+// scripts/pack-browser.mjs (#65): the browser extension's build, audit and reproducible ZIPs.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+var cp = require('node:child_process');
+
+var h = require('./helpers/harness');
+
+var ROOT = path.join(__dirname, '..');
+var SCRATCH = h.scratchDir('pack-browser');
+var VERSION = require('../package.json').version;
+
+function load() { return import('../scripts/pack-browser.mjs'); }
+
+/** A minimal checkout with the extension sources, for builds that must not touch dist/. */
+function tempRoot(name, edit) {
+  var root = path.join(SCRATCH, name);
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.mkdirSync(root, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'browser-extension'), path.join(root, 'browser-extension'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'sanitizer-core.js'), path.join(root, 'sanitizer-core.js'));
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(root, 'package.json'));
+  if (edit) edit(root);
+  return root;
+}
+
+test('pack-browser: builds both targets clean and byte-identical', async function () {
+  var pack = await load();
+  var root = tempRoot('clean');
+  var logs = [];
+  assert.equal(pack.main(root, undefined, function (l) { logs.push(l); }), 0);
+  assert.deepEqual(logs, ['✓ dist/pasteshield-browser-' + VERSION + '-chromium.zip', '✓ dist/pasteshield-browser-' + VERSION + '-firefox.zip']);
+  var first = fs.readFileSync(path.join(root, 'dist', 'pasteshield-browser-' + VERSION + '-firefox.zip'));
+  var again = pack.build(root, path.join(root, 'dist'));
+  assert.ok(first.equals(fs.readFileSync(again.results[1].zip)), 'a rebuild is byte-identical');
+
+  var chromium = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, 'manifest.json'), 'utf8'));
+  assert.equal(chromium.version, VERSION);
+  assert.equal(chromium.background.service_worker, 'background.js');
+  assert.deepEqual(chromium.permissions, ['storage']);
+  assert.deepEqual(chromium.host_permissions, pack.HOST_PERMISSIONS);
+  var firefox = JSON.parse(fs.readFileSync(path.join(again.results[1].dir, 'manifest.json'), 'utf8'));
+  assert.deepEqual(firefox.background, { scripts: ['background.js'] });
+  assert.equal(firefox.minimum_chrome_version, undefined);
+  assert.equal(firefox.browser_specific_settings.gecko.id, pack.GECKO_ID);
+  assert.equal(fs.readFileSync(path.join(again.results[0].dir, 'sanitizer-core.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'sanitizer-core.js'), 'utf8'), 'the shared engine ships unchanged');
+
+  var unzip = cp.spawnSync('unzip', ['-t', again.results[0].zip], { encoding: 'utf8' });
+  assert.equal(unzip.status, 0, unzip.stdout + unzip.stderr);
+  assert.match(unzip.stdout, /testing: icons\/icon-128\.png\s+OK/);
+  assert.match(unzip.stdout, /No errors detected/);
+});
+
+test('pack-browser: the audit names every problem that stops a release', async function () {
+  var pack = await load();
+  var bad = {
+    manifest_version: 2,
+    version: '0.0.1',
+    name: 'x'.repeat(46),
+    description: 'Masks keys in ChatGPT ' + 'y'.repeat(120),
+    host_permissions: ['<all_urls>'],
+    content_scripts: [{ matches: ['https://evil.example/*'] }],
+    background: { service_worker: 'background.js' }
+  };
+  var files = new Map([
+    ['a.js', Buffer.from('el.innerHTML = x; el.outerHTML = y; el.insertAdjacentHTML(); document.write(1); eval(1); new Function(1); s.src = "https://cdn.example/lib.js";')],
+    ['page.html', Buffer.from('<script>alert(1)</script>')],
+    ['ok.html', Buffer.from('<script src="options.js"></script>')],
+    ['remote.html', Buffer.from('<script src="https://cdn.example/x.js"></script>')],
+    ['icon.png', Buffer.from([0x89])]
+  ]);
+  var problems = pack.audit(bad, 'firefox', files, VERSION);
+  [
+    'manifest_version must be 3', 'version 0.0.1 differs', 'name is 46 characters (max 45)', 'description is', 'names a brand',
+    'broad host access', 'unexpected host permission <all_urls>', 'unexpected content script match https://evil.example/*',
+    'missing background.js', 'a.js uses innerHTML', 'a.js uses outerHTML assignment', 'a.js uses insertAdjacentHTML',
+    'a.js uses document.write', 'a.js uses eval', 'a.js uses new Function', 'a.js uses remote script URL',
+    'page.html has an inline or remote script', 'remote.html has an inline or remote script', 'gecko id missing',
+    'strict_min_version must be 140.0', 'data_collection_permissions.required must be ["none"]', 'background must use scripts'
+  ].forEach(function (want) {
+    assert.ok(problems.some(function (p) { return p.startsWith('firefox: ') && p.includes(want); }), want + '\n' + problems.join('\n'));
+  });
+  assert.equal(problems.some(function (p) { return p.includes('ok.html'); }), false);
+  assert.equal(pack.audit(Object.assign({}, bad, { name: 'x'.repeat(46) }), 'chromium', new Map(), VERSION)
+    .some(function (p) { return p.includes('name is'); }), false, 'Chromium allows 75 characters');
+
+  var wrongGecko = pack.audit({ manifest_version: 3, version: VERSION, name: 'n', description: 'd', content_scripts: [], background: { scripts: ['b.js'] },
+    browser_specific_settings: { gecko: { id: 'x', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } } } },
+  'firefox', new Map([['b.js', Buffer.from('')]]), VERSION);
+  assert.deepEqual(wrongGecko, ['firefox: data_collection_permissions.required must be ["none"]']);
+  assert.deepEqual(pack.audit({ manifest_version: 3, version: VERSION, name: 'n', description: 'd', content_scripts: [], background: { scripts: [] },
+    browser_specific_settings: {} }, 'firefox', new Map(), VERSION).length, 3);
+});
+
+test('pack-browser: referenced files and a failing build', async function () {
+  var pack = await load();
+  assert.deepEqual(pack.referencedFiles({ content_scripts: [{ matches: [] }], background: {} }), []);
+  assert.deepEqual(pack.referencedFiles({
+    icons: { 16: 'i.png' }, action: { default_icon: { 16: 'i.png', 32: 'j.png' } },
+    content_scripts: [{ js: ['a.js'] }], background: { scripts: ['b.js'] }, options_ui: { page: 'o.html' }
+  }).sort(), ['a.js', 'b.js', 'i.png', 'j.png', 'o.html']);
+
+  var root = tempRoot('broken', function (r) {
+    fs.writeFileSync(path.join(r, 'browser-extension', 'src', 'extra.js'), 'x.innerHTML = 1;\n');
+  });
+  var logs = [];
+  assert.equal(pack.main(root, path.join(root, 'out'), function (l) { logs.push(l); }), 1);
+  assert.deepEqual(logs, ['✗ chromium: extra.js uses innerHTML', '✗ firefox: extra.js uses innerHTML']);
+});
+
+test('pack-browser: the repository manifest version follows package.json', function () {
+  var manifest = require('../browser-extension/manifest.json');
+  assert.equal(manifest.version, VERSION);
+});

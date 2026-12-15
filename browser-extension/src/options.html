@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PasteShield settings</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="icons/icon-48.png" width="48" height="48" alt="">
+    <h1>PasteShield</h1>
+  </header>
+  <section id="welcome" aria-labelledby="welcome-title">
+    <h2 id="welcome-title">How it works</h2>
+    <ol>
+      <li>Paste code, logs or a <code>.env</code> file into a supported AI chat as usual.</li>
+      <li>Secrets become placeholders such as <code>&lt;OPENAI_KEY_1&gt;</code> before the site sees them. A notice says what was masked and offers <strong>Paste original</strong>.</li>
+      <li>When a reply mentions a placeholder, this tab shows the real value in green, on your screen only. Placeholders are kept in this tab's memory and forgotten when it closes.</li>
+    </ol>
+    <p>Nothing is sent anywhere except the optional Pro licence check to Gumroad. <a href="https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
+  </section>
+
+  <section aria-labelledby="free-title">
+    <h2 id="free-title">Masking</h2>
+    <label class="check"><input type="checkbox" id="enabled"> Mask secrets when I paste into an AI chat</label>
+    <label class="check"><input type="checkbox" id="revealReplies"> Show real values in replies on this screen</label>
+    <label class="check"><input type="checkbox" id="redactEmails"> Also mask email addresses</label>
+    <label class="check"><input type="checkbox" id="redactInternalIps"> Also mask private IP addresses</label>
+    <label class="check"><input type="checkbox" id="entropyDetection"> Also mask random-looking tokens (entropy check)</label>
+    <p id="saved" role="status" class="muted"></p>
+  </section>
+
+  <section aria-labelledby="pro-title">
+    <h2 id="pro-title">Pro rules</h2>
+    <p class="muted">With a PasteShield Pro or CraftLeaf All-Access licence, your company domains and custom patterns are masked too, the same rules as in the VS Code extension.</p>
+    <label for="companyDomains">Company domains, one per line</label>
+    <textarea id="companyDomains" rows="3" spellcheck="false"></textarea>
+    <label for="customPatterns">Custom patterns, one per line, as <code>LABEL::regular expression</code></label>
+    <textarea id="customPatterns" rows="4" spellcheck="false"></textarea>
+    <label for="licenseKey">Gumroad licence key</label>
+    <div class="row">
+      <input id="licenseKey" type="text" autocomplete="off" spellcheck="false">
+      <button id="activate" type="button">Activate</button>
+      <button id="remove" type="button">Remove key</button>
+    </div>
+    <p id="license-status" role="status"></p>
+    <p id="license-error" role="alert"></p>
+    <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options" target="_blank" rel="noopener">Get PasteShield Pro</a></p>
+  </section>
+</main>
+<script src="sanitizer-core.js"></script>
+<script src="settings.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

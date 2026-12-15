@@ -18,7 +18,7 @@ var load = function () { return import('../scripts/release.mjs'); };
 function copyRepo(name) {
   var dir = path.join(SCRATCH, name);
   ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js',
-    'mcpb/manifest.json', '.claude-plugin/plugin.json', 'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
+    'mcpb/manifest.json', 'browser-extension/manifest.json', '.claude-plugin/plugin.json', 'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.copyFileSync(path.join(h.ROOT, f), path.join(dir, f));
   });

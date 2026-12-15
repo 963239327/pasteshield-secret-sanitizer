@@ -5,7 +5,9 @@
   "include": [
     "sanitizer-core.js",
     "bin/**/*.js",
-    "vscode-extension/**/*.js"
+    "vscode-extension/**/*.js",
+    "browser-extension/src/**/*.js",
+    "scripts/pack-browser.mjs"
   ],
   "exclude": [],
   "floor": {

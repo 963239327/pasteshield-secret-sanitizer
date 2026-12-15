@@ -17,6 +17,8 @@
     "test": "node --test \"test/**/*.test.js\"",
     "test:coverage": "node scripts/unit-coverage.mjs",
     "check": "node scripts/unit-coverage.mjs --check",
+    "pack:browser": "node scripts/pack-browser.mjs",
+    "e2e:browser": "node scripts/e2e-browser.mjs",
     "demo": "node ./bin/pasteshield-cli.js demo"
   },
   "keywords": [
@@ -54,5 +56,9 @@
   },
   "engines": {
     "node": ">=16.0.0"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "playwright": "1.65.1"
   }
 }

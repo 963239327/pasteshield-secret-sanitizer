@@ -44,6 +44,7 @@ export const VERSION_SITES = [
   { file: 'server.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'server.json', re: new RegExp(`/releases/download/v${SEMVER}/`) },
   { file: 'mcpb/manifest.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
+  { file: 'browser-extension/manifest.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   // Claude Code keeps plugin users on their cached copy until this string changes (#64)
   { file: '.claude-plugin/plugin.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'vscode-extension/package.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
