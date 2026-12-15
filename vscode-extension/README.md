@@ -76,7 +76,7 @@ Agents read `.env` files and logs on their own, so nothing is pasted. Install th
 
 Upgrade once with a lifetime Gumroad license key (from PasteShield Pro or the CraftLeaf All-Access Pass) — **zero monthly subscriptions**:
 
-- **Custom Regex & Company Domain Rules (`pasteshield.companyDomains` / `pasteshield.customPatterns`)**: Automatically redact internal hostnames (`*.corp.acme.internal` -> `<COMPANY_DOMAIN_1>`), Jira/Linear project codes, customer IDs, or proprietary token formats.
+- **Custom Regex & Company Domain Rules (`pasteshield.companyDomains` / `pasteshield.customPatterns`)**: Automatically redact internal hostnames (`*.corp.acme.internal` -> `<COMPANY_DOMAIN_1>`), Jira/Linear project codes, customer IDs, or proprietary token formats. The same key turns these rules on in the PasteShield browser extension for AI chat pages.
 - **Multi-File Sanitized AI Markdown Context Pack**: Bundle all open editor tabs or any Explorer folder into one LLM-ready Markdown prompt where shared secrets receive identical cross-file placeholders.
 - **Workspace & Git Diff Secret Leak Audit Report**: Scan uncommitted `git diff` lines or your entire workspace and generate a masked severity audit table before pushing commits. Free users can run the same scan and see how many secrets were found and in which files.
 
@@ -96,6 +96,8 @@ Live Interactive Browser Playground & Pro Keys: [https://963239327.github.io/cra
 ## More from CraftLeaf Studio
 
 Local-only browser extensions (free to install) for the same AI workflow:
+
+- **PasteShield for AI chat pages**: masks keys, tokens and passwords as you paste into AI chats in the browser, then shows the real values in replies on your screen only; your Pro key adds the same company-domain and custom rules. [Edge](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)
 
 - **CleanPrint**: save ChatGPT, Claude, Gemini and other AI chats as clean PDFs or Markdown, entirely in your browser. [Chrome](https://chromewebstore.google.com/detail/hhddimollfaefjikonpjepfbnnoomejb?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1) · [Edge](https://microsoftedge.microsoft.com/addons/detail/niahhcohdbfbndndfabaffkojngfldag?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1) · [Firefox](https://addons.mozilla.org/firefox/addon/cleanprint-ai-chat-to-pdf/?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)
 - **RedacStep**: record step-by-step guides and bug repros that blur secrets and personal data automatically before you share them. [Edge](https://microsoftedge.microsoft.com/addons/detail/eigafpcdhbokogadklgabhilfkhhjahp?utm_source=pasteshield&utm_medium=listing&utm_campaign=cross-promo-1)

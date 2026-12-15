@@ -20,7 +20,7 @@
 ![Node & Bun Ready](https://img.shields.io/badge/CLI_%26_MCP-Node.js_%26_Bun-339933)
 ![License MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
-[**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
+[**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Edge add-on (AI chat pages) →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
 
 <img src="./assets/demo-sanitize-restore.png" alt="PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored" width="900" />
 
@@ -97,6 +97,14 @@ pasteshield hook uninstall --claude   # removes only PasteShield's entries
 - **Cursor denies the agent's reads of files with secrets**, naming the file and the kinds of secret, never the values (Cursor hooks cannot replace a built-in tool's output). Cursor also runs Claude Code's hooks; PasteShield's Claude entries step aside there, so nothing is blocked twice.
 - **Local and temporary**: the session's placeholder map lives in `~/.pasteshield/agent/<session>.json` (owner-only) and is deleted when the Claude Code session ends; maps older than 7 days are removed. Your `.pasteshield.json` settings for emails, private IPs and entropy apply.
 - **Safe to rerun**: install merges into your settings and keeps your other hooks. `--project` pins the installing release (`npx --yes pasteshield@<version>`) so the whole team runs the same one; a user-level install uses the global `pasteshield` when it is on your `PATH`.
+
+---
+
+## Mask Secrets Pasted into AI Chat Pages (Browser Extension)
+
+[**Install from Microsoft Edge Add-ons →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · Firefox and Chrome listings are on the way.
+
+Paste code, logs or a `.env` file into ChatGPT, Claude or Gemini in the browser: PasteShield masks the keys, tokens and passwords before the page sees them (`<OPENAI_KEY_1>`), shows what it masked with a one-click **Paste original**, and draws the real values over the placeholders in the reply on your screen only. The page keeps the placeholder and nothing is typed back into it. The placeholder list lives in the tab's memory, with no telemetry; the same Pro key adds your company domains and custom patterns. Details: [`browser-extension/`](browser-extension/).
 
 ---
 
@@ -210,6 +218,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 | **100% Offline Air-Gapped Execution (Zero Telemetry)** | ✅ | ✅ | ✅ |
 | **Custom Corporate Domain Redaction (`*.corp.acme.internal` -> `<COMPANY_DOMAIN_1>`)** | — | ✅ | ✅ |
 | **Custom Regex Rules (Jira/Linear IDs, Customer Keys, Proprietary Tokens)** | — | ✅ | ✅ |
+| **Same Company-Domain & Custom Rules in the Browser Extension (AI chat pages)** | — | ✅ | ✅ |
 | **Multi-File Sanitized AI Markdown Context Pack Exporter** | — | ✅ | ✅ |
 | **Workspace & `git diff` Secret Leak Scan (extension: count + files · CLI `scan`: masked findings)** | ✅ | ✅ | ✅ |
 | **Workspace & `git diff` Markdown Security Audit Report** | — | ✅ | ✅ |

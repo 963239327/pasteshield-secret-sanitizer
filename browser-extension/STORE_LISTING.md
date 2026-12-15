@@ -62,7 +62,9 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
   Category Developer Tools, English (US), paid in-app features, public, the 30 EEA countries excluded until trader
   verification passes. Homepage `…/extensions/pasteshield/?ref=cws`; small tile `store/promo-small-440x280.jpg`.
 - Edge Add-ons: product `0c6160c1-28b2-4875-bcbf-1e82cf383850`, Store ID `0RDCKBP9V3DZ`, CRX ID
-  `ffeejigoapcghpmgmenjmkgomhljignc`; 1.2.13 submitted on 2026-12-14 (In review). Developer Tools, public in all
+  `ffeejigoapcghpmgmenjmkgomhljignc`; 1.2.13 submitted on 2026-12-14, **live** by 2026-12-15 03:50 PT (public product
+  API and CRX download): https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc. Updates go
+  through the Update API (`npm run release:stores`). Developer Tools, public in all
   markets, homepage `…/extensions/pasteshield/?ref=edge`, logo `store/edge-logo-300x300.png`, small tile as PNG.
   Search terms: secret, mask, redact, chatgpt, ai chat, privacy. Edge offers listing languages only from the package,
   so the manifest keeps `default_locale` (the pack audit enforces it).
