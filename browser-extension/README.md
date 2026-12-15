@@ -21,6 +21,7 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 npm run pack:browser   # dist/browser/{chromium,firefox}/ and dist/pasteshield-browser-<version>-<target>.zip, audited
 npm run e2e:browser    # muted headless Chromium, the real extension on local fixtures of each chat page
 npm run check          # unit tests (happy-dom) and the 100 % coverage gate
+npm run e2e:firefox    # the packed Firefox build in muted headless Firefox (Selenium), same chat page fixtures
 ```
 
 `manifest.json` is the Chromium (Chrome, Edge) manifest; the pack script derives the Firefox one (background scripts, `browser_specific_settings.gecko`, `data_collection_permissions`). Its version follows `package.json` through `node scripts/release.mjs bump`. The audit fails the build on HTML sinks, `eval`, remote scripts, broad host access, brand names in the store summary and Firefox manifest rules.

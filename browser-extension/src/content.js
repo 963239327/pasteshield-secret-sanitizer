@@ -110,7 +110,10 @@
     function insertText(target, text) {
       var data = new win.DataTransfer();
       data.setData('text/plain', text);
-      var synthetic = new win.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true, composed: true });
+      // Gecko's constructor ignores clipboardData and fills the event's DataTransfer from dataType / data
+      var synthetic = new win.ClipboardEvent('paste', {
+        clipboardData: data, dataType: 'text/plain', data: text, bubbles: true, cancelable: true, composed: true
+      });
       ownEvents.add(synthetic);
       target.dispatchEvent(synthetic);
       if (synthetic.defaultPrevented) return 'page';

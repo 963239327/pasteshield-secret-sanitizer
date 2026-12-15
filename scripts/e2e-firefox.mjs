@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+/**
+ * Firefox smoke test for the PasteShield browser extension (#65): installs the packed Firefox build in muted headless
+ * Firefox through selenium-webdriver (geckodriver comes from Selenium Manager) and checks, on local fixtures served on
+ * each chat site's real host name (network.dns.forceResolve sends every host to 127.0.0.1, so nothing leaves the
+ * machine), that a paste is masked, a reply shows the real value without the page holding it, and "Paste original"
+ * puts the values back. The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
+ *
+ * Firefox: FIREFOX_BIN, else the newest under ~/.cache/redacstep-firefox (npx @puppeteer/browsers install firefox@stable
+ * --path ~/.cache/redacstep-firefox). Run it through the shared heavy lock: ~/.cache/oog-wt/heavy.sh npm run e2e:firefox
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { Browser, Builder } from 'selenium-webdriver';
+import firefox from 'selenium-webdriver/firefox.js';
+import { build, GECKO_ID } from './pack-browser.mjs';
+
+const SECRET = 'sk-proj-' + 'Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3';
+const ENV = `OPENAI_API_KEY=${SECRET}\nDEBUG=true\n`;
+const HOSTS = ['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com'];
+const EDITORS = {
+  'chatgpt.com': ['<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true],
+  'chat.openai.com': ['<textarea id="prompt" aria-label="Message" data-editor></textarea>', false],
+  'claude.ai': ['<div class="ProseMirror" contenteditable="true" aria-label="Write your prompt" data-editor></div>', true],
+  'gemini.google.com': ['<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" data-editor></div></rich-textarea>', false]
+};
+
+function fixture(host) {
+  const [editor, selfHandled] = EDITORS[host];
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${host} fixture</title></head>
+<body><div id="replies"></div>${editor}<script>
+  const ed = document.querySelector('[data-editor]');
+  ${selfHandled ? `ed.addEventListener('paste', (e) => {
+    e.preventDefault();
+    for (const line of e.clipboardData.getData('text/plain').split('\\n')) { const p = document.createElement('p'); p.textContent = line; ed.appendChild(p); }
+  });` : ''}
+</script></body></html>`;
+}
+
+function firefoxBinary() {
+  if (process.env.FIREFOX_BIN) return process.env.FIREFOX_BIN;
+  const base = path.join(os.homedir(), '.cache', 'redacstep-firefox', 'firefox');
+  const builds = fs.existsSync(base) ? fs.readdirSync(base).sort() : [];
+  if (!builds.length) throw new Error('No Firefox: npx @puppeteer/browsers install firefox@stable --path ~/.cache/redacstep-firefox, or set FIREFOX_BIN.');
+  return path.join(base, builds[builds.length - 1], 'Firefox.app', 'Contents', 'MacOS', 'firefox');
+}
+
+const { results } = build();
+const ff = results.find((r) => r.target === 'firefox');
+assert.deepEqual(ff.problems, []);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-ff-'));
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=chatgpt.com',
+  '-addext', `subjectAltName=${HOSTS.map((h) => `DNS:${h}`).join(',')}`,
+  '-keyout', path.join(tmp, 'key.pem'), '-out', path.join(tmp, 'cert.pem')], { stdio: 'ignore' });
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, 'key.pem')), cert: fs.readFileSync(path.join(tmp, 'cert.pem')) },
+  (req, res) => {
+    const host = String(req.headers.host).split(':')[0];
+    if (EDITORS[host] && req.url === '/') res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(fixture(host));
+    else res.writeHead(404).end();
+  });
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+
+const options = new firefox.Options()
+  .setBinary(firefoxBinary())
+  .addArguments('-headless')
+  .setAcceptInsecureCerts(true)
+  .setPreference('media.volume_scale', '0.0')
+  .setPreference('network.dns.forceResolve', '127.0.0.1');
+const driver = await new Builder().forBrowser(Browser.FIREFOX).setFirefoxOptions(options).build();
+const run = (body, ...args) => driver.executeScript(body, ...args);
+try {
+  const version = (await driver.getCapabilities()).getBrowserVersion();
+  const id = await driver.installAddon(ff.zip, true);
+  assert.equal(id, GECKO_ID);
+  console.log(`✓ Firefox ${version}: the packed build installs as ${id}`);
+  for (const host of HOSTS) {
+    await driver.get(`https://${host}:${port}/`);
+    await driver.sleep(800);
+    const paste = `const ed = document.querySelector('[data-editor]'); ed.focus();
+      // Gecko builds a script-made paste event's data from dataType / data, never from clipboardData
+      const ev = new ClipboardEvent('paste', { dataType: 'text/plain', data: arguments[0], bubbles: true, cancelable: true });
+      ed.dispatchEvent(ev);`;
+    await run(paste, ENV);
+    await driver.sleep(300);
+    const text = () => run(`const ed = document.querySelector('[data-editor]'); return ed.tagName === 'TEXTAREA' ? ed.value : ed.textContent;`);
+    const masked = await text();
+    assert.ok(masked.includes('<OPENAI_KEY_1>') && !masked.includes(SECRET), `${host}: masked on paste: ${JSON.stringify(masked)}`);
+    assert.ok(masked.includes('DEBUG=true'), `${host}: the rest arrives`);
+    const notice = await run(`const n = document.querySelector('pasteshield-notice'); return n && n.shadowRoot.querySelector('[role=status]').textContent;`);
+    assert.match(notice, /PasteShield masked 1 secret/);
+
+    await run(`const p = document.createElement('p'); p.id = 'reply'; p.textContent = 'Rotate <OPENAI_KEY_1> now'; document.querySelector('#replies').appendChild(p);
+      const q = document.createElement('p'); q.id = 'plain'; q.textContent = '<OPENAI_KEY_X>'; q.style.display = 'inline'; document.body.appendChild(q);`);
+    await driver.sleep(800);
+    const shown = await run(`const v = document.querySelector('#reply pasteshield-value');
+      return v && { width: v.getBoundingClientRect().width, plain: document.querySelector('#plain').getBoundingClientRect().width,
+        open: v.shadowRoot !== null, html: document.documentElement.outerHTML.includes(arguments[0]), text: document.body.innerText.includes(arguments[0]) };`, SECRET);
+    assert.ok(shown, `${host}: the reply's placeholder is revealed`);
+    assert.ok(shown.width > shown.plain * 1.5, `${host}: the real value is drawn (${shown.width} vs ${shown.plain})`);
+    assert.equal(shown.open || shown.html || shown.text, false, `${host}: the page never holds the real value`);
+
+    await run(`document.querySelector('pasteshield-notice').shadowRoot.querySelector('button.primary').click();`);
+    await driver.sleep(300);
+    const original = await text();
+    assert.ok(original.includes(SECRET) && !original.includes('<OPENAI_KEY_1>'), `${host}: Paste original restores: ${JSON.stringify(original)}`);
+    console.log(`✓ ${host}: masked on paste, revealed locally, Paste original restores`);
+  }
+  console.log('✓ Firefox e2e passed');
+} finally {
+  await driver.quit();
+  server.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

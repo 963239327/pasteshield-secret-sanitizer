@@ -19,7 +19,8 @@
     "check": "node scripts/unit-coverage.mjs --check",
     "pack:browser": "node scripts/pack-browser.mjs",
     "e2e:browser": "node scripts/e2e-browser.mjs",
-    "demo": "node ./bin/pasteshield-cli.js demo"
+    "demo": "node ./bin/pasteshield-cli.js demo",
+    "e2e:firefox": "node scripts/e2e-firefox.mjs"
   },
   "keywords": [
     "mcp",
@@ -59,6 +60,7 @@
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
-    "playwright": "1.65.1"
+    "playwright": "1.65.1",
+    "selenium-webdriver": "^4.54.0"
   }
 }
