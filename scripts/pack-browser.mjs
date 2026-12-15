@@ -72,6 +72,8 @@ export function audit(m, target, files, version) {
   for (const h of m.host_permissions || []) if (!HOST_PERMISSIONS.includes(h)) fail(`unexpected host permission ${h}`);
   for (const cs of m.content_scripts) for (const u of cs.matches) if (!CHAT_MATCHES.includes(u)) fail(`unexpected content script match ${u}`);
   for (const ref of referencedFiles(m)) if (!files.has(ref)) fail(`missing ${ref}`);
+  // Edge Add-ons offers listing languages only from the package's locales (#65)
+  if (!m.default_locale || !files.has(`_locales/${m.default_locale}/messages.json`)) fail('default_locale and its _locales messages.json required');
   for (const [name, data] of files) {
     const text = data.toString('utf8');
     if (name.endsWith('.js')) {

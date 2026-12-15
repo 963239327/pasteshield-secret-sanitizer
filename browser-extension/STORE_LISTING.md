@@ -55,8 +55,20 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
 
 ## Chrome Web Store and Edge Add-ons
 
-Not submitted yet: a first item needs each dashboard (the APIs only update existing items). Chrome rejects lists of
-site or brand names as keyword spam (Yellow Argon), so this description names no chat site; keep it that way.
+- Chrome Web Store: item `ijnbemfmajeojenchanlfcjkgoaidnde` (publisher CraftLeaf Studio), a complete draft since 2026-12-14
+  with 1.2.13. Not submitted: the publisher may publish 2 extensions (RedacStep, CleanPrint) and the dashboard turned down
+  a higher limit for account age and activity; ask again under "Why can't I submit?" → "Request a higher limit".
+  Category Developer Tools, English (US), paid in-app features, public, the 30 EEA countries excluded until trader
+  verification passes. Homepage `…/extensions/pasteshield/?ref=cws`; small tile `store/promo-small-440x280.jpg`.
+- Edge Add-ons: product `0c6160c1-28b2-4875-bcbf-1e82cf383850`, Store ID `0RDCKBP9V3DZ`, CRX ID
+  `ffeejigoapcghpmgmenjmkgomhljignc`; 1.2.13 submitted on 2026-12-14 (In review). Developer Tools, public in all
+  markets, homepage `…/extensions/pasteshield/?ref=edge`, logo `store/edge-logo-300x300.png`, small tile as PNG.
+  Search terms: secret, mask, redact, chatgpt, ai chat, privacy. Edge offers listing languages only from the package,
+  so the manifest keeps `default_locale` (the pack audit enforces it).
+- Both: support https://github.com/963239327/pasteshield-secret-sanitizer/issues, the same privacy policy page as AMO, data
+  disclosure "authentication information" (the licence key) only, no remote code.
+
+Chrome rejects lists of site or brand names as keyword spam (Yellow Argon), so this description names no chat site; keep it that way.
 
 <!-- chrome-description -->
 Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.
@@ -72,7 +84,31 @@ Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
 
 Paid features (optional)
-Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds two rules: your company domains and your own custom patterns (for example ticket IDs or customer keys). Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. Pro rules are the same as in the PasteShield VS Code extension.
+Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds two rules: your company domains and your own custom patterns (for example ticket IDs or customer keys). Enter the licence key in the extension's settings; it is sent to Gumroad (api.gumroad.com) only to check it. Pro rules are the same as in the PasteShield VS Code extension.
 
 Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /chrome-description -->
+
+<!-- cws-edge-single-purpose -->
+Masks secrets (API keys, access tokens, passwords, database URLs, private keys) in text the user pastes into an AI chat page, and shows the real values in that page's replies on the user's screen only.
+<!-- /cws-edge-single-purpose -->
+
+<!-- cws-edge-storage-justification -->
+Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns) and, if the user enters one, the Pro licence key, in extension storage on this device. Nothing is synced or sent anywhere.
+<!-- /cws-edge-storage-justification -->
+
+<!-- cws-edge-host-justification -->
+The content script runs only on the four AI chat addresses in the manifest, where it masks secrets in the user's paste and draws real values over placeholders in replies, locally. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
+<!-- /cws-edge-host-justification -->
+
+<!-- cws-test-instructions (500 characters max) -->
+No login needed. Open an AI chat site from the manifest (e.g. chatgpt.com) and paste a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3: the input gets OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. Only network call: the optional Pro licence check to api.gumroad.com after a key is entered in settings. Unminified source: github.com/963239327/pasteshield-secret-sanitizer
+<!-- /cws-test-instructions -->
+
+<!-- edge-certification-notes -->
+No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in https://github.com/963239327/pasteshield-secret-sanitizer).
+
+To test: open https://chatgpt.com/ (or claude.ai / gemini.google.com), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
+
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), the four chat hosts as content-script matches, and api.gumroad.com for the licence check.
+<!-- /edge-certification-notes -->

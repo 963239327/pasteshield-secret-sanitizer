@@ -77,7 +77,9 @@ try {
   const version = (await driver.getCapabilities()).getBrowserVersion();
   const id = await driver.installAddon(ff.zip, true);
   assert.equal(id, GECKO_ID);
-  console.log(`✓ Firefox ${version}: the packed build installs as ${id}`);
+  // the settings page opens in the current tab on install; navigating before it lands races into a privileged context
+  await driver.wait(async () => /^moz-extension:\/\/[^/]+\/options\.html$/.test(await driver.getCurrentUrl()), 10000, 'settings page did not open on install');
+  console.log(`✓ Firefox ${version}: the packed build installs as ${id} and opens its settings`);
   for (const host of HOSTS) {
     await driver.get(`https://${host}:${port}/`);
     await driver.sleep(800);

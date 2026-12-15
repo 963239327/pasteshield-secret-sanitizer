@@ -78,7 +78,7 @@ test('pack-browser: the audit names every problem that stops a release', async f
   [
     'manifest_version must be 3', 'version 0.0.1 differs', 'name is 46 characters (max 45)', 'description is', 'names a brand',
     'broad host access', 'unexpected host permission <all_urls>', 'unexpected content script match https://evil.example/*',
-    'missing background.js', 'a.js uses innerHTML', 'a.js uses outerHTML assignment', 'a.js uses insertAdjacentHTML',
+    'missing background.js', 'default_locale and its _locales messages.json required', 'a.js uses innerHTML', 'a.js uses outerHTML assignment', 'a.js uses insertAdjacentHTML',
     'a.js uses document.write', 'a.js uses eval', 'a.js uses new Function', 'a.js uses remote script URL',
     'page.html has an inline or remote script', 'remote.html has an inline or remote script', 'gecko id missing',
     'strict_min_version must be 140.0', 'data_collection_permissions.required must be ["none"]', 'background must use scripts'
@@ -89,12 +89,12 @@ test('pack-browser: the audit names every problem that stops a release', async f
   assert.equal(pack.audit(Object.assign({}, bad, { name: 'x'.repeat(46) }), 'chromium', new Map(), VERSION)
     .some(function (p) { return p.includes('name is'); }), false, 'Chromium allows 75 characters');
 
-  var wrongGecko = pack.audit({ manifest_version: 3, version: VERSION, name: 'n', description: 'd', content_scripts: [], background: { scripts: ['b.js'] },
+  var wrongGecko = pack.audit({ manifest_version: 3, version: VERSION, name: 'n', description: 'd', default_locale: 'en', content_scripts: [], background: { scripts: ['b.js'] },
     browser_specific_settings: { gecko: { id: 'x', strict_min_version: '140.0', data_collection_permissions: { required: ['websiteContent'] } } } },
-  'firefox', new Map([['b.js', Buffer.from('')]]), VERSION);
+  'firefox', new Map([['b.js', Buffer.from('')], ['_locales/en/messages.json', Buffer.from('{}')]]), VERSION);
   assert.deepEqual(wrongGecko, ['firefox: data_collection_permissions.required must be ["none"]']);
   assert.deepEqual(pack.audit({ manifest_version: 3, version: VERSION, name: 'n', description: 'd', content_scripts: [], background: { scripts: [] },
-    browser_specific_settings: {} }, 'firefox', new Map(), VERSION).length, 3);
+    browser_specific_settings: {} }, 'firefox', new Map(), VERSION).length, 4);
 });
 
 test('pack-browser: referenced files and a failing build', async function () {

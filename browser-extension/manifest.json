@@ -3,6 +3,7 @@
   "name": "PasteShield: Mask API Keys in AI Chats",
   "short_name": "PasteShield",
   "version": "1.2.13",
+  "default_locale": "en",
   "description": "Masks API keys, tokens and passwords as you paste into AI chats, then shows the real values in replies on your screen only.",
   "homepage_url": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
   "icons": {
