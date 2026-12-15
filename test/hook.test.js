@@ -365,9 +365,10 @@ test.describe('pasteshield hook (command)', function () {
 test.describe('Claude Code plugin (#64)', function () {
   function readJson(file) { return JSON.parse(fs.readFileSync(path.join(h.ROOT, file), 'utf8')); }
 
-  test('hooks/hooks.json is what the installer would write, and the marketplace lists the plugin at the repo root', function () {
-    assert.deepEqual(readJson('hooks/hooks.json'), hook.pluginHooks());
+  test('.claude-plugin/hooks.json is what the installer would write, and the marketplace lists the plugin at the repo root', function () {
     var plugin = readJson('.claude-plugin/plugin.json');
+    assert.deepEqual(readJson(plugin.hooks), hook.pluginHooks());
+    assert.equal(fs.existsSync(path.join(h.ROOT, 'hooks/hooks.json')), false, 'Gemini CLI would load a root hooks/hooks.json too (#73)');
     var market = readJson('.claude-plugin/marketplace.json');
     assert.equal(plugin.version, Core.VERSION);
     assert.equal(market.plugins.length, 1);
@@ -385,5 +386,59 @@ test.describe('Claude Code plugin (#64)', function () {
     });
     assert.equal(res.status, 0, res.stderr);
     assert.equal(JSON.parse(res.stdout).hookSpecificOutput.updatedToolOutput.file.content, 'TOKEN=<GITHUB_TOKEN_1>');
+  });
+});
+
+test.describe('Agent plugin manifests (#73 Gemini CLI, #74 Agent Plugins, #75 Cursor)', function () {
+  function readJson(file) { return JSON.parse(fs.readFileSync(path.join(h.ROOT, file), 'utf8')); }
+
+  test('Gemini CLI: the extension starts the bundled MCP server in the user\'s workspace and loads GEMINI.md', function () {
+    var ext = readJson('gemini-extension.json');
+    assert.equal(ext.name, 'pasteshield');
+    assert.equal(ext.version, Core.VERSION);
+    assert.deepEqual(ext.mcpServers.pasteshield, {
+      command: 'node',
+      args: ['${extensionPath}/bin/pasteshield-mcp.js'],
+      env: { PASTESHIELD_WORKSPACE_ROOT: '${workspacePath}' }
+    });
+    assert.match(fs.readFileSync(path.join(h.ROOT, ext.contextFileName), 'utf8'), /sanitize_snippet/);
+  });
+
+  test('Agent Plugins: plugin.json uses only spec fields and mcp.json declares one stdio server under ${PLUGIN_ROOT}', function () {
+    var plugin = readJson('plugin.json');
+    var allowed = ['$schema', 'name', 'version', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'extensions'];
+    assert.deepEqual(Object.keys(plugin).filter(function (k) { return allowed.indexOf(k) === -1; }), []);
+    assert.match(plugin.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+    assert.equal(plugin.version, Core.VERSION);
+    assert.deepEqual(Object.keys(plugin.author).filter(function (k) { return ['name', 'email', 'url'].indexOf(k) === -1; }), []);
+    var mcpJson = readJson('mcp.json');
+    assert.deepEqual(Object.keys(mcpJson).sort(), ['$schema', 'mcpServers']);
+    assert.deepEqual(mcpJson.mcpServers.pasteshield, { type: 'stdio', command: 'node', args: ['${PLUGIN_ROOT}/bin/pasteshield-mcp.js'] });
+  });
+
+  test('Cursor: the plugin points at its own hooks and MCP files, and every path it names exists', function () {
+    var plugin = readJson('.cursor-plugin/plugin.json');
+    assert.equal(plugin.name, 'pasteshield');
+    assert.equal(plugin.version, Core.VERSION);
+    [plugin.logo, plugin.hooks, plugin.mcpServers].forEach(function (file) {
+      assert.ok(fs.existsSync(path.join(h.ROOT, file)), file);
+    });
+    assert.deepEqual(readJson(plugin.hooks), hook.pluginCursorHooks());
+    assert.deepEqual(Object.keys(hook.pluginCursorHooks().hooks), ['beforeSubmitPrompt', 'beforeReadFile'], 'the events hook install --cursor writes');
+    assert.deepEqual(readJson(plugin.mcpServers).mcpServers.pasteshield.args, ['${CURSOR_PLUGIN_ROOT}/bin/pasteshield-mcp.js']);
+  });
+
+  test("Cursor: the plugin's hook command runs the plugin's own CLI through a shell", function () {
+    var dir = tmp('cursor-plugin');
+    fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=' + GITHUB + '\n');
+    var command = hook.pluginCursorHooks().hooks.beforeReadFile[0].command;
+    var res = require('node:child_process').spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8',
+      env: Object.assign({}, process.env, { CURSOR_PLUGIN_ROOT: h.ROOT, PASTESHIELD_AGENT_DIR: tmp('cursor-plugin-agent') }),
+      input: JSON.stringify(cursor('beforeReadFile', { file_path: path.join(dir, '.env'), content: 'TOKEN=' + GITHUB + '\n' }))
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(JSON.parse(res.stdout).permission, 'deny');
+    assert.ok(!res.stdout.includes(GITHUB));
   });
 });

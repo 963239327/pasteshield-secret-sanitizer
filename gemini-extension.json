@@ -1,0 +1,17 @@
+{
+  "name": "pasteshield",
+  "version": "1.2.14",
+  "description": "Masks API keys, tokens and passwords into reversible placeholders locally before you share code, logs or .env files with the model. Zero dependencies.",
+  "mcpServers": {
+    "pasteshield": {
+      "command": "node",
+      "args": [
+        "${extensionPath}/bin/pasteshield-mcp.js"
+      ],
+      "env": {
+        "PASTESHIELD_WORKSPACE_ROOT": "${workspacePath}"
+      }
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}

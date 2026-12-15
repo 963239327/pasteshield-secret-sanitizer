@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": "node \"${CURSOR_PLUGIN_ROOT}/bin/pasteshield-cli.js\" hook cursor"
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "node \"${CURSOR_PLUGIN_ROOT}/bin/pasteshield-cli.js\" hook cursor"
+      }
+    ]
+  }
+}

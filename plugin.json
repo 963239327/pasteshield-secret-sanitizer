@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pasteshield",
+  "version": "1.2.14",
+  "description": "Local MCP server that masks API keys, tokens and passwords into placeholders before code reaches the agent, and restores the real values into files on your machine. Reversible, zero dependencies.",
+  "author": {
+    "name": "CraftLeaf Studio",
+    "url": "https://github.com/963239327"
+  },
+  "homepage": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
+  "repository": "https://github.com/963239327/pasteshield-secret-sanitizer",
+  "license": "MIT",
+  "keywords": [
+    "secrets",
+    "redaction",
+    "dlp",
+    "mcp",
+    "privacy",
+    "api-keys",
+    "env"
+  ]
+}

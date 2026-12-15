@@ -61,7 +61,7 @@ function session(fn) {
         return parseMessages(capture.stdout);
       }
     };
-    return fn(io);
+    return fn(io, mcp);
   });
 }
 
@@ -245,6 +245,85 @@ test.describe('sanitize_snippet and restore_snippet', function () {
       });
     });
     assert.equal(fs.readFileSync(path.join(root, 'from-cwd.txt'), 'utf8'), 'y');
+  });
+
+  test('started in its own folder (a plugin host), it asks the client for its workspace (MCP roots) or refuses', async function () {
+    var root = fs.mkdtempSync(path.join(SCRATCH, 'roots-'));
+    var other = fs.mkdtempSync(path.join(SCRATCH, 'roots-other-'));
+    var url = require('node:url');
+    var INIT = { jsonrpc: '2.0', id: 0, method: 'initialize', params: { capabilities: { roots: { listChanged: true } } } };
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined }, async function () {
+      await h.withReplaced(process, 'cwd', function () { return h.ROOT; }, async function () {
+        await session(async function (io) {
+          io.call(1, 'restore_snippet', { text: 'x', outputPath: 'x.txt' });
+          io.send({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { capabilities: {} } });
+          io.call(3, 'audit_workspace_secrets', {});
+          var replies = await io.replies(3);
+          assert.match(replies[0].error.message, /restore_snippet needs a workspace root/);
+          assert.match(replies[2].error.message, /audit_workspace_secrets needs a workspace root/);
+          assert.ok(!io.raw().includes('roots/list'), 'a client without roots is never asked');
+        });
+
+        await session(async function (io) {
+          function lastRequest(msgs) { return msgs.filter(function (m) { return m.method === 'roots/list'; }).pop(); }
+          io.send(INIT);
+          io.call(1, 'restore_snippet', { text: 'a', outputPath: 'a.txt' });
+          var ask = lastRequest(await io.replies(2));
+          assert.match(String(ask.id), /^pasteshield-roots-/);
+          io.send({ jsonrpc: '2.0', id: ask.id, result: { roots: [null, { uri: 42 }, { uri: 'https://example.com/repo' }, { uri: url.pathToFileURL(root).href }, { uri: url.pathToFileURL(other).href }] } });
+          assert.equal(toolPayload((await io.replies(3))[2]).writtenTo, 'a.txt');
+          io.call(2, 'restore_snippet', { text: 'b', outputPath: 'b.txt' });
+          assert.equal(toolPayload((await io.replies(4))[3]).writtenTo, 'b.txt');
+          assert.equal(io.raw().split('roots/list').length - 1, 1, 'the answer is kept until the roots change');
+
+          io.send({ jsonrpc: '2.0', method: 'notifications/roots/list_changed' });
+          io.call(3, 'restore_snippet', { text: 'c', outputPath: 'c.txt' });
+          ask = lastRequest(await io.replies(5));
+          io.send({ jsonrpc: '2.0', id: ask.id, error: { code: -32603, message: 'no roots' } });
+          assert.match((await io.replies(6))[5].error.message, /needs a workspace root/);
+          io.send({ jsonrpc: '2.0', method: 'notifications/roots/list_changed' });
+          io.call(4, 'restore_snippet', { text: 'c', outputPath: 'c.txt' });
+          ask = lastRequest(await io.replies(7));
+          io.send({ jsonrpc: '2.0', id: ask.id, result: { roots: [{ uri: url.pathToFileURL(path.parse(root).root).href }] } });
+          assert.match((await io.replies(8))[7].error.message, /needs a workspace root/);
+        });
+
+        await session(async function (io, mcp) {
+          mcp.settings.rootsTimeoutMs = 10;
+          io.send(INIT);
+          io.call(1, 'restore_snippet', { text: 'd', outputPath: 'd.txt' });
+          var msgs = await io.replies(3);
+          assert.match(msgs[2].error.message, /needs a workspace root/, 'a client that never answers is refused');
+          io.send({ jsonrpc: '2.0', id: msgs[1].id, result: { roots: [{ uri: url.pathToFileURL(root).href }] } });
+          io.send({ jsonrpc: '2.0', id: 9, method: 'ping' });
+          assert.deepEqual((await io.replies(4))[3], { jsonrpc: '2.0', id: 9, result: {} }, 'the late answer gets no reply');
+        });
+      });
+    });
+    assert.deepEqual(fs.readdirSync(root).sort(), ['a.txt', 'b.txt']);
+    assert.deepEqual(fs.readdirSync(other), []);
+    assert.deepEqual(fs.readdirSync(h.ROOT).filter(function (f) { return /^[a-d]\.txt$/.test(f); }), []);
+  });
+
+  test('a host variable left unexpanded in PASTESHIELD_WORKSPACE_ROOT counts as unset', async function () {
+    var root = fs.mkdtempSync(path.join(SCRATCH, 'unexpanded-'));
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: '${workspaceFolder}' }, async function () {
+      await h.withReplaced(process, 'cwd', function () { return root; }, async function () {
+        await session(async function (io) {
+          io.call(1, 'restore_snippet', { text: 'z', outputPath: 'z.txt' });
+          assert.equal(toolPayload((await io.replies(1))[0]).writtenTo, 'z.txt');
+        });
+      });
+    });
+    assert.equal(fs.readFileSync(path.join(root, 'z.txt'), 'utf8'), 'z');
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined }, async function () {
+      await h.withReplaced(process, 'cwd', function () { return path.join(root, 'deleted'); }, async function () {
+        await session(async function (io) {
+          io.call(1, 'restore_snippet', { text: 'z', outputPath: 'z.txt' });
+          assert.match((await io.replies(1))[0].error.message, /ENOENT/, 'a folder that is gone is not taken for PasteShield\'s own');
+        });
+      });
+    });
   });
 
   test('Pro rules need a verified license; a verified key is not re-checked on every call', async function () {

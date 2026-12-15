@@ -334,16 +334,24 @@ function claudeEntries(command, flags) {
   };
 }
 
-/** The Claude Code plugin's hooks/hooks.json: it runs the plugin's own copy of the CLI, so no npm fetch per call. */
+/** The Claude Code plugin's .claude-plugin/hooks.json (not hooks/hooks.json, which Gemini CLI would also load): it runs the plugin's own copy of the CLI, so no npm fetch per call. */
 function pluginHooks() {
-  var entries = claudeEntries('node "${CLAUDE_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook claude', {});
-  var hooks = {};
-  Object.keys(entries).forEach(function (event) { hooks[event] = [entries[event]]; });
-  return { hooks: hooks };
+  return asPluginHooks(claudeEntries('node "${CLAUDE_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook claude', {}));
 }
 
 function cursorEntries(command) {
   return { beforeSubmitPrompt: { command: command }, beforeReadFile: { command: command } };
+}
+
+/** The Cursor plugin's .cursor-plugin/hooks.json: the events `hook install --cursor` writes, run from the plugin. */
+function pluginCursorHooks() {
+  return asPluginHooks(cursorEntries('node "${CURSOR_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook cursor'));
+}
+
+function asPluginHooks(entries) {
+  var hooks = {};
+  Object.keys(entries).forEach(function (event) { hooks[event] = [entries[event]]; });
+  return { hooks: hooks };
 }
 
 /** Merges our entries into the host's config, keeping every other hook; running it again changes nothing. */
@@ -418,5 +426,6 @@ module.exports = {
   pruneOldVaults: pruneOldVaults,
   runHook: runHook,
   pluginHooks: pluginHooks,
+  pluginCursorHooks: pluginCursorHooks,
   CLAUDE_MASK_MATCHER: CLAUDE_MASK_MATCHER
 };

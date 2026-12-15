@@ -47,6 +47,10 @@ export const VERSION_SITES = [
   { file: 'browser-extension/manifest.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   // Claude Code keeps plugin users on their cached copy until this string changes (#64)
   { file: '.claude-plugin/plugin.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
+  // agent plugin manifests (Gemini CLI gallery #73, Agent Plugins / awesome-copilot #74, Cursor #75)
+  { file: 'gemini-extension.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
+  { file: 'plugin.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
+  { file: '.cursor-plugin/plugin.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'vscode-extension/package.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'vscode-extension/CHANGELOG.md', re: new RegExp(`^## \\[${SEMVER}\\]`, 'm') }
 ];

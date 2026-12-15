@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "pasteshield": {
+      "command": "node",
+      "args": [
+        "${CURSOR_PLUGIN_ROOT}/bin/pasteshield-mcp.js"
+      ],
+      "env": {
+        "PASTESHIELD_WORKSPACE_ROOT": "${workspaceFolder}"
+      }
+    }
+  }
+}

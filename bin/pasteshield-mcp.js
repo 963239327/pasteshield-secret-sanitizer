@@ -126,10 +126,58 @@ function isInside(root, candidate) {
   return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
 }
 
-/** The workspace root every file tool is confined to: $PASTESHIELD_WORKSPACE_ROOT or the server's folder. */
-function workspaceRoot(tool) {
-  var root = path.resolve(process.env.PASTESHIELD_WORKSPACE_ROOT || process.cwd());
-  if (path.dirname(root) === root) {
+/** PasteShield's own folder: a plugin host (Agent Plugins, Gemini CLI, Cursor) may start the server here. */
+var PACKAGE_ROOT = path.resolve(__dirname, '..');
+var settings = { rootsTimeoutMs: 5000 };
+var client = { roots: false, rootDirs: null };
+var pendingRequests = {};
+var nextRequestId = 1;
+
+function realOrSelf(dir) {
+  try { return fs.realpathSync(dir); } catch (_e) { return dir; }
+}
+
+/** Asks the client for its workspace folders (MCP roots/list); null when it does not answer in time. */
+function requestClientRoots() {
+  var id = 'pasteshield-roots-' + nextRequestId++;
+  return new Promise(function (resolve) {
+    var timer = setTimeout(function () { delete pendingRequests[id]; resolve(null); }, settings.rootsTimeoutMs);
+    pendingRequests[id] = function (msg) {
+      clearTimeout(timer);
+      var roots = (msg.result && Array.isArray(msg.result.roots)) ? msg.result.roots : [];
+      var dirs = roots.map(function (r) { return r && typeof r.uri === 'string' && /^file:\/\//i.test(r.uri) ? r.uri : ''; })
+        .filter(Boolean).map(function (uri) { return require('url').fileURLToPath(uri); });
+      resolve(dirs);
+    };
+    sendMessage({ jsonrpc: '2.0', id: id, method: 'roots/list' });
+  });
+}
+
+/** Answers a request this server sent; true when msg was such an answer. */
+function settleResponse(msg) {
+  if (!msg || typeof msg !== 'object' || msg.method !== undefined || !pendingRequests[msg.id]) return false;
+  var settle = pendingRequests[msg.id];
+  delete pendingRequests[msg.id];
+  settle(msg);
+  return true;
+}
+
+/**
+ * The workspace root every file tool is confined to: $PASTESHIELD_WORKSPACE_ROOT, else the server's
+ * folder unless that is the filesystem root or PasteShield's own folder (a plugin host's default), else
+ * the client's first workspace folder (MCP roots). A host variable left unexpanded counts as unset.
+ */
+async function workspaceRoot(tool) {
+  var fromEnv = String(process.env.PASTESHIELD_WORKSPACE_ROOT || '');
+  if (fromEnv.indexOf('${') !== -1) fromEnv = '';
+  var root = path.resolve(fromEnv || process.cwd());
+  var usable = path.dirname(root) !== root && (fromEnv || realOrSelf(root) !== realOrSelf(PACKAGE_ROOT));
+  if (!usable && !fromEnv && client.roots) {
+    if (!client.rootDirs) client.rootDirs = await requestClientRoots();
+    var first = client.rootDirs && client.rootDirs.length ? path.resolve(client.rootDirs[0]) : '';
+    if (first && path.dirname(first) !== first) return first;
+  }
+  if (!usable) {
     throw new Error(tool + ' needs a workspace root: start the server in your project folder or set PASTESHIELD_WORKSPACE_ROOT.');
   }
   return root;
@@ -156,8 +204,8 @@ function confineToRoot(root, raw, outside, allowRoot) {
  * result goes straight into the model context, which is exactly where the secrets must not go (#6).
  * The file must stay inside the workspace root, also after following symlinks.
  */
-function resolveRestoreTarget(outputPath) {
-  var root = workspaceRoot('restore_snippet');
+async function resolveRestoreTarget(outputPath) {
+  var root = await workspaceRoot('restore_snippet');
   var raw = String(outputPath || '').trim();
   if (!raw) {
     throw new Error('restore_snippet needs outputPath, a file inside ' + root + ' that receives the restored text (secrets are never returned to the model).');
@@ -171,8 +219,8 @@ function resolveRestoreTarget(outputPath) {
  * audit_workspace_secrets only reads inside the workspace root: a prompt-injected "audit ~/.ssh" must
  * not list where the user keeps credentials (#22).
  */
-function resolveAuditTarget(targetPath) {
-  var root = workspaceRoot('audit_workspace_secrets');
+async function resolveAuditTarget(targetPath) {
+  var root = await workspaceRoot('audit_workspace_secrets');
   var raw = String(targetPath || '').trim() || '.';
   return confineToRoot(root, raw, new Error('audit_workspace_secrets refuses to read outside the workspace root ' + root + ': ' + raw), true);
 }
@@ -201,7 +249,7 @@ async function handleToolCall(params) {
   }
 
   if (name === 'restore_snippet') {
-    var target = resolveRestoreTarget(args.outputPath);
+    var target = await resolveRestoreTarget(args.outputPath);
     var r = sessionVault.restore(String(args.text || ''));
     fs.writeFileSync(target.file, r.restoredText, 'utf8');
     var out = {
@@ -215,7 +263,7 @@ async function handleToolCall(params) {
   }
 
   if (name === 'audit_workspace_secrets') {
-    var auditTarget = resolveAuditTarget(args.targetPath);
+    var auditTarget = await resolveAuditTarget(args.targetPath);
     var rootTarget = auditTarget.file;
     var walk = { files: [], skipped: 0, seen: {} };
     if (pathExists(rootTarget)) collectFiles(rootTarget, auditTarget.realRoot, walk);
@@ -286,12 +334,17 @@ async function dispatchRpc(req) {
   var id = req.id;
   var method = req.method;
 
-  // Notifications have no id and require no response
-  if (id === undefined || id === null) return;
+  // Notifications have no id and require no response; neither does a late answer to our roots/list
+  if (id === undefined || id === null || method === undefined) {
+    if (method === 'notifications/roots/list_changed') client.rootDirs = null;
+    return;
+  }
 
   try {
     if (method === 'initialize') {
       var clientProto = (req.params && req.params.protocolVersion) || '2024-11-05';
+      var caps = req.params && req.params.capabilities;
+      client = { roots: Boolean(caps && caps.roots), rootDirs: null };
       sendMessage({
         jsonrpc: '2.0',
         id: id,
@@ -333,6 +386,8 @@ function startMcpServer(input) {
   var buf = Buffer.alloc(0);
   var rpcQueue = Promise.resolve();
   function enqueueRpc(msgObj) {
+    // an answer to roots/list must not wait behind the tool call that is waiting for it
+    if (settleResponse(msgObj)) return;
     rpcQueue = rpcQueue.then(function () {
       return dispatchRpc(msgObj);
       /* node:coverage ignore next */ // dispatchRpc() catches every error itself; this only keeps the queue alive
@@ -371,4 +426,4 @@ if (require.main === module) {
   startMcpServer();
 }
 
-module.exports = { startMcpServer: startMcpServer, TOOLS: TOOLS };
+module.exports = { startMcpServer: startMcpServer, TOOLS: TOOLS, settings: settings, PACKAGE_ROOT: PACKAGE_ROOT };

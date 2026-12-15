@@ -9,5 +9,6 @@
   "homepage": "https://github.com/963239327/pasteshield-secret-sanitizer#protect-ai-coding-agents-claude-code--cursor",
   "repository": "https://github.com/963239327/pasteshield-secret-sanitizer",
   "license": "MIT",
+  "hooks": "./.claude-plugin/hooks.json",
   "keywords": ["secrets", "redaction", "dlp", "env", "api-keys", "privacy", "hooks"]
 }
