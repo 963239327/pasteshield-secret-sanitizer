@@ -27,3 +27,5 @@ npm run e2e:firefox    # the packed Firefox build in muted headless Firefox (Sel
 `manifest.json` is the Chromium (Chrome, Edge) manifest; the pack script derives the Firefox one (background scripts, `browser_specific_settings.gecko`, `data_collection_permissions`). Its version follows `package.json` through `node scripts/release.mjs bump`. The audit fails the build on HTML sinks, `eval`, remote scripts, broad host access, brand names in the store summary and Firefox manifest rules.
 
 Privacy policy: <https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html>
+
+Store text, reviewer notes and screenshots: [STORE_LISTING.md](STORE_LISTING.md) and `store/`. Firefox Add-ons: submitted 2026-12-14, in review. Chrome Web Store and Edge Add-ons: first upload pending.

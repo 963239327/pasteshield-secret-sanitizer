@@ -1,0 +1,78 @@
+# PasteShield browser extension: store listings
+
+The text each store shows, character for character (#65). Name and summary come from `browser-extension/manifest.json`
+(`name`, `description`); the store screenshots are the PNG files in this folder (1280×800, no alpha), in file order.
+
+## Firefox Add-ons (AMO)
+
+- Listing: https://addons.mozilla.org/en-US/firefox/addon/pasteshield/ (slug `pasteshield`, gecko id `pasteshield@craftleaf-studio`)
+- Created by API v5 on 2026-12-14 with 1.2.13: status `nominated`, file `unreviewed`. Not live until the public API says `public`.
+- Categories: Privacy & Security, Web Development. Licence: MIT. Requires payment: no (Pro is optional).
+- Homepage: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/?ref=amo
+- Support: https://github.com/963239327/pasteshield-secret-sanitizer/issues
+- Privacy policy page: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
+
+<!-- amo-description -->
+Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.
+
+How it works
+• Works on ChatGPT, Claude and Gemini.
+• A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
+• When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
+• The placeholder list lives in the tab's memory and is gone when you close it.
+• Options: also mask email addresses, private IP addresses and random-looking tokens.
+
+Privacy
+No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
+
+Paid features (optional)
+Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds two rules: your company domains and your own custom patterns (for example ticket IDs or customer keys). Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. Pro rules are the same as in the PasteShield VS Code extension.
+
+Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
+<!-- /amo-description -->
+
+<!-- amo-reviewer-notes -->
+No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in the public repository https://github.com/963239327/pasteshield-secret-sanitizer, commit 41bd09c).
+
+To test: open https://chatgpt.com/ (or claude.ai / gemini.google.com), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
+
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device) and the four chat hosts as content-script matches.
+<!-- /amo-reviewer-notes -->
+
+<!-- amo-privacy-policy -->
+PasteShield privacy policy (CraftLeaf Studio, last updated 2026-12-14). Full text: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
+
+Your secrets stay on your device. Masking runs entirely on your computer. The text you paste, the secrets found in it and their placeholders are never sent to us or to anyone else by PasteShield. The list that maps placeholders to real values lives in the memory of the open tab and is gone when you close it. Real values shown in replies are drawn on your screen only. The chat site receives what is in its input when you send it: the masked text, or the original if you choose Paste original.
+
+What is stored: your switches, your Pro rules (company domains and custom patterns) and, if you enter one, your licence key, in the browser's extension storage on this device. Removing the extension deletes them.
+
+The one network call: if you enter a PasteShield Pro or CraftLeaf All-Access licence key, PasteShield sends that key to Gumroad (api.gumroad.com), the store that sold it, to check that it is valid. Nothing else is sent with it. Firefox asks for your consent before the first check.
+
+No tracking: no analytics, no telemetry, no advertising and no remote code. We do not collect, sell or share personal data, and we have no server that receives your data.
+
+Contact: open an issue at https://github.com/963239327/pasteshield-secret-sanitizer/issues
+<!-- /amo-privacy-policy -->
+
+## Chrome Web Store and Edge Add-ons
+
+Not submitted yet: a first item needs each dashboard (the APIs only update existing items). Chrome rejects lists of
+site or brand names as keyword spam (Yellow Argon), so this description names no chat site; keep it that way.
+
+<!-- chrome-description -->
+Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.
+
+How it works
+• Works in the most popular AI chat sites.
+• A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
+• When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
+• The placeholder list lives in the tab's memory and is gone when you close it.
+• Options: also mask email addresses, private IP addresses and random-looking tokens.
+
+Privacy
+No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
+
+Paid features (optional)
+Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds two rules: your company domains and your own custom patterns (for example ticket IDs or customer keys). Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. Pro rules are the same as in the PasteShield VS Code extension.
+
+Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
+<!-- /chrome-description -->
