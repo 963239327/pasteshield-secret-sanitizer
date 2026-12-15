@@ -32,9 +32,15 @@ export const STORES = {
   chrome: { target: 'chromium', cred: 'cws', notes: null },
 };
 
-/** The package as the stores see it apart from its version: its ZIP with the version blanked, hashed. */
+/**
+ * The package as the stores see it apart from its version: names and contents with the version blanked, hashed.
+ * Not the ZIP itself: deflate output differs between machines (macOS arm64 and CI's Linux disagreed).
+ */
 export function contentHash(root, target) {
-  return crypto.createHash('sha256').update(zipFiles(packageFiles(root, target, '0.0.0').files)).digest('hex');
+  const hash = crypto.createHash('sha256');
+  const files = [...packageFiles(root, target, '0.0.0').files].sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [name, data] of files) hash.update(`${name}\0${data.length}\0`).update(data);
+  return hash.digest('hex');
 }
 
 /** The text between `<!-- name -->` and `<!-- /name -->` in STORE_LISTING.md, `{version}` filled in. */

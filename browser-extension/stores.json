@@ -1,13 +1,13 @@
 {
   "firefox": {
-    "sent": { "version": "1.2.13", "sha256": "ac146d2a4ae0046e3a89ba592cd865b0473e8e23cf247389f6df34f087083423", "date": "2026-12-14" }
+    "sent": { "version": "1.2.13", "sha256": "88a0eb39e6f48df0c68b3907994426a8866f7987abec8082380a23dc5c9338a9", "date": "2026-12-14" }
   },
   "edge": {
     "product": "0c6160c1-28b2-4875-bcbf-1e82cf383850",
-    "sent": { "version": "1.2.13", "sha256": "d9c5986a7ec618b9c99bd4eff5401260b929c0f039664ff26d4d647649d32adb", "date": "2026-12-14" }
+    "sent": { "version": "1.2.13", "sha256": "cd3857a5b23f028a50e15b5a9556623fe28fe0eaa63c0310b93beec4de784746", "date": "2026-12-14" }
   },
   "chrome": {
     "item": "ijnbemfmajeojenchanlfcjkgoaidnde",
-    "sent": { "version": "1.2.13", "sha256": "d9c5986a7ec618b9c99bd4eff5401260b929c0f039664ff26d4d647649d32adb", "date": "2026-12-14" }
+    "sent": { "version": "1.2.13", "sha256": "cd3857a5b23f028a50e15b5a9556623fe28fe0eaa63c0310b93beec4de784746", "date": "2026-12-14" }
   }
 }
