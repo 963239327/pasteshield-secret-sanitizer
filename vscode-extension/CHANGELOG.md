@@ -2,6 +2,19 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.14] - 2026-12-15
+
+### Added
+- **Browser extension for AI chat pages**, live on [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc): masks secrets as you paste into AI chats in the browser, offers **Paste original**, and shows the real values in replies on your screen only; the same Pro key adds your company domains and custom patterns ([#65](https://github.com/963239327/pasteshield-secret-sanitizer/issues/65))
+- **Protect AI coding agents**: `pasteshield hook install --claude|--cursor` masks secrets in what Claude Code and Cursor agents read and restores them in what they write; also installable as a Claude Code plugin from this repository ([#64](https://github.com/963239327/pasteshield-secret-sanitizer/issues/64))
+- **Install the CLI and MCP server from npm**: `npm install -g pasteshield` or `npx -y pasteshield --mcp` ([#12](https://github.com/963239327/pasteshield-secret-sanitizer/issues/12))
+
+### Fixed (browser extension)
+- **Chat apps no longer crash when real values are shown**: values are drawn in PasteShield's own overlay instead of changing the page's text ([#69](https://github.com/963239327/pasteshield-secret-sanitizer/issues/69))
+- **Pro rules stay on after a failed licence check**: an offline check is retried, so secrets matching your custom rules are still masked ([#68](https://github.com/963239327/pasteshield-secret-sanitizer/issues/68))
+- **The paste notice stays open while you use it**, and keyboard focus returns where it was ([#67](https://github.com/963239327/pasteshield-secret-sanitizer/issues/67))
+- **Real values show for placeholders inside syntax-highlighted code** ([#66](https://github.com/963239327/pasteshield-secret-sanitizer/issues/66))
+
 ## [1.2.13] - 2026-12-14
 
 ### Fixed
