@@ -216,3 +216,19 @@ test('the Get Started walkthrough runs only declared commands and ships its medi
     assert.ok(fs.existsSync(path.join(h.ROOT, 'vscode-extension', step.media.markdown)), step.media.markdown);
   });
 });
+
+test('every workflow job that runs the unit gate installs the dev dependencies first (v1.2.14 publish failed without happy-dom)', function () {
+  var dir = path.join(__dirname, '..', '.github', 'workflows');
+  var gates = 0;
+  fs.readdirSync(dir).filter(function (f) { return /\.ya?ml$/.test(f); }).forEach(function (file) {
+    var jobs = fs.readFileSync(path.join(dir, file), 'utf8').split(/\n {2}(?=[\w-]+:\n)/).slice(1);
+    jobs.forEach(function (job) {
+      var gate = job.indexOf('scripts/unit-coverage.mjs');
+      if (gate < 0) return;
+      gates++;
+      var install = job.search(/run: npm (install|ci)\b/);
+      assert.ok(install >= 0 && install < gate, file + ': job ' + job.split(':')[0] + ' runs the unit gate without npm install first');
+    });
+  });
+  assert.ok(gates >= 2, 'found the unit gate in ' + gates + ' job(s)');
+});

@@ -37,6 +37,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install dev dependencies (happy-dom for the browser-extension tests; no lockfile)
+        run: npm install --no-audit --no-fund
       - name: Unit tests + 100 % coverage gate
         run: node scripts/unit-coverage.mjs --check
       - name: Versions agree with the tag, then build
