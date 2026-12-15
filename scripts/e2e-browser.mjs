@@ -60,7 +60,12 @@ const FIXTURES = {
   'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true),
   'https://chat.openai.com/': page('ChatGPT legacy fixture', '<textarea id="prompt" aria-label="Message" data-editor></textarea>', false),
   'https://claude.ai/new': page('Claude fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Write your prompt" data-editor></div>', true),
-  'https://gemini.google.com/app': page('Gemini fixture', '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt" data-editor></div></rich-textarea>', false)
+  'https://gemini.google.com/app': page('Gemini fixture', '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt" data-editor></div></rich-textarea>', false),
+  'https://copilot.microsoft.com/': page('Copilot fixture', '<textarea id="userInput" placeholder="Message Copilot" aria-label="Message Copilot" data-editor></textarea>', false),
+  'https://www.perplexity.ai/': page('Perplexity fixture', '<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" aria-label="Ask anything" data-editor></div>', true),
+  'https://chat.deepseek.com/': page('DeepSeek fixture', '<textarea id="chat-input" placeholder="Message DeepSeek" aria-label="Message DeepSeek" data-editor></textarea>', false),
+  'https://grok.com/': page('Grok fixture', '<div class="tiptap ProseMirror" contenteditable="true" aria-label="Ask Grok anything" data-editor></div>', true),
+  'https://chat.mistral.ai/chat': page('Le Chat fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Ask Le Chat" data-editor></div>', true)
 };
 
 const editorText = (p) => p.evaluate(() => {
@@ -97,7 +102,7 @@ try {
     gumroadCalls += 1;
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, purchase: { product_id: 'bZpK_yrf74s1q7yszWnN-g==', refunded: false, chargebacked: false } }) });
   });
-  await context.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com)\//, (route) => {
+  await context.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com|www\.perplexity\.ai|chat\.deepseek\.com|grok\.com|chat\.mistral\.ai)\//, (route) => {
     const url = route.request().url();
     if (FIXTURES[url]) route.fulfill({ contentType: 'text/html', body: FIXTURES[url] });
     else route.fulfill({ status: 404, body: '' });

@@ -17,7 +17,7 @@ The text each store shows, character for character (#65). Name and summary come 
 Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.
 
 How it works
-• Works on ChatGPT, Claude and Gemini.
+• Works on eight popular AI chat sites, and on no other page.
 • A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
 • When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
 • The placeholder list lives in the tab's memory and is gone when you close it.
@@ -35,9 +35,9 @@ Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- amo-reviewer-notes -->
 No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in the public repository https://github.com/963239327/pasteshield-secret-sanitizer, tag v{version}).
 
-To test: open https://chatgpt.com/ (or claude.ai / gemini.google.com), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
+To test: open https://chatgpt.com/ (or claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
-Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device) and the four chat hosts as content-script matches.
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device) and the nine AI chat addresses as content-script matches.
 <!-- /amo-reviewer-notes -->
 
 <!-- amo-privacy-policy -->
@@ -101,7 +101,7 @@ Keeps the user's settings (which extra types to mask), the optional Pro rules (c
 <!-- /cws-edge-storage-justification -->
 
 <!-- cws-edge-host-justification -->
-The content script runs only on the four AI chat addresses in the manifest, where it masks secrets in the user's paste and draws real values over placeholders in replies, locally. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
+The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste and draws real values over placeholders in replies, locally. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
 <!-- /cws-edge-host-justification -->
 
 <!-- cws-test-instructions (500 characters max) -->
@@ -111,7 +111,7 @@ No login needed. Open an AI chat site from the manifest (e.g. chatgpt.com) and p
 <!-- edge-certification-notes -->
 No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in https://github.com/963239327/pasteshield-secret-sanitizer, tag v{version}).
 
-To test: open https://chatgpt.com/ (or claude.ai / gemini.google.com), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
+To test: open https://chatgpt.com/ (or claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
-Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), the four chat hosts as content-script matches, and api.gumroad.com for the licence check.
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), the nine AI chat addresses as content-script matches, and api.gumroad.com for the licence check.
 <!-- /edge-certification-notes -->

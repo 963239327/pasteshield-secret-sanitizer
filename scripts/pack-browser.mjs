@@ -11,7 +11,8 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*'];
+export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*',
+  'https://copilot.microsoft.com/*', 'https://www.perplexity.ai/*', 'https://chat.deepseek.com/*', 'https://grok.com/*', 'https://chat.mistral.ai/*'];
 export const HOST_PERMISSIONS = ['https://api.gumroad.com/*'];
 export const GECKO_ID = 'pasteshield@craftleaf-studio';
 export const TARGETS = ['chromium', 'firefox'];

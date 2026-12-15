@@ -21,12 +21,18 @@ import { build, GECKO_ID } from './pack-browser.mjs';
 
 const SECRET = 'sk-proj-' + 'Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3';
 const ENV = `OPENAI_API_KEY=${SECRET}\nDEBUG=true\n`;
-const HOSTS = ['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com'];
+const HOSTS = ['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com', 'copilot.microsoft.com', 'www.perplexity.ai',
+  'chat.deepseek.com', 'grok.com', 'chat.mistral.ai'];
 const EDITORS = {
   'chatgpt.com': ['<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true],
   'chat.openai.com': ['<textarea id="prompt" aria-label="Message" data-editor></textarea>', false],
   'claude.ai': ['<div class="ProseMirror" contenteditable="true" aria-label="Write your prompt" data-editor></div>', true],
-  'gemini.google.com': ['<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" data-editor></div></rich-textarea>', false]
+  'gemini.google.com': ['<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" data-editor></div></rich-textarea>', false],
+  'copilot.microsoft.com': ['<textarea id="userInput" aria-label="Message Copilot" data-editor></textarea>', false],
+  'www.perplexity.ai': ['<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" data-editor></div>', true],
+  'chat.deepseek.com': ['<textarea id="chat-input" aria-label="Message DeepSeek" data-editor></textarea>', false],
+  'grok.com': ['<div class="tiptap ProseMirror" contenteditable="true" data-editor></div>', true],
+  'chat.mistral.ai': ['<div class="ProseMirror" contenteditable="true" data-editor></div>', true]
 };
 
 function fixture(host) {

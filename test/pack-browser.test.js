@@ -117,3 +117,21 @@ test('pack-browser: the repository manifest version follows package.json', funct
   var manifest = require('../browser-extension/manifest.json');
   assert.equal(manifest.version, VERSION);
 });
+
+test('pack-browser: every AI chat site the manifest matches, Copilot to Le Chat included, has a Chromium and a Firefox e2e fixture (#70)', async function () {
+  var pack = await load();
+  var manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension/manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.content_scripts[0].matches, pack.CHAT_MATCHES);
+  ['copilot.microsoft.com', 'www.perplexity.ai', 'chat.deepseek.com', 'grok.com', 'chat.mistral.ai'].forEach(function (host) {
+    assert.ok(pack.CHAT_MATCHES.includes('https://' + host + '/*'), host);
+  });
+  var chromiumE2e = fs.readFileSync(path.join(ROOT, 'scripts/e2e-browser.mjs'), 'utf8');
+  var firefoxE2e = fs.readFileSync(path.join(ROOT, 'scripts/e2e-firefox.mjs'), 'utf8');
+  pack.CHAT_MATCHES.forEach(function (match) {
+    var host = new URL(match.replace('/*', '/')).host;
+    assert.match(match, /^https:\/\/[a-z.]+\/\*$/, 'one exact https host per match: ' + match);
+    assert.ok(chromiumE2e.includes("'https://" + host + '/'), 'Chromium fixture for ' + host);
+    assert.ok(chromiumE2e.includes(host.replace(/\./g, '\\.')), 'Chromium route for ' + host);
+    assert.ok(firefoxE2e.includes("'" + host + "': ["), 'Firefox fixture for ' + host);
+  });
+});
