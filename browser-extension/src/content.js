@@ -3,8 +3,9 @@
  *
  * - Paste into an AI chat input: the text goes through sanitizer-core.js (the same engine as the VS Code extension,
  *   CLI and MCP server); when it holds secrets, the page gets the masked text and a notice offers the original.
- * - Replies: placeholders this tab created show their real value inside a closed shadow root. The page's own DOM
- *   keeps the placeholder text, so the real value is never typed into the page or sent to the site.
+ * - Replies: placeholders this tab created show their real value in an overlay the extension owns (one closed shadow
+ *   root under <html>), drawn over the placeholder's on-screen position. The page's DOM is never changed (#69: React
+ *   and other frameworks own those nodes), so the real value is never typed into the page or sent to the site.
  * - The vault lives in this tab's memory only. The single network call is the optional Gumroad licence check,
  *   relayed through the background worker, which holds the only host permission for api.gumroad.com.
  */
@@ -12,12 +13,16 @@
   'use strict';
 
   var PLACEHOLDER_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/g;
-  var VALUE_TAG = 'pasteshield-value';
+  var OVERLAY_TAG = 'pasteshield-overlay';
   var NOTICE_TAG = 'pasteshield-notice';
+  var OWN_SELECTOR = OVERLAY_TAG + ',' + NOTICE_TAG;
   var SKIP_SELECTOR = 'script,style,noscript,textarea,input,select,[contenteditable=""],[contenteditable="true"],' +
-    '[contenteditable="plaintext-only"],' + VALUE_TAG + ',' + NOTICE_TAG;
+    '[contenteditable="plaintext-only"],' + OWN_SELECTOR;
+  // a placeholder split by a syntax highlighter is matched across the inline pieces of its block (#66)
+  var BLOCK_SELECTOR = 'p,li,td,th,dd,dt,h1,h2,h3,h4,h5,h6,blockquote,div,section,article,main,body';
   var GUMROAD_MESSAGE = 'pasteshield:gumroad-verify';
   var NOTICE_MS = 15000;
+  var LICENCE_WAIT_MS = 4000;
 
   function isTextField(el) {
     if (el.tagName === 'TEXTAREA') return true;
@@ -49,7 +54,15 @@
     var pending = [];
     var flushTimer = null;
     var hideTimer = null;
+    var noticeFocus = false;
+    var noticePointer = false;
+    var noticeTarget = null;
     var verifiedKey = '';
+    var licenceUnchecked = false;
+    var shown = [];
+    var layoutFrame = null;
+    var overlay = null;
+    var held = null;
     var notice = buildNotice();
 
     function buildNotice() {
@@ -87,23 +100,44 @@
       shadow.appendChild(panel);
       original.addEventListener('click', function () { pasteOriginal(); });
       dismiss.addEventListener('click', function () { hideNotice(); });
+      // the notice never times out while it is focused or under the pointer (#67, WCAG 2.2.1)
+      panel.addEventListener('focusin', function () { noticeFocus = true; scheduleHide(); });
+      panel.addEventListener('focusout', function (e) {
+        if (e.relatedTarget && panel.contains(e.relatedTarget)) return;
+        noticeFocus = false;
+        scheduleHide();
+      });
+      panel.addEventListener('pointerenter', function () { noticePointer = true; scheduleHide(); });
+      panel.addEventListener('pointerleave', function () { noticePointer = false; scheduleHide(); });
+      panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideNotice(); });
       return { host: host, panel: panel, status: status, original: original, dismiss: dismiss };
     }
 
-    function showNotice(text) {
+    function showNotice(text, target, canRestore) {
       if (!notice.host.isConnected) doc.documentElement.appendChild(notice.host);
+      noticeTarget = target;
+      notice.original.hidden = !canRestore;
       notice.panel.hidden = false;
       notice.status.textContent = '';
       // a live region announces a change, not text that arrives with it
       timers.setTimeout(function () { notice.status.textContent = text; }, 50);
+      scheduleHide();
+    }
+
+    function scheduleHide() {
       timers.clearTimeout(hideTimer);
-      hideTimer = timers.setTimeout(hideNotice, NOTICE_MS);
+      if (!noticeFocus && !noticePointer) hideTimer = timers.setTimeout(hideNotice, NOTICE_MS);
     }
 
     function hideNotice() {
       timers.clearTimeout(hideTimer);
+      var hadFocus = noticeFocus;
+      noticeFocus = false;
+      noticePointer = false;
       notice.panel.hidden = true;
       notice.status.textContent = '';
+      // focus inside a hidden panel would fall to <body>: give it back to the input the user pasted into
+      if (hadFocus && noticeTarget && noticeTarget.isConnected) noticeTarget.focus();
     }
 
     /** Inserts text where the user pasted, through the page's own paste handling when it has one. */
@@ -151,13 +185,42 @@
       if (!target || !event.clipboardData) return;
       var text = event.clipboardData.getData('text/plain');
       if (!text) return;
+      if (licenceUnchecked && hasProRules()) {
+        // the last licence check never reached Gumroad: hold the paste and check again before Pro rules decide (#68)
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        held = waitAtMost(checkLicence(settings.licenseKey), LICENCE_WAIT_MS).then(function () {
+          finishPaste(target, text, null);
+        });
+        return;
+      }
+      finishPaste(target, text, event);
+    }
+
+    /** Masks and inserts `text`; `event` is null for a held paste, which must be inserted either way. */
+    function finishPaste(target, text, event) {
       var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
-      if (!result.changed) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      var gated = licenceUnchecked && result.proGatedCustomRules > 0;
+      if (!result.changed) {
+        if (!event) insertText(target, text);
+        if (gated) showNotice(Settings.describeMasking(result, { licenceUnchecked: true }), target, false);
+        return;
+      }
+      if (event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       insertText(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
-      showNotice(Settings.describeMasking(result));
+      showNotice(Settings.describeMasking(result, { licenceUnchecked: gated }), target, true);
+    }
+
+    function hasProRules() {
+      return settings.customPatterns.length + settings.companyDomains.length > 0;
+    }
+
+    function waitAtMost(promise, ms) {
+      return Promise.race([promise, new Promise(function (resolve) { timers.setTimeout(resolve, ms); })]);
     }
 
     /** "Paste original": each placeholder of the last paste in the input becomes its real value again. */
@@ -206,54 +269,150 @@
       return vault.restore(token).restoredCount > 0;
     }
 
-    /** Shows the real value of each known placeholder in text nodes under `node`; returns how many. */
-    function reveal(node) {
-      if (!settings.revealReplies || vault.size() === 0) return 0;
-      var texts = [];
-      if (node.nodeType === 3) {
-        texts.push(node);
-      } else {
-        var walker = doc.createTreeWalker(node, 4);
-        for (var t = walker.nextNode(); t; t = walker.nextNode()) texts.push(t);
-      }
-      var count = 0;
-      for (var i = 0; i < texts.length; i++) count += revealText(texts[i]);
-      return count;
+    /** The element whose text is matched as one string: a code block, else the nearest block element. */
+    function blockOf(node) {
+      var el = node.nodeType === 1 ? node : node.parentElement;
+      if (!el || el.closest(OWN_SELECTOR)) return null;
+      return el.closest('pre') || el.closest(BLOCK_SELECTOR) || el;
     }
 
-    function revealText(textNode) {
-      var parent = textNode.parentElement;
-      if (!parent || parent.closest(SKIP_SELECTOR)) return 0;
-      var value = textNode.nodeValue;
-      var matches = value.match(PLACEHOLDER_RE);
-      if (!matches || !matches.some(knownToken)) return 0;
-      var frag = doc.createDocumentFragment();
-      var last = 0;
+    function textsIn(block) {
+      var texts = [];
+      var walker = doc.createTreeWalker(block, 4);
+      for (var t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (!t.parentElement.closest(SKIP_SELECTOR)) texts.push(t);
+      }
+      return texts;
+    }
+
+    /**
+     * Shows the real value of each known placeholder in the block around `node`; returns how many it shows.
+     * Only Ranges point into the page: its nodes are never split, wrapped or replaced.
+     */
+    function reveal(node) {
+      if (!settings.revealReplies || vault.size() === 0) return 0;
+      var block = blockOf(node);
+      if (!block || !block.isConnected) return 0;
+      forget(function (entry) { return block.contains(entry.range.startContainer); });
+      var texts = textsIn(block);
+      var starts = [];
+      var joined = '';
+      for (var i = 0; i < texts.length; i++) {
+        starts.push(joined.length);
+        joined += texts[i].nodeValue;
+      }
       var count = 0;
-      value.replace(PLACEHOLDER_RE, function (token, offset) {
+      var at = 0;
+      joined.replace(PLACEHOLDER_RE, function (token, offset) {
         if (!knownToken(token)) return token;
-        if (offset > last) frag.appendChild(doc.createTextNode(value.slice(last, offset)));
-        frag.appendChild(valueElement(token));
-        last = offset + token.length;
+        var range = doc.createRange();
+        while (starts[at] + texts[at].nodeValue.length <= offset) at += 1;
+        range.setStart(texts[at], offset - starts[at]);
+        var end = at;
+        while (starts[end] + texts[end].nodeValue.length < offset + token.length) end += 1;
+        range.setEnd(texts[end], offset + token.length - starts[end]);
+        shown.push({ range: range, token: token, block: block, box: valueBox(token, texts[at].parentElement) });
         count += 1;
         return token;
       });
-      if (last < value.length) frag.appendChild(doc.createTextNode(value.slice(last)));
-      parent.replaceChild(frag, textNode);
+      if (count) scheduleLayout();
       return count;
     }
 
-    function valueElement(token) {
-      var host = doc.createElement(VALUE_TAG);
-      host.textContent = token;
-      var shadow = host.attachShadow({ mode: 'closed' });
-      var span = doc.createElement('span');
-      span.textContent = vault.restore(token).restoredText;
-      span.title = token + ' (shown by PasteShield on this device only)';
-      span.style.cssText = 'background:rgba(16,185,129,.18);border-radius:3px;padding:0 2px;' +
-        'box-shadow:inset 0 -1px 0 rgba(16,185,129,.7)';
-      shadow.appendChild(span);
-      return host;
+    function overlayLayer() {
+      if (!overlay) {
+        var host = doc.createElement(OVERLAY_TAG);
+        var shadow = host.attachShadow({ mode: 'closed' });
+        var style = doc.createElement('style');
+        style.textContent =
+          ':host{all:initial;position:fixed;top:0;left:0;width:0;height:0;overflow:visible;z-index:2147483646;' +
+          'pointer-events:none}.v{position:absolute;box-sizing:border-box;margin:0;padding:0 2px;border-radius:3px;' +
+          'white-space:pre;overflow:hidden;text-overflow:ellipsis;pointer-events:auto;' +
+          'box-shadow:inset 0 -1px 0 rgba(16,185,129,.7)}.v[hidden]{display:none}';
+        shadow.appendChild(style);
+        overlay = { host: host, shadow: shadow };
+      }
+      if (!overlay.host.isConnected) doc.documentElement.appendChild(overlay.host);
+      return overlay.shadow;
+    }
+
+    /** The page's background behind `el`, so the value hides the placeholder it is drawn over. */
+    function backgroundOf(el) {
+      for (; el; el = el.parentElement) {
+        var bg = win.getComputedStyle(el).backgroundColor;
+        if (bg && bg !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(bg)) return bg;
+      }
+      return 'Canvas';
+    }
+
+    function valueBox(token, el) {
+      var css = win.getComputedStyle(el);
+      var box = doc.createElement('span');
+      box.className = 'v';
+      box.hidden = true;
+      box.textContent = vault.restore(token).restoredText;
+      box.title = token + ' (shown by PasteShield on this device only)';
+      box.style.fontFamily = css.fontFamily;
+      box.style.fontSize = css.fontSize;
+      box.style.fontWeight = css.fontWeight;
+      box.style.fontStyle = css.fontStyle;
+      box.style.color = css.color;
+      box.style.backgroundColor = backgroundOf(el);
+      box.style.backgroundImage = 'linear-gradient(rgba(16,185,129,.18),rgba(16,185,129,.18))';
+      overlayLayer().appendChild(box);
+      return box;
+    }
+
+    function forget(test) {
+      shown = shown.filter(function (entry) {
+        if (!test(entry)) return true;
+        entry.box.remove();
+        return false;
+      });
+    }
+
+    function scheduleLayout() {
+      if (layoutFrame !== null || !shown.length) return;
+      layoutFrame = win.requestAnimationFrame(layout);
+    }
+
+    /** Places each value over its placeholder; hides it where the placeholder is scrolled away or covered. */
+    function layout() {
+      layoutFrame = null;
+      forget(function (entry) {
+        return !entry.range.startContainer.isConnected || entry.range.toString() !== entry.token;
+      });
+      for (var i = 0; i < shown.length; i++) place(shown[i]);
+      return shown.length;
+    }
+
+    function place(entry) {
+      var rect = entry.range.getClientRects()[0];
+      var box = entry.box;
+      if (!rect || !rect.width || !rect.height || !onTop(entry, rect)) {
+        box.hidden = true;
+        return;
+      }
+      var right = entry.block.getBoundingClientRect().right;
+      box.hidden = false;
+      box.style.left = rect.left + 'px';
+      box.style.top = rect.top + 'px';
+      box.style.height = rect.height + 'px';
+      box.style.lineHeight = rect.height + 'px';
+      box.style.minWidth = rect.width + 'px';
+      box.style.maxWidth = Math.max(rect.width, right - rect.left) + 'px';
+    }
+
+    /** True when the page shows the placeholder at its centre: not clipped by a scroller, not under a dialog. */
+    function onTop(entry, rect) {
+      var hits = doc.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      var owner = entry.range.commonAncestorContainer;
+      if (owner.nodeType !== 1) owner = owner.parentElement;
+      for (var i = 0; i < hits.length; i++) {
+        if (hits[i] === overlay.host) continue;
+        return owner.contains(hits[i]);
+      }
+      return false;
     }
 
     function onMutations(records) {
@@ -262,7 +421,8 @@
         if (r.type === 'characterData') pending.push(r.target);
         for (var j = 0; j < r.addedNodes.length; j++) pending.push(r.addedNodes[j]);
       }
-      // wait until a streamed reply pauses, so the page is not mid-render when a node is split
+      scheduleLayout();
+      // wait until a streamed reply pauses before matching it again
       timers.clearTimeout(flushTimer);
       flushTimer = timers.setTimeout(flush, 300);
     }
@@ -270,9 +430,16 @@
     function flush() {
       var nodes = pending;
       pending = [];
-      var count = 0;
+      var blocks = [];
       for (var i = 0; i < nodes.length; i++) {
-        if (nodes[i].isConnected) count += reveal(nodes[i]);
+        var block = nodes[i].isConnected ? blockOf(nodes[i]) : null;
+        if (block && blocks.indexOf(block) < 0) blocks.push(block);
+      }
+      var count = 0;
+      for (var k = 0; k < blocks.length; k++) {
+        // a block inside another changed block is matched with it
+        var inner = blocks.some(function (other) { return other !== blocks[k] && other.contains(blocks[k]); });
+        if (!inner) count += reveal(blocks[k]);
       }
       return count;
     }
@@ -287,22 +454,39 @@
 
     function applySettings(raw) {
       settings = Settings.normalize(raw);
+      if (!settings.revealReplies) forget(function () { return true; });
       if (!settings.licenseKey) {
         verifiedKey = '';
+        licenceUnchecked = false;
         vault.deactivateLicense();
         return Promise.resolve(false);
       }
       if (settings.licenseKey === verifiedKey) return Promise.resolve(vault.isPro());
-      verifiedKey = settings.licenseKey;
+      return checkLicence(settings.licenseKey);
+    }
+
+    /** A check that never reached Gumroad decides nothing: it is tried again on the next chance (#68). */
+    function checkLicence(key) {
       root.fetch = relayFetch;
-      return vault.verifyGumroadLicense(settings.licenseKey).then(function () { return vault.isPro(); });
+      return vault.verifyGumroadLicense(key).then(function (res) {
+        licenceUnchecked = res.reason === 'network_error';
+        if (!licenceUnchecked) verifiedKey = key;
+        return vault.isPro();
+      });
     }
 
     function loadSettings() {
       return ext.storage.local.get(null).then(applySettings);
     }
 
+    function onOnline() {
+      if (licenceUnchecked) loadSettings();
+    }
+
     win.addEventListener('paste', onPaste, true);
+    win.addEventListener('online', onOnline);
+    win.addEventListener('scroll', scheduleLayout, true);
+    win.addEventListener('resize', scheduleLayout);
     var observer = new win.MutationObserver(onMutations);
     observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
     ext.storage.onChanged.addListener(function (_changes, area) {
@@ -317,15 +501,26 @@
       settings: function () { return settings; },
       reveal: reveal,
       flush: flush,
+      layout: layout,
+      /** What the overlay shows (its shadow root is closed): one entry per revealed placeholder. */
+      revealed: function () {
+        return shown.map(function (e) { return { token: e.token, value: e.box.textContent, hidden: e.box.hidden, style: e.box.style }; });
+      },
+      held: function () { return held; },
+      licenceUnchecked: function () { return licenceUnchecked; },
       pasteOriginal: pasteOriginal,
       typeInto: typeInto,
       applySettings: applySettings,
       relayFetch: relayFetch,
       stop: function () {
         win.removeEventListener('paste', onPaste, true);
+        win.removeEventListener('online', onOnline);
+        win.removeEventListener('scroll', scheduleLayout, true);
+        win.removeEventListener('resize', scheduleLayout);
         observer.disconnect();
         timers.clearTimeout(flushTimer);
         timers.clearTimeout(hideTimer);
+        if (layoutFrame !== null) win.cancelAnimationFrame(layoutFrame);
       }
     };
   }

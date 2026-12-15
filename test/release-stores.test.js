@@ -100,12 +100,11 @@ function run(rs, root, argv, fetchImpl, extra) {
     .then(function (r) { r.logs = logs; return r; });
 }
 
-test('release-stores: the recorded packages are this checkout\'s, so an unchanged release sends nothing', async function () {
+// main may change the extension after a send: release-stores (not a test) refuses to resend it under the same version
+test('release-stores: an unchanged release sends nothing', async function () {
   var rs = await load();
-  var stores = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension', 'stores.json'), 'utf8'));
-  assert.equal(stores.edge.sent.sha256, rs.contentHash(ROOT, 'chromium'));
-  assert.equal(stores.chrome.sent.sha256, rs.contentHash(ROOT, 'chromium'));
-  var root = await setup({ firefox: { version: '0.0.1', sha256: rs.contentHash(ROOT, 'firefox') } });
+  var chromium = { version: '0.0.1', sha256: rs.contentHash(ROOT, 'chromium') };
+  var root = await setup({ firefox: { version: '0.0.1', sha256: rs.contentHash(ROOT, 'firefox') }, edge: chromium, chrome: chromium });
   var r = await run(rs, root, [], fakeFetch({}), { creds: null });
   assert.deepEqual(r.skipped, ['firefox', 'edge', 'chrome']);
   assert.deepEqual(r.plans, []);
@@ -142,7 +141,7 @@ test('release-stores: refuses unknown stores, missing or stale zips and a change
 
 test('release-stores: missing credentials stop before anything is sent; a dry run only plans', async function () {
   var rs = await load();
-  var root = await setup({ firefox: null, chrome: null });
+  var root = await setup({ firefox: null, chrome: null, edge: { version: '0.0.1', sha256: rs.contentHash(ROOT, 'chromium') } });
   var f = fakeFetch({});
   var r = await run(rs, root, [], f, { creds: fakeCreds(['cws']) });
   assert.deepEqual(r.missing, ['cws']);

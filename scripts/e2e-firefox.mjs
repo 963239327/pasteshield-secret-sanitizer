@@ -99,11 +99,17 @@ try {
     await run(`const p = document.createElement('p'); p.id = 'reply'; p.textContent = 'Rotate <OPENAI_KEY_1> now'; document.querySelector('#replies').appendChild(p);
       const q = document.createElement('p'); q.id = 'plain'; q.textContent = '<OPENAI_KEY_X>'; q.style.display = 'inline'; document.body.appendChild(q);`);
     await driver.sleep(800);
-    const shown = await run(`const v = document.querySelector('#reply pasteshield-value');
-      return v && { width: v.getBoundingClientRect().width, plain: document.querySelector('#plain').getBoundingClientRect().width,
-        open: v.shadowRoot !== null, html: document.documentElement.outerHTML.includes(arguments[0]), text: document.body.innerText.includes(arguments[0]) };`, SECRET);
-    assert.ok(shown, `${host}: the reply's placeholder is revealed`);
-    assert.ok(shown.width > shown.plain * 1.5, `${host}: the real value is drawn (${shown.width} vs ${shown.plain})`);
+    // the value is drawn by the extension's overlay over the placeholder and, being longer, past its end
+    const shown = await run(`const t = document.querySelector('#reply').firstChild; const r = document.createRange();
+      const at = t.nodeValue.indexOf('<'); r.setStart(t, at); r.setEnd(t, at + 14); const b = r.getClientRects()[0];
+      const hit = (x) => document.elementFromPoint(x, b.top + b.height / 2).tagName;
+      const o = document.querySelector('pasteshield-overlay');
+      return { mid: hit(b.left + b.width / 2), past: hit(b.right + b.width * 0.6), plain: document.querySelector('#plain').textContent,
+        open: !o || o.shadowRoot !== null, html: document.documentElement.outerHTML.includes(arguments[0]), text: document.body.innerText.includes(arguments[0]),
+        reply: document.querySelector('#reply').innerHTML };`, SECRET);
+    assert.equal(shown.mid, 'PASTESHIELD-OVERLAY', `${host}: the reply's placeholder is revealed`);
+    assert.equal(shown.past, 'PASTESHIELD-OVERLAY', `${host}: the real value is drawn`);
+    assert.equal(shown.reply, 'Rotate &lt;OPENAI_KEY_1&gt; now', `${host}: the page's nodes are untouched`);
     assert.equal(shown.open || shown.html || shown.text, false, `${host}: the page never holds the real value`);
 
     await run(`document.querySelector('pasteshield-notice').shadowRoot.querySelector('button.primary').click();`);

@@ -29,6 +29,28 @@ const editorScript = (selfHandled) => `
     const div = document.createElement('div'); div.className = 'reply'; document.querySelector('#replies').appendChild(div);
     // streamed in pieces, like a chat reply
     let i = 0; const step = () => { div.textContent = text.slice(0, i += 7); if (i < text.length) setTimeout(step, 20); }; step();
+  };
+  // like React: keeps its own text node and later removes it (#69), and a highlighter that splits the placeholder (#66)
+  window.addOwnedReply = () => {
+    const p = document.createElement('p'); p.className = 'owned'; const t = document.createTextNode('Rotate <OPENAI_KEY_1> today.');
+    p.appendChild(t); document.querySelector('#replies').appendChild(p);
+    window.finishOwnedReply = () => { p.removeChild(t); const b = document.createElement('strong'); b.textContent = 'Done.'; p.appendChild(b); };
+    const pre = document.createElement('pre'); pre.className = 'split';
+    pre.innerHTML = 'export KEY=<span class="token operator">&lt;</span>OPENAI_KEY_<span>1&gt;</span>';
+    document.querySelector('#replies').appendChild(pre);
+  };
+  // the centre of the first placeholder in \`sel\`: what is drawn there
+  window.drawnAt = (sel) => {
+    const el = document.querySelector(sel); const at = el.textContent.indexOf('<OPENAI_KEY_1>');
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const r = document.createRange(); let pos = 0;
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const len = n.nodeValue.length;
+      if (pos <= at && at < pos + len) r.setStart(n, at - pos);
+      if (pos < at + 14 && at + 14 <= pos + len) r.setEnd(n, at + 14 - pos);
+      pos += len;
+    }
+    const b = r.getClientRects()[0];
+    return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).tagName;
   };`;
 
 const page = (title, editorHtml, selfHandled) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
@@ -122,18 +144,37 @@ try {
     const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
     const shown = [];
     const walk = (n) => {
-      if (n.nodeName === 'PASTESHIELD-VALUE') for (const s of n.shadowRoots || []) shown.push(JSON.stringify(s));
+      if (n.nodeName === 'PASTESHIELD-OVERLAY') for (const s of n.shadowRoots || []) shown.push(JSON.stringify(s));
       for (const c of n.children || []) walk(c);
     };
     walk(root);
-    assert.equal(shown.length, 1, `${url}: one placeholder revealed`);
-    assert.ok(shown[0].includes(SECRET), `${url}: the real value is drawn`);
+    assert.equal(shown.length, 1, `${url}: one overlay`);
+    assert.equal(shown[0].split(SECRET).length - 1, 1, `${url}: one placeholder revealed with the real value`);
+    assert.equal(await p.evaluate(() => window.drawnAt('.reply')), 'PASTESHIELD-OVERLAY', `${url}: the value is drawn over the placeholder`);
     const leak = await p.evaluate((s) => document.documentElement.outerHTML.includes(s) || document.body.innerText.includes(s), SECRET);
     assert.equal(leak, false, `${url}: the page's DOM and text never hold the real value`);
     const replyText = await p.evaluate(() => document.querySelector('.reply').textContent);
     assert.ok(replyText.includes('<OPENAI_KEY_1>') && replyText.includes('<UNKNOWN_KEY_9>'), `${url}: the page keeps the placeholders`);
 
+    // the page's own nodes are never replaced, so a framework can remove them; split placeholders are revealed too
+    await p.evaluate(() => window.addOwnedReply());
+    await p.waitForTimeout(800);
+    assert.equal(await p.evaluate(() => window.drawnAt('pre.split')), 'PASTESHIELD-OVERLAY', `${url}: a placeholder split by a highlighter is revealed (#66)`);
+    assert.equal(await p.evaluate(() => window.drawnAt('p.owned')), 'PASTESHIELD-OVERLAY', `${url}: revealed in a page-owned node`);
+    await p.evaluate(() => window.finishOwnedReply());
+    await p.waitForTimeout(100);
+    assert.equal(await p.evaluate(() => document.querySelector('p.owned').textContent), 'Done.', `${url}: the page updates its own nodes (#69)`);
+
     // a fresh paste, then "Paste original" puts the real values back into the input
+    await p.evaluate(() => {
+      const el = document.querySelector('[data-editor]');
+      if (el.tagName === 'TEXTAREA') el.value = ''; else el.textContent = '';
+    });
+    await pasteFromClipboard(p, ENV);
+    // the notice stays while focused; Escape closes it and focus returns to the input (#67)
+    await p.getByRole('button', { name: 'Dismiss' }).focus();
+    await p.keyboard.press('Escape');
+    assert.equal(await p.evaluate(() => document.activeElement.hasAttribute('data-editor')), true, `${url}: focus returns to the input`);
     await p.evaluate(() => {
       const el = document.querySelector('[data-editor]');
       if (el.tagName === 'TEXTAREA') el.value = ''; else el.textContent = '';

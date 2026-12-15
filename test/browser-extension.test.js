@@ -116,6 +116,8 @@ test('settings: the notice counts secrets and mentions gated custom rules', func
     /^PasteShield masked 1 secret \(OPENAI_KEY\)\. The AI sees placeholders/);
   var two = Settings.describeMasking({ totalRedactions: 2, proGatedCustomRules: 1 });
   assert.match(two, /masked 2 secrets \(\)\. Your custom rules apply with Pro\./);
+  assert.match(Settings.describeMasking({ totalRedactions: 0, proGatedCustomRules: 1 }, { licenceUnchecked: true }),
+    /^PasteShield pasted this as is\. Your custom rules are off: PasteShield could not check your licence/);
 });
 
 test('content: a paste with secrets reaches a textarea masked, with a notice', async function () {
@@ -225,59 +227,211 @@ test('content: "Paste original" puts the real values back', async function () {
   await done(t);
 });
 
-test('content: replies show known placeholders locally and leave the page text alone', async function () {
-  var t = await startContent('<div id="chat"></div><textarea id="box"></textarea>');
+/** Stubs layout in happy-dom: `data-rect` on a placeholder's element = none | flat | thin; `geo.cover` / `geo.away`. */
+function stubGeometry(t) {
+  var geo = { cover: null, away: false, last: null };
+  t.win.Range.prototype.getClientRects = function () {
+    geo.last = this;
+    var kind = this.startContainer.parentElement.closest('[data-rect]');
+    kind = kind && kind.getAttribute('data-rect');
+    if (kind === 'none') return [];
+    return [{ left: 10, top: 20, width: kind === 'thin' ? 0 : 50, height: kind === 'flat' ? 0 : 16 }];
+  };
+  t.doc.elementsFromPoint = function () {
+    var host = t.doc.querySelector('pasteshield-overlay');
+    if (geo.away) return [host];
+    return [host, geo.cover || geo.last.startContainer.parentElement];
+  };
+  return geo;
+}
+
+test('content: replies show known placeholders in an overlay and never change the page (#66, #69)', async function () {
+  var t = await startContent('<div id="chat" style="background-color: rgb(1, 2, 3)"></div>' +
+    '<div style="background-color: rgba(0, 0, 0, 0)"><p id="clear" style="background-color: transparent">x</p></div>' +
+    '<textarea id="box"></textarea>');
+  var proto = t.win.Range.prototype;
+  var rects = proto.getClientRects;
+  var geo = stubGeometry(t);
   var chat = t.doc.getElementById('chat');
   assert.equal(t.cs.reveal(chat), 0, 'empty vault');
   paste(t.win, t.doc.getElementById('box'), ENV_TEXT);
 
-  var reply = t.doc.createElement('p');
-  reply.textContent = 'Use <OPENAI_KEY_1> but not <UNKNOWN_KEY_2>.';
-  chat.appendChild(reply);
-  var edge = t.doc.createElement('p');
-  edge.textContent = '<OPENAI_KEY_1>';
-  chat.appendChild(edge);
-  var none = t.doc.createElement('p');
-  none.textContent = 'only <UNKNOWN_KEY_2> here';
-  chat.appendChild(none);
-  var plain = t.doc.createElement('p');
-  plain.textContent = 'no tokens';
-  chat.appendChild(plain);
+  chat.innerHTML = '<p id="reply">Use <OPENAI_KEY_1> but not <UNKNOWN_KEY_2>.</p>'.replace(/<([A-Z])/g, '&lt;$1').replace(/_(\d)>/g, '_$1&gt;') +
+    // Prism splits the placeholder across spans (#66)
+    '<pre id="code"><code>export KEY=<span class="token operator">&lt;</span>OPENAI_KEY_<span class="n">1&gt;</span>\n</code></pre>' +
+    '<p>no tokens</p>';
+  var before = chat.innerHTML;
   await wait(400);
-  var values = chat.querySelectorAll('pasteshield-value');
-  assert.equal(values.length, 2, 'the observer revealed both known placeholders after the reply paused');
-  assert.equal(reply.textContent, 'Use <OPENAI_KEY_1> but not <UNKNOWN_KEY_2>.', 'the page keeps the placeholder');
-  assert.equal(chat.innerHTML.indexOf(F.OPENAI_KEY), -1);
-  assert.equal(values[0].shadowRoot, null, 'the real value sits in a closed shadow root');
+  var shown = t.cs.revealed();
+  assert.equal(shown.length, 2, 'the observer found both known placeholders after the reply paused');
+  assert.deepEqual(shown.map(function (s) { return s.value; }), [F.OPENAI_KEY, F.OPENAI_KEY]);
+  assert.equal(chat.innerHTML, before, 'the page DOM is untouched');
+  assert.equal(t.doc.documentElement.outerHTML.indexOf(F.OPENAI_KEY), -1, 'the value sits in a closed shadow root');
+  assert.equal(t.doc.querySelector('pasteshield-overlay').shadowRoot, null);
 
-  // streamed text: a character update is checked again
-  var stream = t.doc.createElement('p');
-  stream.textContent = 'x';
-  chat.appendChild(stream);
+  assert.equal(t.cs.layout(), 2);
+  shown = t.cs.revealed();
+  assert.equal(shown[0].hidden, false);
+  assert.equal(shown[0].style.left, '10px');
+  assert.equal(shown[0].style.minWidth, '50px');
+  assert.equal(shown[0].style.backgroundColor, 'rgb(1, 2, 3)');
+  geo.cover = t.doc.getElementById('box');
+  t.cs.layout();
+  assert.equal(t.cs.revealed()[0].hidden, true, 'hidden under another element');
+  geo.cover = null;
+  geo.away = true;
+  t.cs.layout();
+  assert.equal(t.cs.revealed()[0].hidden, true, 'hidden when scrolled away');
+  geo.away = false;
+  ['none', 'flat', 'thin'].forEach(function (kind) {
+    t.doc.getElementById('reply').setAttribute('data-rect', kind);
+    t.cs.layout();
+    assert.equal(t.cs.revealed()[0].hidden, true, 'no box for rect ' + kind);
+  });
+
+  assert.equal(t.cs.reveal(t.doc.getElementById('code').querySelector('.n').firstChild), 1, 'matched again, not twice');
+  assert.equal(t.cs.revealed().length, 2);
+
+  // a framework rewrites or removes the nodes it owns: no error, the stale value goes away (#69)
+  t.doc.getElementById('reply').textContent = 'Done.';
+  t.doc.getElementById('code').remove();
+  assert.equal(t.cs.layout(), 0);
+
+  var clear = t.doc.getElementById('clear');
+  clear.textContent = '<OPENAI_KEY_1>';
   await wait(0);
-  stream.firstChild.nodeValue = 'now <OPENAI_KEY_1>';
-  await wait(0);
-  assert.equal(t.cs.flush(), 1);
+  clear.firstChild.nodeValue = 'streamed <OPENAI_KEY_1>';
+  var nested = t.doc.createElement('div');
+  nested.innerHTML = '<p>&lt;OPENAI_KEY_1&gt;</p>';
+  chat.appendChild(nested);
+  nested.firstChild.appendChild(t.doc.createTextNode(' more'));
   var gone = t.doc.createElement('p');
   gone.textContent = '<OPENAI_KEY_1>';
   chat.appendChild(gone);
   await wait(0);
   gone.remove();
-  assert.equal(t.cs.flush(), 0, 'removed nodes are skipped');
+  assert.equal(t.cs.flush(), 2, 'a nested block is matched once; removed nodes are skipped');
+  assert.notEqual(t.cs.revealed()[0].style.backgroundColor, 'rgb(1, 2, 3)', 'no page background: the system Canvas colour');
+
+  t.win.dispatchEvent(new t.win.Event('scroll'));
+  await wait(50);
+  assert.equal(t.cs.revealed()[1].hidden, false, 'a scroll places the values again');
 
   assert.equal(t.cs.reveal(t.doc.createTextNode('<OPENAI_KEY_1>')), 0, 'a detached text node');
-  var box = t.doc.getElementById('box');
-  assert.equal(t.cs.reveal(box), 0, 'inputs are never rewritten');
-  var direct = t.doc.createElement('p');
-  direct.textContent = '<OPENAI_KEY_1>';
-  chat.appendChild(direct);
-  assert.equal(t.cs.reveal(direct.firstChild), 1);
+  assert.equal(t.cs.reveal(t.cs.notice.host), 0, 'our own elements');
+  assert.equal(t.cs.reveal(t.doc.getElementById('box')), 2, 'an input is skipped; its block is the page');
+  assert.equal(t.cs.reveal(t.doc.documentElement), 2, 'an element outside every block is its own block');
   await t.cs.applySettings({ revealReplies: false });
-  var off = t.doc.createElement('p');
-  off.textContent = '<OPENAI_KEY_1>';
-  chat.appendChild(off);
-  assert.equal(t.cs.reveal(off), 0, 'switched off');
+  assert.equal(t.cs.revealed().length, 0, 'switched off: the overlay is cleared');
+  assert.equal(t.cs.reveal(chat), 0, 'switched off');
+  await t.cs.applySettings({});
+  t.cs.reveal(chat);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  proto.getClientRects = rects;
   await done(t);
+});
+
+test('content: the notice stays while focused or hovered and gives focus back (#67)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>');
+  var hides = new Map();
+  var setT = t.win.setTimeout.bind(t.win);
+  var clearT = t.win.clearTimeout.bind(t.win);
+  t.win.setTimeout = function (fn, ms) {
+    if (ms !== 15000) return setT(fn, ms);
+    var id = {};
+    hides.set(id, fn);
+    return id;
+  };
+  t.win.clearTimeout = function (id) { if (!hides.delete(id)) clearT(id); };
+  var box = t.doc.getElementById('box');
+  paste(t.win, box, ENV_TEXT);
+  var n = t.cs.notice;
+  assert.equal(hides.size, 1, 'an untouched notice closes after 15 s');
+  assert.equal(n.original.hidden, false);
+  var ev = function (type, init) { return new t.win.Event(type, Object.assign({ bubbles: true, composed: true }, init)); };
+  n.original.dispatchEvent(ev('focusin'));
+  assert.equal(hides.size, 0, 'focus stops the timer');
+  var out = ev('focusout');
+  Object.defineProperty(out, 'relatedTarget', { value: n.dismiss });
+  n.original.dispatchEvent(out);
+  assert.equal(hides.size, 0, 'focus moving inside the notice keeps it');
+  n.dismiss.dispatchEvent(ev('focusout'));
+  assert.equal(hides.size, 1, 'focus leaving restarts it');
+  n.panel.dispatchEvent(ev('pointerenter'));
+  assert.equal(hides.size, 0, 'hover stops the timer');
+  n.panel.dispatchEvent(ev('pointerleave'));
+  assert.equal(hides.size, 1);
+  n.original.dispatchEvent(ev('focusin'));
+  n.panel.dispatchEvent(ev('keydown', { key: 'a' }));
+  assert.equal(n.panel.hidden, false);
+  n.panel.dispatchEvent(Object.assign(ev('keydown'), { key: 'Escape' }));
+  assert.equal(n.panel.hidden, true, 'Escape closes it');
+  assert.equal(t.doc.activeElement, box, 'focus goes back to the input');
+  paste(t.win, box, ENV_TEXT);
+  Array.from(hides.values())[0]();
+  assert.equal(n.panel.hidden, true, 'the timer closes an untouched notice');
+  await done(t);
+});
+
+test('content: a licence check that never reached Gumroad is tried again; Pro rules never go off silently (#68)', async function () {
+  await h.withFetch(globalThis.fetch, async function () {
+    var net = { up: false, hang: false };
+    var opts = {
+      sendMessage: function (message) {
+        if (net.hang) return new Promise(function () {});
+        if (!net.up) return Promise.resolve({ error: 'offline' });
+        return new Promise(function (resolve) {
+          Background.handleMessage(t.ext, gumroad.createFakeGumroad().fetch, message, resolve);
+        });
+      }
+    };
+    var stored = { licenseKey: KEYS.PRO, customPatterns: ['ACME_TICKET::ACME-[0-9]{6}'] };
+    var t = await startContent('<textarea id="box"></textarea>', stored, opts);
+    assert.equal(t.cs.vault.isPro(), false);
+    assert.equal(t.cs.licenceUnchecked(), true);
+    var box = t.doc.getElementById('box');
+    var line = 'Customer ACME-482913 reports the outage';
+    assert.equal(paste(t.win, box, line).defaultPrevented, true, 'held while the licence is checked again');
+    await t.cs.held();
+    assert.equal(box.value, line, 'still offline: the paste goes through');
+    await wait(70);
+    assert.match(t.cs.notice.status.textContent, /^PasteShield pasted this as is\. Your custom rules are off/);
+    assert.equal(t.cs.notice.original.hidden, true, 'nothing to restore');
+
+    box.value = '';
+    paste(t.win, box, F.OPENAI_KEY + ' ' + line);
+    await t.cs.held();
+    await wait(70);
+    assert.match(t.cs.notice.status.textContent, /masked 1 secret .*custom rules are off/);
+
+    net.up = true;
+    box.value = '';
+    paste(t.win, box, line);
+    await t.cs.held();
+    assert.equal(box.value, 'Customer <ACME_TICKET_1> reports the outage', 'back online: the next paste is masked');
+    assert.equal(t.cs.licenceUnchecked(), false);
+    await done(t);
+
+    net.up = false;
+    var t2 = await startContent('', stored, opts);
+    net.up = true;
+    t2.win.dispatchEvent(new t2.win.Event('online'));
+    await wait(20);
+    assert.equal(t2.cs.vault.isPro(), true, 'coming online checks again');
+    t2.win.dispatchEvent(new t2.win.Event('online'));
+    await done(t2);
+
+    net.up = false;
+    var t3 = await startContent('<textarea id="box"></textarea>', { licenseKey: KEYS.PRO }, opts);
+    assert.equal(paste(t3.win, t3.doc.getElementById('box'), line).defaultPrevented, false, 'no Pro rules: nothing to hold');
+    net.hang = true;
+    t3.cs.applySettings(stored);
+    var e = paste(t3.win, t3.doc.getElementById('box'), line);
+    assert.equal(e.defaultPrevented, true);
+    assert.equal(await Promise.race([t3.cs.held().then(function () { return 'done'; }), wait(50).then(function () { return 'waiting'; })]),
+      'waiting', 'a check that hangs is waited for at most a few seconds');
+    await done(t3);
+  });
 });
 
 test('content: a Pro key is checked through the worker and turns company domains on', async function () {

@@ -53,13 +53,17 @@
   }
 
   /** The paste notice: what was masked and where the real values show. */
-  function describeMasking(result) {
+  /** `opts.licenceUnchecked`: Gumroad could not be reached, so Pro rules are off for now (#68). */
+  function describeMasking(result, opts) {
+    var unchecked = Boolean(opts && opts.licenceUnchecked);
+    var gated = unchecked
+      ? ' Your custom rules are off: PasteShield could not check your licence and tries again on your next paste.'
+      : ' Your custom rules apply with Pro.';
     var total = result.totalRedactions;
+    if (!total) return 'PasteShield pasted this as is.' + gated;
     var cats = Object.keys(result.countsByCategory || {});
     var text = 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' (' + cats.join(', ') + ').';
-    if (result.proGatedCustomRules > 0) {
-      text += ' Your custom rules apply with Pro.';
-    }
+    if (result.proGatedCustomRules > 0) text += gated;
     return text + ' The AI sees placeholders; replies show the real values only on this screen.';
   }
 
