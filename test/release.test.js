@@ -232,3 +232,15 @@ test('every workflow job that runs the unit gate installs the dev dependencies f
   });
   assert.ok(gates >= 2, 'found the unit gate in ' + gates + ' job(s)');
 });
+
+test('the Gumroad Pro page copy sells the licence for every surface, the browser extension included (#71)', function () {
+  var page = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'docs/gumroad-pro.json'), 'utf8'));
+  ['name', 'custom_summary', 'description'].forEach(function (field) {
+    assert.match(page[field], /browser/i, field + ' must mention the browser extension');
+  });
+  ['VS Code', 'Cursor', 'CLI', 'MCP'].forEach(function (surface) { assert.ok(page.description.includes(surface), surface); });
+  var edge = fs.readFileSync(path.join(h.ROOT, 'README.md'), 'utf8').match(/https:\/\/microsoftedge\.microsoft\.com\/addons\/detail\/\w+/)[0];
+  assert.ok(page.description.includes(edge), 'links the Edge listing the README links');
+  var options = fs.readFileSync(path.join(h.ROOT, 'browser-extension/src/options.html'), 'utf8');
+  assert.match(options, /stardustdemo\.gumroad\.com\/l\/pasteshield-pro\?/, 'the extension\'s Get Pro link lands on this page');
+});
