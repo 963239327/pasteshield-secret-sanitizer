@@ -253,6 +253,8 @@ git tag v1.2.3 && git push origin v1.2.3
 
 The tag runs [`publish-extensions.yml`](.github/workflows/publish-extensions.yml): it checks that every version matches the tag, builds the `.vsix`, the `.mcpb` and `server.json` (`node scripts/release.mjs build`), creates the GitHub Release, publishes to the VS Code Marketplace (OIDC), Open VSX (`OVSX_PAT` secret) and the MCP registry (OIDC), then waits until all three serve the new version (`node scripts/store-versions.mjs`). Re-running it for a published version changes nothing. Once the repository variable `NPM_PUBLISH` is `true`, it also publishes the CLI and MCP server to npm as [`pasteshield`](https://www.npmjs.com/package/pasteshield) with provenance (only `bin/`, the core, README and LICENSE ship).
 
+The browser extension goes to its stores from the tag by hand: `npm run pack:browser && npm run release:stores -- --dry-run`, then without `--dry-run`. [`scripts/release-stores.mjs`](scripts/release-stores.mjs) sends a new version to Firefox Add-ons (AMO API), Edge Add-ons (Update API) and the Chrome Web Store (API) with the reviewer notes from [`browser-extension/STORE_LISTING.md`](browser-extension/STORE_LISTING.md), and records what each store received in [`browser-extension/stores.json`](browser-extension/stores.json) (commit it). A store whose package did not change since its last upload is skipped, so a release that only touched the editor extension or the CLI restarts no store review; one store's refusal does not stop the others. It uses Studio HQ's store credentials.
+
 ## License
 
 MIT © [CraftLeaf & Pixel Studio](https://963239327.github.io/craftleaf-studio/)

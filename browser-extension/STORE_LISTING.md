@@ -2,6 +2,7 @@
 
 The text each store shows, character for character (#65). Name and summary come from `browser-extension/manifest.json`
 (`name`, `description`); the store screenshots are the PNG files in this folder (1280×800, no alpha), in file order.
+`{version}` in the reviewer and certification notes becomes the version that `npm run release:stores` sends.
 
 ## Firefox Add-ons (AMO)
 
@@ -32,7 +33,7 @@ Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /amo-description -->
 
 <!-- amo-reviewer-notes -->
-No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in the public repository https://github.com/963239327/pasteshield-secret-sanitizer, commit 41bd09c).
+No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in the public repository https://github.com/963239327/pasteshield-secret-sanitizer, tag v{version}).
 
 To test: open https://chatgpt.com/ (or claude.ai / gemini.google.com), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
@@ -106,7 +107,7 @@ No login needed. Open an AI chat site from the manifest (e.g. chatgpt.com) and p
 <!-- /cws-test-instructions -->
 
 <!-- edge-certification-notes -->
-No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in https://github.com/963239327/pasteshield-secret-sanitizer).
+No build step, no minified or remote code: every file in the package is the source as written (browser-extension/src and sanitizer-core.js in https://github.com/963239327/pasteshield-secret-sanitizer, tag v{version}).
 
 To test: open https://chatgpt.com/ (or claude.ai / gemini.google.com), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 

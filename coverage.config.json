@@ -7,7 +7,8 @@
     "bin/**/*.js",
     "vscode-extension/**/*.js",
     "browser-extension/src/**/*.js",
-    "scripts/pack-browser.mjs"
+    "scripts/pack-browser.mjs",
+    "scripts/release-stores.mjs"
   ],
   "exclude": [],
   "floor": {

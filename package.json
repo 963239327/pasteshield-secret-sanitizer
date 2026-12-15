@@ -20,7 +20,8 @@
     "pack:browser": "node scripts/pack-browser.mjs",
     "e2e:browser": "node scripts/e2e-browser.mjs",
     "demo": "node ./bin/pasteshield-cli.js demo",
-    "e2e:firefox": "node scripts/e2e-firefox.mjs"
+    "e2e:firefox": "node scripts/e2e-firefox.mjs",
+    "release:stores": "node scripts/release-stores.mjs"
   },
   "keywords": [
     "mcp",

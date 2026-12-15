@@ -28,4 +28,4 @@ npm run e2e:firefox    # the packed Firefox build in muted headless Firefox (Sel
 
 Privacy policy: <https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html>
 
-Store text, reviewer notes and screenshots: [STORE_LISTING.md](STORE_LISTING.md) and `store/`. Firefox Add-ons: submitted 2026-12-14, in review. Edge Add-ons: submitted 2026-12-14, in review. Chrome Web Store: complete draft, waiting for a higher publish limit.
+Store text, reviewer notes and screenshots: [STORE_LISTING.md](STORE_LISTING.md) and `store/`. New versions go to the stores with `npm run release:stores` (see the main README's Releasing section); [stores.json](stores.json) holds the store IDs and what each store last received. Firefox Add-ons: submitted 2026-12-14, in review. Edge Add-ons: submitted 2026-12-14, in review. Chrome Web Store: complete draft, waiting for a higher publish limit.

@@ -1,0 +1,212 @@
+'use strict';
+
+// scripts/release-stores.mjs (#65): the browser extension's store uploads, against fake stores and credentials.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('node:fs');
+var path = require('node:path');
+
+var h = require('./helpers/harness');
+
+var ROOT = path.join(__dirname, '..');
+var SCRATCH = h.scratchDir('release-stores');
+var VERSION = require('../package.json').version;
+var AMO = 'https://addons.mozilla.org/api/v5';
+var AMO_ADDON = AMO + '/addons/addon/' + encodeURIComponent('pasteshield@craftleaf-studio');
+var EDGE = 'https://api.addons.microsoftedge.microsoft.com/v1/products/0c6160c1-28b2-4875-bcbf-1e82cf383850/submissions';
+var CWS = 'https://chromewebstore.googleapis.com';
+var ITEM = 'publishers/pub-1/items/ijnbemfmajeojenchanlfcjkgoaidnde';
+
+function load() { return import('../scripts/release-stores.mjs'); }
+
+var n = 0;
+/** A checkout with built zips; `sent` replaces what each listed store last received. */
+async function setup(sent) {
+  var root = path.join(SCRATCH, 'r' + (n++));
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.mkdirSync(root, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'browser-extension'), path.join(root, 'browser-extension'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'sanitizer-core.js'), path.join(root, 'sanitizer-core.js'));
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(root, 'package.json'));
+  (await import('../scripts/pack-browser.mjs')).build(root, path.join(root, 'dist'));
+  var file = path.join(root, 'browser-extension', 'stores.json');
+  var record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  Object.keys(sent || {}).forEach(function (id) { record[id].sent = sent[id]; });
+  fs.writeFileSync(file, JSON.stringify(record));
+  return root;
+}
+
+function record(root) { return JSON.parse(fs.readFileSync(path.join(root, 'browser-extension', 'stores.json'), 'utf8')); }
+
+var CREDS_VALUES = { amo: { amo_jwt_issuer: 'i' }, edge: { edge_client_id: 'c' }, cws: { cws_publisher_id: 'pub-1' } };
+function fakeCreds(missing) {
+  return {
+    paths: function () { return { tokens: '/nowhere' }; },
+    readTokens: function () { return {}; },
+    credentialById: function (id) { return { id: id }; },
+    valuesOf: function (cred) { return CREDS_VALUES[cred.id]; },
+    isSetUp: function (cred) { return !(missing || []).includes(cred.id); },
+    amoAuthorization: function () { return 'JWT t'; },
+    edgeHeaders: function () { return { Authorization: 'ApiKey k' }; },
+    cwsAccessToken: async function () { return 'tok'; }
+  };
+}
+
+/** A store double: `routes` maps "METHOD url" to the answers it gives in turn ([status, body, location]). */
+function fakeFetch(routes) {
+  var calls = [];
+  var fn = async function (url, init) {
+    var key = ((init && init.method) || 'GET') + ' ' + url;
+    calls.push(key);
+    var queue = routes[key];
+    if (!queue || !queue.length) throw new Error('unexpected ' + key);
+    var a = queue.length > 1 ? queue.shift() : queue[0];
+    var body = typeof a[1] === 'string' ? a[1] : JSON.stringify(a[1]);
+    return new Response(body, { status: a[0], headers: a[2] ? { location: a[2] } : {} });
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+function amoRoutes(over) {
+  return Object.assign({
+    ['POST ' + AMO + '/addons/upload/']: [[201, { uuid: 'u1' }]],
+    ['GET ' + AMO + '/addons/upload/u1/']: [[200, { processed: false }], [200, { processed: true, valid: true }]],
+    ['POST ' + AMO_ADDON + '/versions/']: [[201, {}]],
+    ['GET ' + AMO_ADDON + '/versions/' + VERSION + '/']: [[200, { version: VERSION, file: { status: 'unreviewed' } }]]
+  }, over);
+}
+function edgeRoutes(over) {
+  return Object.assign({
+    ['POST ' + EDGE + '/draft/package']: [[202, '', '/x/op1']],
+    ['GET ' + EDGE + '/draft/package/operations/op1']: [[202, { status: 'InProgress' }], [200, { status: 'Succeeded' }]],
+    ['POST ' + EDGE]: [[202, '', '/x/op2']],
+    ['GET ' + EDGE + '/operations/op2']: [[200, { status: 'Succeeded' }]]
+  }, over);
+}
+function cwsRoutes(over) {
+  return Object.assign({
+    ['POST ' + CWS + '/upload/v2/' + ITEM + ':upload']: [[200, { uploadState: 'IN_PROGRESS' }]],
+    ['GET ' + CWS + '/v2/' + ITEM + ':fetchStatus']: [[200, { lastAsyncUploadState: 'IN_PROGRESS' }], [200, { lastAsyncUploadState: 'SUCCEEDED' }],
+      [200, { publishedItemRevisionStatus: { distributionChannels: [{ crxVersion: '0.0.1' }] }, submittedItemRevisionStatus: { state: 'PENDING_REVIEW', distributionChannels: [{ crxVersion: VERSION }] } }]],
+    ['POST ' + CWS + '/v2/' + ITEM + ':publish']: [[200, {}]]
+  }, over);
+}
+
+function run(rs, root, argv, fetchImpl, extra) {
+  var logs = [];
+  return rs.releaseStores(Object.assign({ argv: argv, root: root, creds: fakeCreds(), fetch: fetchImpl, log: function (l) { logs.push(l); }, sleep: async function () {}, pollMs: 0, polls: 3, today: '2026-12-15' }, extra))
+    .then(function (r) { r.logs = logs; return r; });
+}
+
+test('release-stores: the recorded packages are this checkout\'s, so an unchanged release sends nothing', async function () {
+  var rs = await load();
+  var stores = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension', 'stores.json'), 'utf8'));
+  assert.equal(stores.edge.sent.sha256, rs.contentHash(ROOT, 'chromium'));
+  assert.equal(stores.chrome.sent.sha256, rs.contentHash(ROOT, 'chromium'));
+  var root = await setup({ firefox: { version: '0.0.1', sha256: rs.contentHash(ROOT, 'firefox') } });
+  var r = await run(rs, root, [], fakeFetch({}), { creds: null });
+  assert.deepEqual(r.skipped, ['firefox', 'edge', 'chrome']);
+  assert.deepEqual(r.plans, []);
+  assert.match(r.logs[0], /firefox: unchanged since 0\.0\.1, skipped/);
+});
+
+test('release-stores: the hash ignores the version; notes fill in the version', async function () {
+  var rs = await load();
+  var root = await setup();
+  var before = rs.contentHash(root, 'firefox');
+  var pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  pkg.version = '9.9.9';
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
+  assert.equal(rs.contentHash(root, 'firefox'), before);
+  fs.appendFileSync(path.join(root, 'browser-extension', 'src', 'content.js'), '\n');
+  assert.notEqual(rs.contentHash(root, 'firefox'), before);
+  assert.equal(rs.notesFor('<!-- a -->\n tag v{version} \n<!-- /a -->', 'a', '1.0.0'), 'tag v1.0.0');
+  assert.throws(function () { rs.notesFor('', 'a', '1'); }, /has no <!-- a --> block/);
+  var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
+  assert.match(rs.notesFor(listing, 'amo-reviewer-notes', VERSION), new RegExp('tag v' + VERSION.replace(/\./g, '\\.')));
+});
+
+test('release-stores: refuses unknown stores, missing or stale zips and a changed package under a sent version', async function () {
+  var rs = await load();
+  var root = await setup({ firefox: null });
+  await assert.rejects(run(rs, root, ['--store=safari'], fakeFetch({})), /Unknown store "safari"/);
+  fs.appendFileSync(path.join(root, 'browser-extension', 'src', 'content.js'), '\n');
+  await assert.rejects(run(rs, root, ['--store=firefox'], fakeFetch({})), /stale: run npm run pack:browser/);
+  fs.rmSync(path.join(root, 'dist'), { recursive: true });
+  await assert.rejects(run(rs, root, ['--store=edge'], fakeFetch({})), /missing or stale/);
+  var same = await setup({ edge: { version: VERSION, sha256: 'other' } });
+  await assert.rejects(run(rs, same, ['--store=edge'], fakeFetch({})), /edge already has .* bump the version first/);
+});
+
+test('release-stores: missing credentials stop before anything is sent; a dry run only plans', async function () {
+  var rs = await load();
+  var root = await setup({ firefox: null, chrome: null });
+  var f = fakeFetch({});
+  var r = await run(rs, root, [], f, { creds: fakeCreds(['cws']) });
+  assert.deepEqual(r.missing, ['cws']);
+  assert.match(r.logs.pop(), /creds:setup cws/);
+  r = await run(rs, root, ['--dry-run'], f);
+  assert.deepEqual(r.skipped, ['edge']);
+  assert.equal(r.plans.length, 2);
+  assert.match(r.plans[0], /^firefox: send pasteshield-browser-.*-firefox\.zip \(\d+ bytes\) as .* with \d+ characters of reviewer notes$/);
+  assert.match(r.plans[1], /^chrome: send .*-chromium\.zip \(\d+ bytes\) as [\d.]+$/);
+  assert.deepEqual(f.calls, []);
+});
+
+test('release-stores: sends to every store, records each and reads each back', async function () {
+  var rs = await load();
+  var root = await setup({ firefox: null, edge: null, chrome: { version: '0.0.1', sha256: 'old' } });
+  var f = fakeFetch(Object.assign(amoRoutes(), edgeRoutes(), cwsRoutes()));
+  var r = await run(rs, root, ['--store=chrome,edge', '--store=firefox'], f, { sleep: undefined });
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.done, ['Firefox Add-ons: ' + VERSION + ' unreviewed', 'Edge Add-ons: ' + VERSION + ' submitted for certification', 'Chrome Web Store: ' + VERSION + ' PENDING_REVIEW']);
+  var rec = record(root);
+  ['firefox', 'edge', 'chrome'].forEach(function (id) {
+    assert.deepEqual(rec[id].sent, { version: VERSION, sha256: rs.contentHash(root, id === 'firefox' ? 'firefox' : 'chromium'), date: '2026-12-15' });
+  });
+  // --force sends an unchanged package again; an upload that is done at once skips the status poll
+  var again = fakeFetch(cwsRoutes({
+    ['POST ' + CWS + '/upload/v2/' + ITEM + ':upload']: [[200, { uploadState: 'SUCCEEDED' }]],
+    ['GET ' + CWS + '/v2/' + ITEM + ':fetchStatus']: [[200, { publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ crxVersion: VERSION }] } }]]
+  }));
+  rec.chrome.sent.version = '0.0.1';
+  fs.writeFileSync(path.join(root, 'browser-extension', 'stores.json'), JSON.stringify(rec));
+  r = await run(rs, root, ['--store=chrome', '--force'], again);
+  assert.deepEqual(r.done, ['Chrome Web Store: ' + VERSION + ' PUBLISHED']);
+});
+
+test('release-stores: a store that refuses is reported and the others still go', async function () {
+  var rs = await load();
+  var cases = [
+    ['firefox', amoRoutes({ ['POST ' + AMO + '/addons/upload/']: [[400, 'not json']] }), /Firefox Add-ons: upload refused \(HTTP 400\) "not json"/],
+    ['firefox', amoRoutes({ ['POST ' + AMO + '/addons/upload/']: [[201, {}]] }), /upload refused \(HTTP 201\)/],
+    ['firefox', amoRoutes({ ['GET ' + AMO + '/addons/upload/u1/']: [[500, {}]] }), /upload check failed/],
+    ['firefox', amoRoutes({ ['GET ' + AMO + '/addons/upload/u1/']: [[200, { processed: true, valid: false, validation: { errors: 1 } }]] }), /validation failed \(HTTP 200\) \{"errors":1\}/],
+    ['firefox', amoRoutes({ ['GET ' + AMO + '/addons/upload/u1/']: [[200, { processed: false }]] }), /Firefox Add-ons validation: still in progress after 0 s/],
+    ['firefox', amoRoutes({ ['POST ' + AMO_ADDON + '/versions/']: [[409, {}]] }), /new version refused/],
+    ['firefox', amoRoutes({ ['GET ' + AMO_ADDON + '/versions/' + VERSION + '/']: [[404, {}]] }), /no version .* after the upload/],
+    ['firefox', amoRoutes({ ['GET ' + AMO_ADDON + '/versions/' + VERSION + '/']: [[200, { version: '0.0.1' }]] }), /no version .* after the upload/],
+    ['edge', edgeRoutes({ ['POST ' + EDGE + '/draft/package']: [[400, {}]] }), /Edge Add-ons: package upload refused/],
+    ['edge', edgeRoutes({ ['POST ' + EDGE + '/draft/package']: [[202, {}]] }), /package upload refused/],
+    ['edge', edgeRoutes({ ['GET ' + EDGE + '/draft/package/operations/op1']: [[500, {}]] }), /package upload failed/],
+    ['edge', edgeRoutes({ ['GET ' + EDGE + '/operations/op2']: [[200, { status: 'Failed' }]] }), /submission failed/],
+    ['chrome', cwsRoutes({ ['POST ' + CWS + '/upload/v2/' + ITEM + ':upload']: [[403, {}]] }), /Chrome Web Store: upload refused/],
+    ['chrome', cwsRoutes({ ['POST ' + CWS + '/upload/v2/' + ITEM + ':upload']: [[200, { uploadState: 'FAILED' }]] }), /upload refused/],
+    ['chrome', cwsRoutes({ ['GET ' + CWS + '/v2/' + ITEM + ':fetchStatus']: [[500, {}]] }), /upload failed/],
+    ['chrome', cwsRoutes({ ['GET ' + CWS + '/v2/' + ITEM + ':fetchStatus']: [[200, { lastAsyncUploadState: 'FAILED' }]] }), /upload failed/],
+    ['chrome', cwsRoutes({ ['POST ' + CWS + '/v2/' + ITEM + ':publish']: [[400, {}]] }), /publish refused/],
+    ['chrome', cwsRoutes({ ['GET ' + CWS + '/v2/' + ITEM + ':fetchStatus']: [[200, { lastAsyncUploadState: 'SUCCEEDED' }], [200, { submittedItemRevisionStatus: {} }]] }), /no revision .* after publish/]
+  ];
+  for (var i = 0; i < cases.length; i++) {
+    var root = await setup({ firefox: null, edge: null, chrome: null });
+    var c = cases[i];
+    var others = c[0] === 'firefox' ? edgeRoutes() : amoRoutes();
+    var r = await run(rs, root, ['--store=' + c[0] + ',' + (c[0] === 'firefox' ? 'edge' : 'firefox')], fakeFetch(Object.assign({}, others, c[1])));
+    assert.equal(r.failed.length, 1, 'case ' + i);
+    assert.match(r.failed[0], c[2], 'case ' + i);
+    assert.equal(r.done.length, 1, 'case ' + i + ': the other store still went');
+    assert.equal(record(root)[c[0]].sent, null, 'case ' + i + ': nothing recorded for the refusing store');
+  }
+});

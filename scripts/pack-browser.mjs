@@ -160,6 +160,9 @@ export function packageFiles(root, target, version) {
   return { manifest, files };
 }
 
+/** The reproducible ZIP of a package's files, in name order. */
+export const zipFiles = (files) => zip([...files].sort((a, b) => a[0].localeCompare(b[0])).map(([name, data]) => ({ name, data })));
+
 /** Builds every target into `out`; returns { version, results: [{ target, dir, zip, problems }] }. */
 export function build(root = ROOT, out = path.join(root, 'dist')) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -174,7 +177,7 @@ export function build(root = ROOT, out = path.join(root, 'dist')) {
       fs.writeFileSync(path.join(dir, name), data);
     }
     const zipPath = path.join(out, `pasteshield-browser-${version}-${target}.zip`);
-    fs.writeFileSync(zipPath, zip([...files].sort((a, b) => a[0].localeCompare(b[0])).map(([name, data]) => ({ name, data }))));
+    fs.writeFileSync(zipPath, zipFiles(files));
     results.push({ target, dir, zip: zipPath, problems });
   }
   return { version, results };
