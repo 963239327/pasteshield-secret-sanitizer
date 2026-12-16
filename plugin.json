@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pasteshield",
   "version": "1.2.15",
-  "description": "Local MCP server that masks API keys, tokens and passwords into placeholders before code reaches the agent, and restores the real values into files on your machine. Reversible, zero dependencies.",
+  "description": "Masks API keys, .env secrets and tokens in what the agent reads and restores them in the files it writes, with Copilot CLI hooks and a local MCP server. Reversible, zero dependencies.",
   "author": {
     "name": "CraftLeaf Studio",
     "url": "https://github.com/963239327"

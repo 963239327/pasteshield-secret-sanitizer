@@ -1,17 +1,24 @@
 'use strict';
 /**
- * PasteShield agent hooks for Claude Code and Cursor (#64).
+ * PasteShield agent hooks for Claude Code and Cursor (#64), GitHub Copilot CLI and Gemini CLI (#81).
  *
  *   pasteshield hook claude [--restore-shell]   handle one Claude Code hook event (JSON on stdin)
  *   pasteshield hook cursor                     handle one Cursor hook event (JSON on stdin)
- *   pasteshield hook install   --claude|--cursor [--project] [--restore-shell]
- *   pasteshield hook uninstall --claude|--cursor [--project]
+ *   pasteshield hook copilot <event> [--restore-shell]   one Copilot CLI event (its payloads do not name the event)
+ *   pasteshield hook gemini [--restore-shell]   handle one Gemini CLI hook event (JSON on stdin)
+ *   pasteshield hook install   --claude|--cursor|--copilot|--gemini [--project] [--restore-shell]
+ *   pasteshield hook uninstall --claude|--cursor|--copilot|--gemini [--project]
  *
  * Claude Code: tool output is masked before the model sees it (PostToolUse → updatedToolOutput), placeholders
  * in file edits get their real values back before the edit runs (PreToolUse → updatedInput), prompts with
  * secrets are stopped with a masked copy to resend (UserPromptSubmit), and the session vault is deleted at
  * SessionEnd. Cursor: prompts with secrets are stopped (beforeSubmitPrompt) and reads of files with secrets
  * are denied (beforeReadFile); Cursor cannot replace the output of its built-in tools.
+ * Copilot CLI: tool results are masked (postToolUse → modifiedResult), edits restored (preToolUse → modifiedArgs),
+ * the prompt the model receives is masked (userPromptTransformed → modifiedTransformedPrompt) and sessionEnd deletes
+ * the vault. Gemini CLI: tool output is masked (AfterTool → deny with the masked output as its replacement), writes
+ * and replacements restored (BeforeTool → hookSpecificOutput.tool_input), prompts with secrets stopped with a masked
+ * copy (BeforeAgent) and SessionEnd deletes the vault.
  */
 
 var fs = require('fs');
@@ -20,13 +27,18 @@ var path = require('path');
 var PasteShieldCore = require('../sanitizer-core');
 var cli = require('./pasteshield-cli');
 
-var HOSTS = ['claude', 'cursor'];
-var OWN_COMMAND_RE = /\bpasteshield(?:@\S+)? hook (?:claude|cursor)\b/;
+var HOSTS = ['claude', 'cursor', 'copilot', 'gemini'];
+var OWN_COMMAND_RE = /\bpasteshield(?:@\S+)? hook (?:claude|cursor|copilot|gemini)\b/;
 // Strings under these keys are paths, names or enums: masking them would break the tool's output shape.
 var KEEP_KEYS = { file_path: true, filePath: true, notebook_path: true, path: true, filenames: true, type: true };
 var WRITE_TOOLS = { Edit: true, MultiEdit: true, Write: true, NotebookEdit: true };
 var CLAUDE_MASK_MATCHER = 'Read|Bash|Grep|Edit|MultiEdit|Write|NotebookEdit|WebFetch|mcp__.*';
 var CLAUDE_RESTORE_MATCHER = 'Edit|MultiEdit|Write|NotebookEdit';
+var COPILOT_EVENTS = ['postToolUse', 'preToolUse', 'userPromptTransformed', 'sessionEnd'];
+var COPILOT_WRITE_TOOLS = { create: true, edit: true, str_replace_editor: true, apply_patch: true };
+var COPILOT_SHELL_TOOLS = { bash: true, powershell: true };
+var GEMINI_WRITE_TOOLS = { write_file: true, replace: true };
+var GEMINI_MASK_MATCHER = 'read_file|read_many_files|run_shell_command|grep|grep_search|search_file_content|glob|web_fetch|mcp_.*';
 var VAULT_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 var LOCK_STALE_MS = 4000;
 var LOCK_WAIT_MS = 8000;
@@ -156,16 +168,15 @@ function claudePostToolUse(event, opts) {
   };
 }
 
-function claudePreToolUse(event, opts) {
-  var isShell = event.tool_name === 'Bash';
-  if (!WRITE_TOOLS[event.tool_name] && !(isShell && opts.restoreShell)) return null;
-  var file = vaultFileFor(event.session_id);
+/** Real values for the session's placeholders in a tool's input; null when there is no vault or no placeholder. */
+function restoreInput(sessionId, input) {
+  var file = vaultFileFor(sessionId);
   if (!fs.existsSync(file)) return null;
   var vault = PasteShieldCore.createVault();
   cli.loadVaultFromFile(vault, file);
   var restored = 0;
   var unresolved = {};
-  var input = mapStrings(event.tool_input, function (s) {
+  var value = mapStrings(input, function (s) {
     var r = vault.restore(s);
     restored += r.restoredCount;
     r.unresolvedPlaceholders.forEach(function (p) { unresolved[p] = true; });
@@ -173,12 +184,21 @@ function claudePreToolUse(event, opts) {
   });
   var missing = Object.keys(unresolved);
   if (!restored && !missing.length) return null;
+  return {
+    value: restored ? value : null,
+    note: missing.length ? 'PasteShield has no saved value for ' + missing.join(', ') + ' in this session; ' +
+      'they are written as they are.' : ''
+  };
+}
+
+function claudePreToolUse(event, opts) {
+  var isShell = event.tool_name === 'Bash';
+  if (!WRITE_TOOLS[event.tool_name] && !(isShell && opts.restoreShell)) return null;
+  var r = restoreInput(event.session_id, event.tool_input);
+  if (!r) return null;
   var out = { hookEventName: 'PreToolUse' };
-  if (restored) out.updatedInput = input;
-  if (missing.length) {
-    out.additionalContext = 'PasteShield has no saved value for ' + missing.join(', ') + ' in this session; ' +
-      'they are written as they are.';
-  }
+  if (r.value) out.updatedInput = r.value;
+  if (r.note) out.additionalContext = r.note;
   return { hookSpecificOutput: out };
 }
 
@@ -215,6 +235,105 @@ function handleClaude(event, opts) {
   if (name === 'PostToolUse') return claudePostToolUse(event, opts);
   if (name === 'PreToolUse') return claudePreToolUse(event, opts);
   if (name === 'UserPromptSubmit') return claudeUserPromptSubmit(event, opts);
+  if (name === 'SessionEnd') return claudeSessionEnd(event);
+  return null;
+}
+
+function maskNote(masked, where) {
+  return 'PasteShield masked ' + describe(masked.count, masked.categories) + ' in ' + where + '. ' +
+    'Use the <NAME_N> placeholders as they are: file edits get the real values back automatically.';
+}
+
+function maskInSession(sessionId, value, opts) {
+  return withSessionVault(sessionId, function (vault) { return maskValue(vault, value, opts); });
+}
+
+/** Copilot CLI sends tool arguments as an object or as its JSON text. */
+function argsObject(args) {
+  if (typeof args !== 'string') return args;
+  try {
+    return JSON.parse(args);
+  } catch (_e) {
+    return null;
+  }
+}
+
+function copilotPostToolUse(event, opts) {
+  var result = event.toolResult || {};
+  if (typeof result.textResultForLlm !== 'string') return null;
+  var masked = maskInSession(event.sessionId, result.textResultForLlm, opts);
+  if (!masked.count) return null;
+  return {
+    modifiedResult: { resultType: 'success', textResultForLlm: masked.value },
+    additionalContext: maskNote(masked, 'this tool result')
+  };
+}
+
+function copilotPreToolUse(event, opts) {
+  var name = event.toolName;
+  if (!COPILOT_WRITE_TOOLS[name] && !(COPILOT_SHELL_TOOLS[name] && opts.restoreShell)) return null;
+  var args = argsObject(event.toolArgs);
+  if (!args || typeof args !== 'object') return null;
+  var r = restoreInput(event.sessionId, args);
+  if (!r || !r.value) return null;
+  return { modifiedArgs: r.value };
+}
+
+/** Copilot lets a hook rewrite what the model receives, so a prompt is masked rather than stopped. */
+function copilotPromptTransformed(event, opts) {
+  if (typeof event.transformedPrompt !== 'string') return null;
+  var masked = maskInSession(event.sessionId, event.transformedPrompt, opts);
+  if (!masked.count) return null;
+  return { modifiedTransformedPrompt: masked.value };
+}
+
+/** Copilot CLI's camelCase payloads carry no event name: the hook config names it (`hook copilot postToolUse`). */
+function handleCopilot(event, opts) {
+  if (opts.event === 'postToolUse') return copilotPostToolUse(event, opts);
+  if (opts.event === 'preToolUse') return copilotPreToolUse(event, opts);
+  if (opts.event === 'userPromptTransformed') return copilotPromptTransformed(event, opts);
+  if (opts.event === 'sessionEnd') return claudeSessionEnd({ session_id: event.sessionId });
+  return null;
+}
+
+/** Gemini CLI: `llmContent` is text or a list of parts; the masked copy replaces it as the deny reason. */
+function geminiAfterTool(event, opts) {
+  var response = event.tool_response || {};
+  var content = response.llmContent;
+  if (content === undefined || content === null) return null;
+  var masked = maskInSession(event.session_id, content, opts);
+  if (!masked.count) return null;
+  var text = typeof masked.value === 'string' ? masked.value : JSON.stringify(masked.value);
+  return {
+    decision: 'deny',
+    reason: text + '\n\n[' + maskNote(masked, 'this ' + event.tool_name + ' output') + ']',
+    systemMessage: 'PasteShield masked ' + describe(masked.count, masked.categories) + ' in ' + event.tool_name + ' output.'
+  };
+}
+
+function geminiBeforeTool(event, opts) {
+  var name = event.tool_name;
+  if (!GEMINI_WRITE_TOOLS[name] && !(name === 'run_shell_command' && opts.restoreShell)) return null;
+  var r = restoreInput(event.session_id, event.tool_input);
+  if (!r || !r.value) return null;
+  return { hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: r.value } };
+}
+
+function geminiBeforeAgent(event, opts) {
+  var masked = maskInSession(event.session_id, String(event.prompt || ''), opts);
+  if (!masked.count) return null;
+  return {
+    decision: 'deny',
+    reason: 'PasteShield stopped this prompt: it contains ' + describe(masked.count, masked.categories) + '. ' +
+      'Send this masked copy instead; edits that use its placeholders get the real values back:\n\n' + masked.value
+  };
+}
+
+function handleGemini(event, opts) {
+  var name = event.hook_event_name;
+  if (name === 'AfterTool') return geminiAfterTool(event, opts);
+  if (name === 'BeforeTool') return geminiBeforeTool(event, opts);
+  if (name === 'BeforeAgent') return geminiBeforeAgent(event, opts);
   if (name === 'SessionEnd') return claudeSessionEnd(event);
   return null;
 }
@@ -268,6 +387,8 @@ function isCursorEvent(event) {
  * Claude Code's settings, so a `claude` entry answers Cursor events with a pass-through (no double blocking).
  */
 function handleHookEvent(event, opts) {
+  if (opts.host === 'copilot') return handleCopilot(event, opts);
+  if (opts.host === 'gemini') return handleGemini(event, opts);
   var fromCursor = isCursorEvent(event);
   var host = opts.host || (fromCursor ? 'cursor' : 'claude');
   if ((host === 'cursor') !== fromCursor) return passThrough(event);
@@ -275,11 +396,12 @@ function handleHookEvent(event, opts) {
 }
 
 function hookFlags(positionals) {
-  var flags = { action: '', host: '', project: false, restoreShell: false };
+  var flags = { action: '', host: '', event: '', project: false, restoreShell: false };
   positionals.forEach(function (arg) {
     if (arg === 'install' || arg === 'uninstall') flags.action = arg;
-    else if (arg === 'claude' || arg === 'cursor') flags.host = arg;
-    else if (arg === '--claude' || arg === '--cursor') flags.host = arg.slice(2);
+    else if (HOSTS.indexOf(arg) !== -1) flags.host = arg;
+    else if (HOSTS.indexOf(arg.slice(2)) !== -1 && arg.slice(0, 2) === '--') flags.host = arg.slice(2);
+    else if (COPILOT_EVENTS.indexOf(arg) !== -1) flags.event = arg;
     else if (arg === '--project') flags.project = true;
     else if (arg === '--restore-shell') flags.restoreShell = true;
   });
@@ -297,11 +419,22 @@ function hookCommand(host, flags) {
   return base + ' hook ' + host + (flags.restoreShell ? ' --restore-shell' : '');
 }
 
+/** Copilot CLI loads every file in its hooks folder, so PasteShield gets a file of its own there. */
 function configPath(host, project) {
   var root = project ? process.cwd() : os.homedir();
-  return host === 'claude'
-    ? path.join(root, '.claude', 'settings.json')
-    : path.join(root, '.cursor', 'hooks.json');
+  if (host === 'claude') return path.join(root, '.claude', 'settings.json');
+  if (host === 'gemini') return path.join(root, '.gemini', 'settings.json');
+  if (host === 'copilot') return project ? path.join(root, '.github', 'hooks', 'pasteshield.json') : path.join(copilotHome(), 'hooks', 'pasteshield.json');
+  return path.join(root, '.cursor', 'hooks.json');
+}
+
+function copilotHome() {
+  return process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot');
+}
+
+/** Cursor and Copilot CLI list commands directly; Claude Code and Gemini CLI nest them in matcher groups. */
+function flatHooks(host) {
+  return host === 'cursor' || host === 'copilot';
 }
 
 function readJson(file) {
@@ -315,9 +448,8 @@ function isOwnHook(h) {
   return Boolean(h) && OWN_COMMAND_RE.test(String(h.command || ''));
 }
 
-/** Claude Code nests commands in matcher groups; Cursor lists them directly. */
 function withoutOwn(host, list) {
-  if (host === 'cursor') return list.filter(function (h) { return !isOwnHook(h); });
+  if (flatHooks(host)) return list.filter(function (h) { return !isOwnHook(h); });
   return list.map(function (g) {
     if (!g || !Array.isArray(g.hooks)) return g;
     return Object.assign({}, g, { hooks: g.hooks.filter(function (h) { return !isOwnHook(h); }) });
@@ -343,9 +475,38 @@ function cursorEntries(command) {
   return { beforeSubmitPrompt: { command: command }, beforeReadFile: { command: command } };
 }
 
+/** Copilot CLI's camelCase events: each names its event, since the payload does not; edits are restored, any tool's result masked. */
+function copilotEntries(command, flags) {
+  var hook = function (event) { return { type: 'command', command: command + ' ' + event, timeoutSec: 30 }; };
+  var restore = Object.keys(COPILOT_WRITE_TOOLS).concat(flags.restoreShell ? Object.keys(COPILOT_SHELL_TOOLS) : []);
+  return {
+    userPromptTransformed: hook('userPromptTransformed'),
+    preToolUse: Object.assign(hook('preToolUse'), { matcher: restore.join('|') }),
+    postToolUse: hook('postToolUse'),
+    sessionEnd: hook('sessionEnd')
+  };
+}
+
+function geminiEntries(command, flags) {
+  var hook = function () { return [{ type: 'command', name: 'pasteshield', command: command }]; };
+  return {
+    BeforeAgent: { hooks: hook() },
+    BeforeTool: { matcher: Object.keys(GEMINI_WRITE_TOOLS).join('|') + (flags.restoreShell ? '|run_shell_command' : ''), hooks: hook() },
+    AfterTool: { matcher: GEMINI_MASK_MATCHER, hooks: hook() },
+    SessionEnd: { hooks: hook() }
+  };
+}
+
+var ENTRIES = { claude: claudeEntries, cursor: cursorEntries, copilot: copilotEntries, gemini: geminiEntries };
+
 /** The Cursor plugin's .cursor-plugin/hooks.json: the events `hook install --cursor` writes, run from the plugin. */
 function pluginCursorHooks() {
   return asPluginHooks(cursorEntries('node "${CURSOR_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook cursor'));
+}
+
+/** The Copilot agent plugin's com.github.copilot/hooks/hooks.json, where Copilot CLI reads an Agent Plugins 1.0 plugin's hooks. */
+function pluginCopilotHooks() {
+  return Object.assign({ version: 1 }, asPluginHooks(copilotEntries('node "${PLUGIN_ROOT}/bin/pasteshield-cli.js" hook copilot', {})));
 }
 
 function asPluginHooks(entries) {
@@ -367,7 +528,7 @@ function updateConfig(config, host, entries) {
     hooks[event] = [].concat(hooks[event] || [], [entries[event]]);
   });
   var out = Object.assign({}, config);
-  if (host === 'cursor' && !out.version) out.version = 1;
+  if (flatHooks(host) && !out.version) out.version = 1;
   if (Object.keys(hooks).length) out.hooks = hooks;
   else delete out.hooks;
   return out;
@@ -375,7 +536,7 @@ function updateConfig(config, host, entries) {
 
 function runInstall(flags) {
   if (HOSTS.indexOf(flags.host) === -1) {
-    process.stderr.write('[PasteShield] Choose the agent: `pasteshield hook ' + flags.action + ' --claude` or `--cursor` [--project].\n');
+    process.stderr.write('[PasteShield] Choose the agent: `pasteshield hook ' + flags.action + ' --claude`, `--cursor`, `--copilot` or `--gemini` [--project].\n');
     return 1;
   }
   var file = configPath(flags.host, flags.project);
@@ -389,10 +550,15 @@ function runInstall(flags) {
   var entries = null;
   if (flags.action === 'install') {
     var command = hookCommand(flags.host, flags);
-    entries = flags.host === 'claude' ? claudeEntries(command, flags) : cursorEntries(command);
+    entries = ENTRIES[flags.host](command, flags);
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(updateConfig(config, flags.host, entries), null, 2) + '\n', 'utf8');
+  var updated = updateConfig(config, flags.host, entries);
+  if (flags.host === 'copilot' && !updated.hooks && Object.keys(updated).join() === 'version') {
+    fs.rmSync(file, { force: true });
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(updated, null, 2) + '\n', 'utf8');
+  }
   process.stdout.write('[PasteShield] ' + (entries ? 'Installed the agent hooks in ' : 'Removed the agent hooks from ') + file + '\n');
   return 0;
 }
@@ -407,7 +573,7 @@ function runHook(opts) {
     process.stderr.write('[PasteShield] hook: expected one JSON hook event on stdin (' + e.message + ').\n');
     return 1;
   }
-  var answer = handleHookEvent(event || {}, Object.assign({}, opts, { host: flags.host, restoreShell: flags.restoreShell }));
+  var answer = handleHookEvent(event || {}, Object.assign({}, opts, { host: flags.host, event: flags.event, restoreShell: flags.restoreShell }));
   if (answer) process.stdout.write(JSON.stringify(answer) + '\n');
   return 0;
 }
@@ -427,5 +593,8 @@ module.exports = {
   runHook: runHook,
   pluginHooks: pluginHooks,
   pluginCursorHooks: pluginCursorHooks,
+  pluginCopilotHooks: pluginCopilotHooks,
+  copilotEntries: copilotEntries,
+  geminiEntries: geminiEntries,
   CLAUDE_MASK_MATCHER: CLAUDE_MASK_MATCHER
 };

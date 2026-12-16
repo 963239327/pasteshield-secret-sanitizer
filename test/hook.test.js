@@ -201,6 +201,111 @@ test.describe('Cursor events', function () {
   });
 });
 
+test.describe('GitHub Copilot CLI events (#81)', function () {
+  function copilot(event, fields, opts) {
+    return hook.handleHookEvent(Object.assign({ sessionId: 'cop-1', timestamp: 1, cwd: '/repo' }, fields),
+      Object.assign({ host: 'copilot', event: event }, opts));
+  }
+
+  test('a tool result reaches the model masked; edits get the real values back, shell only with --restore-shell', function () {
+    return withAgentDir(function (dir) {
+      var out = copilot('postToolUse', { toolName: 'view', toolArgs: { path: '/repo/.env' },
+        toolResult: { resultType: 'success', textResultForLlm: ENV_FILE } });
+      assert.deepEqual(out.modifiedResult, { resultType: 'success',
+        textResultForLlm: 'OPENAI_API_KEY=<OPENAI_KEY_2>\nNOTE=<OPENAI_KEY_1> is a literal\n' });
+      assert.match(out.additionalContext, /masked 1 secret \(OPENAI_KEY\) in this tool result/);
+      assert.ok(fs.existsSync(path.join(dir, 'cop-1.json')));
+      assert.equal(copilot('postToolUse', { toolName: 'view', toolResult: { textResultForLlm: 'clean' } }), null);
+      assert.equal(copilot('postToolUse', { toolName: 'view' }), null);
+
+      var edit = copilot('preToolUse', { toolName: 'edit', toolArgs: JSON.stringify({ path: 'a', new_str: 'k=<OPENAI_KEY_2>' }) });
+      assert.deepEqual(edit, { modifiedArgs: { path: 'a', new_str: 'k=' + OPENAI } });
+      var create = copilot('preToolUse', { toolName: 'create', toolArgs: { path: 'b', file_text: '<OPENAI_KEY_2>' } });
+      assert.equal(create.modifiedArgs.file_text, OPENAI);
+      assert.equal(copilot('preToolUse', { toolName: 'edit', toolArgs: { path: 'a', new_str: '<OPENAI_KEY_9>' } }), null, 'unknown placeholders are written as they are');
+      assert.equal(copilot('preToolUse', { toolName: 'apply_patch', toolArgs: '*** Begin Patch <OPENAI_KEY_2>' }), null, 'non-JSON args are left alone');
+      var shell = { toolName: 'bash', toolArgs: { command: 'echo <OPENAI_KEY_2>' } };
+      assert.equal(copilot('preToolUse', shell), null);
+      assert.equal(copilot('preToolUse', shell, { restoreShell: true }).modifiedArgs.command, 'echo ' + OPENAI);
+      assert.equal(copilot('preToolUse', { toolName: 'edit', sessionId: 'none', toolArgs: { new_str: '<OPENAI_KEY_2>' } }), null);
+    });
+  });
+
+  test('the prompt the model receives is masked; sessionEnd deletes the vault; other events say nothing', function () {
+    return withAgentDir(function (dir) {
+      var out = copilot('userPromptTransformed', { prompt: 'use ' + GITHUB, transformedPrompt: 'ctx\nuse ' + GITHUB });
+      assert.equal(out.modifiedTransformedPrompt.indexOf(GITHUB), -1);
+      assert.match(out.modifiedTransformedPrompt, /^ctx\nuse <GITHUB_[A-Z_]+_1>$/);
+      assert.equal(copilot('userPromptTransformed', { transformedPrompt: 'hello' }), null);
+      assert.equal(copilot('userPromptTransformed', {}), null);
+      assert.ok(fs.existsSync(path.join(dir, 'cop-1.json')));
+      assert.equal(copilot('sessionEnd', { reason: 'complete' }), null);
+      assert.ok(!fs.existsSync(path.join(dir, 'cop-1.json')));
+      assert.equal(copilot('', {}), null);
+    });
+  });
+
+  test('copilotEntries name each event in the command and restore only edit tools unless shells are asked for', function () {
+    var e = hook.copilotEntries('pasteshield hook copilot', {});
+    assert.deepEqual(Object.keys(e), ['userPromptTransformed', 'preToolUse', 'postToolUse', 'sessionEnd']);
+    assert.deepEqual(e.postToolUse, { type: 'command', command: 'pasteshield hook copilot postToolUse', timeoutSec: 30 });
+    assert.equal(e.preToolUse.matcher, 'create|edit|str_replace_editor|apply_patch');
+    assert.equal(hook.copilotEntries('x', { restoreShell: true }).preToolUse.matcher, 'create|edit|str_replace_editor|apply_patch|bash|powershell');
+  });
+});
+
+test.describe('Gemini CLI events (#81)', function () {
+  function gemini(name, fields, opts) {
+    return hook.handleHookEvent(Object.assign({ session_id: 'gem-1', cwd: '/repo', hook_event_name: name }, fields),
+      Object.assign({ host: 'gemini' }, opts));
+  }
+
+  test('AfterTool replaces output with secrets by its masked copy; BeforeTool restores writes and replacements', function () {
+    return withAgentDir(function () {
+      var out = gemini('AfterTool', { tool_name: 'read_file', tool_input: { file_path: '.env' },
+        tool_response: { llmContent: ENV_FILE, returnDisplay: ENV_FILE } });
+      assert.equal(out.decision, 'deny');
+      assert.match(out.reason, /^OPENAI_API_KEY=<OPENAI_KEY_2>\nNOTE=<OPENAI_KEY_1> is a literal\n\n\n\[PasteShield masked 1 secret \(OPENAI_KEY\) in this read_file output\./);
+      assert.equal(out.systemMessage, 'PasteShield masked 1 secret (OPENAI_KEY) in read_file output.');
+      var parts = gemini('AfterTool', { tool_name: 'mcp_s_t', tool_response: { llmContent: [{ text: 'k=' + OPENAI }] } });
+      assert.match(parts.reason, /^\[\{"text":"k=<OPENAI_KEY_2>"\}\]/);
+      assert.equal(gemini('AfterTool', { tool_name: 'glob', tool_response: { llmContent: 'a.js' } }), null);
+      assert.equal(gemini('AfterTool', { tool_name: 'glob' }), null);
+
+      var w = gemini('BeforeTool', { tool_name: 'write_file', tool_input: { file_path: 'x', content: '<OPENAI_KEY_2>' } });
+      assert.deepEqual(w, { hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: { file_path: 'x', content: OPENAI } } });
+      assert.equal(gemini('BeforeTool', { tool_name: 'replace', tool_input: { new_string: 'v=<OPENAI_KEY_2>' } }).hookSpecificOutput.tool_input.new_string, 'v=' + OPENAI);
+      var shell = { tool_name: 'run_shell_command', tool_input: { command: 'echo <OPENAI_KEY_2>' } };
+      assert.equal(gemini('BeforeTool', shell), null);
+      assert.equal(gemini('BeforeTool', shell, { restoreShell: true }).hookSpecificOutput.tool_input.command, 'echo ' + OPENAI);
+      assert.equal(gemini('BeforeTool', { tool_name: 'write_file', tool_input: { content: '<OPENAI_KEY_7>' } }), null);
+    });
+  });
+
+  test('BeforeAgent stops a prompt with a secret with a masked copy; SessionEnd deletes the vault', function () {
+    return withAgentDir(function (dir) {
+      var out = gemini('BeforeAgent', { prompt: 'deploy with ' + GITHUB });
+      assert.equal(out.decision, 'deny');
+      assert.match(out.reason, /stopped this prompt[\s\S]*\n\ndeploy with <GITHUB_[A-Z_]+_1>$/);
+      assert.equal(out.reason.indexOf(GITHUB), -1);
+      assert.equal(gemini('BeforeAgent', { prompt: 'hi' }), null);
+      assert.equal(gemini('BeforeAgent', {}), null);
+      assert.equal(gemini('SessionEnd', { reason: 'exit' }), null);
+      assert.ok(!fs.existsSync(path.join(dir, 'gem-1.json')));
+      assert.equal(gemini('Notification', {}), null);
+    });
+  });
+
+  test('geminiEntries use matcher groups: writes restored, reading tools and MCP tools masked', function () {
+    var e = hook.geminiEntries('pasteshield hook gemini', {});
+    assert.deepEqual(Object.keys(e), ['BeforeAgent', 'BeforeTool', 'AfterTool', 'SessionEnd']);
+    assert.deepEqual(e.BeforeAgent, { hooks: [{ type: 'command', name: 'pasteshield', command: 'pasteshield hook gemini' }] });
+    assert.equal(e.BeforeTool.matcher, 'write_file|replace');
+    assert.match('mcp_github_get_file', new RegExp('^(?:' + e.AfterTool.matcher + ')$'));
+    assert.equal(hook.geminiEntries('x', { restoreShell: true }).BeforeTool.matcher, 'write_file|replace|run_shell_command');
+  });
+});
+
 test.describe('helpers', function () {
   test('vault file names are safe and per session', function () {
     return h.withEnv({ PASTESHIELD_AGENT_DIR: undefined, HOME: SCRATCH }, function () {
@@ -239,8 +344,11 @@ test.describe('helpers', function () {
 
   test('hookFlags reads the action, host and options in any order', function () {
     assert.deepEqual(hook.hookFlags(['install', '--cursor', '--project', '--restore-shell', 'extra']),
-      { action: 'install', host: 'cursor', project: true, restoreShell: true });
-    assert.deepEqual(hook.hookFlags(['claude']), { action: '', host: 'claude', project: false, restoreShell: false });
+      { action: 'install', host: 'cursor', event: '', project: true, restoreShell: true });
+    assert.deepEqual(hook.hookFlags(['copilot', '--restore-shell', 'postToolUse']),
+      { action: '', host: 'copilot', event: 'postToolUse', project: false, restoreShell: true });
+    assert.equal(hook.hookFlags(['install', '--gemini']).host, 'gemini');
+    assert.deepEqual(hook.hookFlags(['claude']), { action: '', host: 'claude', event: '', project: false, restoreShell: false });
     assert.equal(hook.hookFlags(['uninstall', '--claude']).action, 'uninstall');
   });
 
@@ -329,6 +437,34 @@ test.describe('pasteshield hook (command)', function () {
         assert.deepEqual(JSON.parse(fs.readFileSync(cursorFile, 'utf8')), { version: 1 });
         await run(['hook', 'install', '--claude']);
         assert.ok(fs.existsSync(path.join(home, '.claude', 'settings.json')));
+
+        // Copilot CLI: a file of PasteShield's own in the hooks folder, removed again on uninstall (#81)
+        var copilotFile = path.join(home, '.copilot', 'hooks', 'pasteshield.json');
+        await h.withEnv({ COPILOT_HOME: undefined }, function () { return run(['hook', 'install', '--copilot']); });
+        var cop = JSON.parse(fs.readFileSync(copilotFile, 'utf8'));
+        assert.equal(cop.version, 1);
+        assert.deepEqual(cop.hooks.postToolUse, [{ type: 'command', command: PINNED + ' hook copilot postToolUse', timeoutSec: 30 }]);
+        await h.withEnv({ COPILOT_HOME: undefined }, function () { return run(['hook', 'install', '--copilot']); });
+        assert.equal(JSON.parse(fs.readFileSync(copilotFile, 'utf8')).hooks.postToolUse.length, 1, 'idempotent');
+        await h.withEnv({ COPILOT_HOME: undefined }, function () { return run(['hook', 'uninstall', '--copilot']); });
+        assert.ok(!fs.existsSync(copilotFile));
+        var copilotHome = path.join(home, 'cop-home');
+        await h.withEnv({ COPILOT_HOME: copilotHome }, function () { return run(['hook', 'install', '--copilot']); });
+        assert.ok(fs.existsSync(path.join(copilotHome, 'hooks', 'pasteshield.json')));
+        await run(['hook', 'install', '--copilot', '--project']);
+        assert.ok(fs.existsSync(path.join(process.cwd(), '.github', 'hooks', 'pasteshield.json')));
+
+        // Gemini CLI: merged into settings.json next to the user's own settings
+        var geminiFile = path.join(home, '.gemini', 'settings.json');
+        fs.mkdirSync(path.dirname(geminiFile), { recursive: true });
+        fs.writeFileSync(geminiFile, JSON.stringify({ theme: 'Dracula' }));
+        await run(['hook', 'install', '--gemini', '--restore-shell']);
+        var gem = JSON.parse(fs.readFileSync(geminiFile, 'utf8'));
+        assert.equal(gem.theme, 'Dracula');
+        assert.equal(gem.hooks.BeforeTool[0].matcher, 'write_file|replace|run_shell_command');
+        assert.equal(gem.hooks.AfterTool[0].hooks[0].command, PINNED + ' hook gemini --restore-shell');
+        await run(['hook', 'uninstall', '--gemini']);
+        assert.deepEqual(JSON.parse(fs.readFileSync(geminiFile, 'utf8')), { theme: 'Dracula' });
       });
     });
   });
@@ -339,7 +475,7 @@ test.describe('pasteshield hook (command)', function () {
     return h.withReplaced(process, 'cwd', function () { return project; }, async function () {
       var r = await run(['hook', 'install']);
       assert.equal(r.result, 1);
-      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude` or `--cursor`/);
+      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude`, `--cursor`, `--copilot` or `--gemini`/);
       r = await run(['hook', 'install', '--claude', '--project']);
       assert.equal(r.result, 1);
       assert.match(r.stderr, /Left .*settings\.json unchanged: it is not valid JSON/);
@@ -414,6 +550,15 @@ test.describe('Agent plugin manifests (#73 Gemini CLI, #74 Agent Plugins, #75 Cu
     var mcpJson = readJson('mcp.json');
     assert.deepEqual(Object.keys(mcpJson).sort(), ['$schema', 'mcpServers']);
     assert.deepEqual(mcpJson.mcpServers.pasteshield, { type: 'stdio', command: 'node', args: ['${PLUGIN_ROOT}/bin/pasteshield-mcp.js'] });
+  });
+
+  test('Copilot CLI: the agent plugin ships the hooks hook install --copilot writes, run from its own CLI (#81)', function () {
+    var file = path.join(h.ROOT, 'com.github.copilot/hooks/hooks.json');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), hook.pluginCopilotHooks());
+    var e = hook.pluginCopilotHooks().hooks.postToolUse[0];
+    assert.equal(e.command, 'node "${PLUGIN_ROOT}/bin/pasteshield-cli.js" hook copilot postToolUse');
+    var flags = hook.hookFlags(e.command.split(' ').slice(2));
+    assert.deepEqual([flags.host, flags.event], ['copilot', 'postToolUse']);
   });
 
   test('Cursor: the plugin points at its own hooks and MCP files, and every path it names exists', function () {
