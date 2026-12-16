@@ -15,7 +15,7 @@
   <section id="welcome" aria-labelledby="welcome-title">
     <h2 id="welcome-title">How it works</h2>
     <ol>
-      <li>Paste code, logs or a <code>.env</code> file into a supported AI chat as usual.</li>
+      <li>Paste code, logs or a <code>.env</code> file into a supported AI chat as usual, or drop or attach it. Text files up to 5 MB are masked; images, PDFs and larger files go as they are.</li>
       <li>Secrets become placeholders such as <code>&lt;OPENAI_KEY_1&gt;</code> before the site sees them. A notice says what was masked and offers <strong>Paste original</strong>.</li>
       <li>When a reply mentions a placeholder, this tab shows the real value in green, on your screen only. Copying the reply, or its Copy button, gives you the real values too. Placeholders are kept in this tab's memory and forgotten when it closes.</li>
     </ol>
@@ -27,6 +27,7 @@
     <label class="check"><input type="checkbox" id="enabled"> Mask secrets when I paste into an AI chat</label>
     <label class="check"><input type="checkbox" id="revealReplies"> Show real values in replies on this screen</label>
     <label class="check"><input type="checkbox" id="restoreCopies"> Copy real values when I copy a reply or use its Copy button</label>
+    <label class="check"><input type="checkbox" id="maskFiles"> Mask dropped text and attached text files</label>
     <label class="check"><input type="checkbox" id="redactEmails"> Also mask email addresses</label>
     <label class="check"><input type="checkbox" id="redactInternalIps"> Also mask private IP addresses</label>
     <label class="check"><input type="checkbox" id="entropyDetection"> Also mask random-looking tokens (entropy check)</label>

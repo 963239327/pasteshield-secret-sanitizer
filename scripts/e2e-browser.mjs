@@ -45,6 +45,14 @@ const editorScript = (selfHandled) => `
   document.querySelector('#copy-reply').addEventListener('click', () => {
     window.copyResult = navigator.clipboard.writeText(document.querySelector('.reply').textContent).then(() => 'ok', (e) => 'error ' + e.message);
   });
+  // an uploader like the chats' own: a file input and a drop zone that read what they get (#80)
+  window.attached = [];
+  const keep = (files) => Promise.all([...files].map((f) => f.text().then((t) => ({ name: f.name, type: f.type, text: t }))))
+    .then((list) => window.attached.push(list));
+  document.querySelector('#attach').addEventListener('change', (e) => keep(e.target.files));
+  const zone = document.querySelector('#dropzone');
+  zone.addEventListener('dragover', (e) => e.preventDefault());
+  zone.addEventListener('drop', (e) => { e.preventDefault(); keep(e.dataTransfer.files); });
   // the centre of the first placeholder in \`sel\`: what is drawn there
   window.drawnAt = (sel) => {
     const el = document.querySelector(sel); const at = el.textContent.indexOf('<OPENAI_KEY_1>');
@@ -60,7 +68,7 @@ const editorScript = (selfHandled) => `
   };`;
 
 const page = (title, editorHtml, selfHandled) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
-<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button>${editorHtml}</main><script>${editorScript(selfHandled)}</script></body></html>`;
+<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editorHtml}</main><script>${editorScript(selfHandled)}</script></body></html>`;
 
 const FIXTURES = {
   'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true),
@@ -182,6 +190,28 @@ try {
     await p.getByRole('status').filter({ hasText: 'Copied with 1 real value' }).waitFor({ timeout: 3000 });
     assert.equal(await p.evaluate((s) => document.documentElement.outerHTML.includes(s), SECRET), false, `${url}: copying put nothing in the page`);
 
+    // an attached or dropped .env reaches the page with placeholders; an image goes as it is (#80)
+    const envFile = { name: '.env', mimeType: '', buffer: Buffer.from(ENV) };
+    await p.locator('#attach').setInputFiles([envFile, { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }]);
+    await p.waitForFunction(() => window.attached.length === 1, null, { timeout: 5000 });
+    let [picked] = await p.evaluate(() => window.attached);
+    assert.deepEqual(picked.map((f) => f.name), ['.env', 'shot.png'], `${url}: the page gets both files`);
+    assert.ok(picked[0].text.includes('<OPENAI_KEY_1>') && !picked[0].text.includes(SECRET), `${url}: the attached .env is masked`);
+    assert.equal(picked[1].type, 'image/png', `${url}: the image goes as it is`);
+    await p.getByRole('status').filter({ hasText: 'masked' }).filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
+    await p.getByRole('button', { name: 'Attach original' }).click();
+    await p.waitForFunction(() => window.attached.length === 2, null, { timeout: 5000 });
+    assert.ok((await p.evaluate(() => window.attached[1][0].text)).includes(SECRET), `${url}: Attach original gives the file picked`);
+    await p.evaluate((text) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], 'app.env', { type: 'text/plain' }));
+      document.querySelector('#dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, ENV);
+    await p.waitForFunction(() => window.attached.length === 3, null, { timeout: 5000 });
+    picked = (await p.evaluate(() => window.attached[2]))[0];
+    assert.ok(picked.name === 'app.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_1>'), `${url}: a dropped file is masked`);
+    await p.getByRole('button', { name: 'Dismiss' }).click();
+
     // the page's own nodes are never replaced, so a framework can remove them; split placeholders are revealed too
     await p.evaluate(() => window.addOwnedReply());
     await p.waitForTimeout(800);
@@ -213,7 +243,7 @@ try {
     }, SECRET, { timeout: 5000 });
     const original = await editorText(p);
     assert.ok(original.includes(DB) && !/<[A-Z_]+_\d+>/.test(original), `${url}: Paste original restores every value`);
-    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, Paste original restores`);
+    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, files masked, Paste original restores`);
     await p.close();
   }
 

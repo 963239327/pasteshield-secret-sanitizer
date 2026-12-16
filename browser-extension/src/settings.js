@@ -9,6 +9,7 @@
     enabled: true,
     revealReplies: true,
     restoreCopies: true,
+    maskFiles: true,
     redactEmails: true,
     redactInternalIps: true,
     entropyDetection: true,
@@ -16,7 +17,7 @@
     customPatterns: [],
     companyDomains: []
   };
-  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
+  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
 
   function cleanList(value) {
     if (!Array.isArray(value)) return [];
@@ -73,13 +74,20 @@
     return 'Copied with ' + count + (count === 1 ? ' real value' : ' real values') + ' (PasteShield, this device only).';
   }
 
+  /** The attach notice (#80): `names` are the text files whose copies the page got with placeholders. */
+  function describeFiles(total, names) {
+    return 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' in ' + names.join(', ') +
+      '. The AI gets a copy with placeholders; replies show the real values only on this screen.';
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
     normalize: normalize,
     toSanitizerOptions: toSanitizerOptions,
     parseLines: parseLines,
     describeMasking: describeMasking,
-    describeCopy: describeCopy
+    describeCopy: describeCopy,
+    describeFiles: describeFiles
   };
   root.PasteShieldSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

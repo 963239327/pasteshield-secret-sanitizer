@@ -9,6 +9,8 @@
  * - Copy (#79): copying or cutting a selection that holds this tab's placeholders puts the real values on the
  *   clipboard as plain text; the chat's own Copy buttons reach us from page-clipboard.js (page world), and this script
  *   writes the clipboard itself, so the real value never enters the page's world.
+ * - Drop and attach (#80): dropped text is masked like a paste; dropped or attached text files up to 5 MB reach the
+ *   page as masked copies of the same name and type. Images, PDFs and larger files go as they are.
  * - The vault lives in this tab's memory only. The single network call is the optional Gumroad licence check,
  *   relayed through the background worker, which holds the only host permission for api.gumroad.com.
  */
@@ -28,6 +30,19 @@
   var DONE_EVENT = 'pasteshield:copied';
   var NOTICE_MS = 15000;
   var LICENCE_WAIT_MS = 4000;
+  var FILE_LIMIT = 5 * 1024 * 1024;
+  var TEXT_TYPE_RE = /^text\/|^application\/(?:json|xml|x-yaml|yaml|toml|x-sh|javascript|sql|x-ndjson)\b/;
+  var TEXT_NAME_RE = new RegExp('^\\.env(?:[.\\w-]*)$|\\.(?:env|log|txt|md|json|jsonl|ya?ml|toml|ini|conf|cfg|properties|' +
+    'xml|csv|sql|sh|bash|zsh|ps1|har|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|cs|php|c|h|cpp|swift|tf|tfvars|pem|key)$', 'i');
+
+  /** Text files small enough to mask on the page's main thread (#47, #52, #61); the rest go as they are. */
+  function textLike(file) {
+    return file.size <= FILE_LIMIT && (TEXT_NAME_RE.test(file.name) || TEXT_TYPE_RE.test(file.type));
+  }
+
+  function isFileInput(el) {
+    return Boolean(el) && el.tagName === 'INPUT' && el.type === 'file';
+  }
 
   function isTextField(el) {
     if (el.tagName === 'TEXTAREA') return true;
@@ -77,6 +92,7 @@
     var layoutFrame = null;
     var overlay = null;
     var held = null;
+    var restoreAction = null;
     var notice = buildNotice();
 
     function buildNotice() {
@@ -112,7 +128,7 @@
       panel.appendChild(row);
       shadow.appendChild(style);
       shadow.appendChild(panel);
-      original.addEventListener('click', function () { pasteOriginal(); });
+      original.addEventListener('click', function () { restoreAction(); });
       dismiss.addEventListener('click', function () { hideNotice(); });
       // the notice never times out while it is focused or under the pointer (#67, WCAG 2.2.1)
       panel.addEventListener('focusin', function () { noticeFocus = true; scheduleHide(); });
@@ -127,10 +143,13 @@
       return { host: host, panel: panel, status: status, original: original, dismiss: dismiss };
     }
 
-    function showNotice(text, target, canRestore) {
+    /** `restore` backs the notice's primary button (Paste / Drop / Attach original, `label`); null hides it. */
+    function showNotice(text, target, restore, label) {
       if (!notice.host.isConnected) doc.documentElement.appendChild(notice.host);
       noticeTarget = target;
-      notice.original.hidden = !canRestore;
+      restoreAction = restore || pasteOriginal;
+      notice.original.textContent = label || 'Paste original';
+      notice.original.hidden = !restore;
       notice.panel.hidden = false;
       notice.status.textContent = '';
       // a live region announces a change, not text that arrives with it
@@ -217,7 +236,7 @@
       var gated = licenceUnchecked && result.proGatedCustomRules > 0;
       if (!result.changed) {
         if (!event) insertText(target, text);
-        if (gated) showNotice(Settings.describeMasking(result, { licenceUnchecked: true }), target, false);
+        if (gated) showNotice(Settings.describeMasking(result, { licenceUnchecked: true }), target, null);
         return;
       }
       if (event) {
@@ -226,7 +245,7 @@
       }
       insertText(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
-      showNotice(Settings.describeMasking(result, { licenceUnchecked: gated }), target, true);
+      showNotice(Settings.describeMasking(result, { licenceUnchecked: gated }), target, pasteOriginal);
     }
 
     function copyRestores() {
@@ -245,7 +264,7 @@
     }
 
     function noticeCopied(count) {
-      showNotice(Settings.describeCopy(count), null, false);
+      showNotice(Settings.describeCopy(count), null, null);
     }
 
     /** Copy or cut of a selection with this tab's placeholders: the clipboard gets the real values as plain text. */
@@ -277,6 +296,122 @@
       };
       return win.navigator.clipboard.writeText(result.restoredText).then(function () { return answer(true); },
         function () { return answer(false); });
+    }
+
+    function masksDrops() {
+      return settings.enabled && settings.maskFiles;
+    }
+
+    /** A masked copy of a text file that holds secrets, else null (binary, too large, unreadable or clean). */
+    function maskFile(file) {
+      if (!textLike(file)) return Promise.resolve(null);
+      return file.text().then(function (text) {
+        if (text.indexOf('\u0000') !== -1) return null;
+        var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
+        if (!result.changed) return null;
+        var copy = new win.File([result.sanitizedText], file.name, { type: file.type, lastModified: file.lastModified });
+        return { file: copy, count: result.totalRedactions };
+      }, function () { return null; });
+    }
+
+    function transferOf(files) {
+      var data = new win.DataTransfer();
+      files.forEach(function (file) { data.items.add(file); });
+      return data;
+    }
+
+    /** `files` with each text file that holds secrets replaced by its masked copy; null when none does. */
+    function maskFiles(files) {
+      return Promise.all(files.map(maskFile)).then(function (masked) {
+        var total = 0;
+        var names = [];
+        var out = files.map(function (file, i) {
+          if (!masked[i]) return file;
+          total += masked[i].count;
+          names.push(file.name);
+          return masked[i].file;
+        });
+        return total ? { data: transferOf(out), total: total, names: names } : null;
+      });
+    }
+
+    /** Hands the page our own drop with `data`; true when the page took it. */
+    function redispatchDrop(target, data, point) {
+      var copy = new win.DragEvent('drop', {
+        dataTransfer: data, clientX: point.x, clientY: point.y, bubbles: true, cancelable: true, composed: true
+      });
+      ownEvents.add(copy);
+      target.dispatchEvent(copy);
+      return copy.defaultPrevented;
+    }
+
+    function fireFileEvents(input) {
+      ['input', 'change'].forEach(function (type) {
+        var copy = new win.Event(type, { bubbles: true });
+        ownEvents.add(copy);
+        input.dispatchEvent(copy);
+      });
+    }
+
+    /** Dropped text is masked like a paste; dropped files go to dropFiles. */
+    function onDrop(event) {
+      // a drop on a file input becomes its change event, handled by onFileInput
+      if (!masksDrops() || ownEvents.has(event) || !event.dataTransfer || isFileInput(event.target)) return null;
+      var files = Array.prototype.slice.call(event.dataTransfer.files || []);
+      if (files.length) return dropFiles(event, files);
+      var target = editableFrom(event.target);
+      var text = event.dataTransfer.getData('text/plain');
+      if (!target || !text) return null;
+      var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
+      if (!result.changed) return null;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      var data = new win.DataTransfer();
+      data.setData('text/plain', result.sanitizedText);
+      if (!redispatchDrop(event.target, data, { x: event.clientX, y: event.clientY })) typeInto(target, result.sanitizedText);
+      lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
+      showNotice(Settings.describeMasking(result, {}), target, pasteOriginal, 'Drop original');
+      return null;
+    }
+
+    function dropFiles(event, files) {
+      if (!files.some(textLike)) return null;
+      // the files are read before the page sees the drop, so it gets our drop instead
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      var target = event.target;
+      var point = { x: event.clientX, y: event.clientY };
+      return maskFiles(files).then(function (masked) {
+        if (!masked) return redispatchDrop(target, transferOf(files), point);
+        redispatchDrop(target, masked.data, point);
+        showNotice(Settings.describeFiles(masked.total, masked.names), target, function () {
+          hideNotice();
+          redispatchDrop(target, transferOf(files), point);
+        }, 'Attach original');
+        return true;
+      });
+    }
+
+    /** A file input's input/change: text files that hold secrets are swapped for masked copies before the page reads them. */
+    function onFileInput(event) {
+      var input = event.target;
+      if (!isFileInput(input) || ownEvents.has(event) || !masksDrops()) return null;
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.some(textLike)) return null;
+      // the page hears input and change again once the files are masked
+      event.stopImmediatePropagation();
+      if (event.type === 'input') return null;
+      return maskFiles(files).then(function (masked) {
+        if (masked) input.files = masked.data.files;
+        fireFileEvents(input);
+        if (!masked) return false;
+        showNotice(Settings.describeFiles(masked.total, masked.names), input, function () {
+          hideNotice();
+          input.files = transferOf(files).files;
+          fireFileEvents(input);
+        }, 'Attach original');
+        return true;
+      });
     }
 
     function hasProRules() {
@@ -551,6 +686,9 @@
     win.addEventListener('copy', onCopy, true);
     win.addEventListener('cut', onCopy, true);
     win.addEventListener(COPY_EVENT, onPageCopy);
+    win.addEventListener('drop', onDrop, true);
+    win.addEventListener('input', onFileInput, true);
+    win.addEventListener('change', onFileInput, true);
     win.addEventListener('online', onOnline);
     win.addEventListener('scroll', scheduleLayout, true);
     win.addEventListener('resize', scheduleLayout);
@@ -577,6 +715,8 @@
       licenceUnchecked: function () { return licenceUnchecked; },
       pasteOriginal: pasteOriginal,
       onPageCopy: onPageCopy,
+      onDrop: onDrop,
+      onFileInput: onFileInput,
       typeInto: typeInto,
       applySettings: applySettings,
       relayFetch: relayFetch,
@@ -585,6 +725,9 @@
         win.removeEventListener('copy', onCopy, true);
         win.removeEventListener('cut', onCopy, true);
         win.removeEventListener(COPY_EVENT, onPageCopy);
+        win.removeEventListener('drop', onDrop, true);
+        win.removeEventListener('input', onFileInput, true);
+        win.removeEventListener('change', onFileInput, true);
         win.removeEventListener('online', onOnline);
         win.removeEventListener('scroll', scheduleLayout, true);
         win.removeEventListener('resize', scheduleLayout);

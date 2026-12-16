@@ -21,6 +21,7 @@ How it works
 • A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
 • When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
 • Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
+• Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
 • Options: also mask email addresses, private IP addresses and random-looking tokens.
 
@@ -82,6 +83,7 @@ How it works
 • A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
 • When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
 • Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
+• Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
 • Options: also mask email addresses, private IP addresses and random-looking tokens.
 
@@ -103,7 +105,7 @@ Keeps the user's settings (which extra types to mask), the optional Pro rules (c
 <!-- /cws-edge-storage-justification -->
 
 <!-- cws-edge-host-justification -->
-The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste and draws real values over placeholders in replies, locally, and copies real values when the user copies a reply. A small script in the page's world (page-clipboard.js) passes the text of the page's own Copy buttons to the content script; it holds no real value. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
+The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste, dropped text and attached text files, and draws real values over placeholders in replies, locally, and copies real values when the user copies a reply. A small script in the page's world (page-clipboard.js) passes the text of the page's own Copy buttons to the content script; it holds no real value. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
 <!-- /cws-edge-host-justification -->
 
 <!-- cws-test-instructions (500 characters max) -->

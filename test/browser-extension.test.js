@@ -810,3 +810,179 @@ test('page world: installs only where the Clipboard API exists; offers with bad 
   assert.equal(w.calls.page.pop(), '<OPENAI_KEY_1>', 'switched off');
   await done(t);
 });
+
+// #80: dropped text and dropped or attached text files
+function dragSupport(win) {
+  // happy-dom's DragEvent drops dataTransfer and the drop point; the browser's keeps them
+  win.DragEvent = class extends win.Event {
+    constructor(type, init) {
+      super(type, init);
+      this.dataTransfer = init.dataTransfer;
+      this.clientX = init.clientX;
+      this.clientY = init.clientY;
+    }
+  };
+}
+
+function transfer(win, files, text) {
+  var data = new win.DataTransfer();
+  (files || []).forEach(function (f) { data.items.add(f); });
+  if (text !== undefined) data.setData('text/plain', text);
+  return data;
+}
+
+function drop(win, target, data) {
+  var e = new win.DragEvent('drop', { dataTransfer: data, clientX: 5, clientY: 6, bubbles: true, cancelable: true });
+  target.dispatchEvent(e);
+  return e;
+}
+
+function texts(files) {
+  return Promise.all(Array.prototype.map.call(files, function (f) { return f.text(); }));
+}
+
+test('settings: drops and attachments are masked by default; the attach notice names the files (#80)', function () {
+  assert.equal(Settings.normalize({}).maskFiles, true);
+  assert.equal(Settings.normalize({ maskFiles: false }).maskFiles, false);
+  assert.match(Settings.describeFiles(1, ['.env']), /^PasteShield masked 1 secret in \.env\. The AI gets a copy with placeholders/);
+  assert.match(Settings.describeFiles(3, ['a.log', 'b.json']), /^PasteShield masked 3 secrets in a\.log, b\.json\./);
+});
+
+test('content: dropped text is masked like a paste, with "Drop original" (#80)', async function () {
+  var t = await startContent('<textarea id="box"></textarea><div id="ed" contenteditable="true"><p id="p">x</p></div><p id="out">x</p>');
+  dragSupport(t.win);
+  var box = t.doc.getElementById('box');
+  var e = drop(t.win, box, transfer(t.win, [], ENV_TEXT));
+  assert.equal(e.defaultPrevented, true);
+  assert.match(box.value, /OPENAI_API_KEY=<OPENAI_KEY_1>/, 'no page handler: typed in');
+  assert.equal(box.value.indexOf(F.OPENAI_KEY), -1);
+  assert.equal(t.cs.notice.original.textContent, 'Drop original');
+  assert.equal(t.cs.notice.original.hidden, false);
+  t.cs.notice.original.click();
+  assert.ok(box.value.includes(F.OPENAI_KEY), '"Drop original" puts the real value back');
+  assert.equal(t.cs.notice.panel.hidden, true);
+
+  var ed = t.doc.getElementById('ed');
+  var seen = [];
+  ed.addEventListener('drop', function (ev) {
+    seen.push([ev.dataTransfer.getData('text/plain'), ev.clientX, ev.clientY]);
+    ev.preventDefault();
+  });
+  drop(t.win, t.doc.getElementById('p'), transfer(t.win, [], F.OPENAI_KEY));
+  assert.deepEqual(seen, [['<OPENAI_KEY_1>', 5, 6]], 'the editor sees only our masked drop, at the same point');
+
+  seen.length = 0;
+  assert.equal(drop(t.win, ed, transfer(t.win, [], 'hello')).defaultPrevented, true, 'clean text: the page drops it');
+  assert.deepEqual(seen, [['hello', 5, 6]]);
+  assert.equal(drop(t.win, t.doc.getElementById('out'), transfer(t.win, [], F.OPENAI_KEY)).defaultPrevented, false, 'not an input');
+  assert.equal(drop(t.win, box, transfer(t.win, [])).defaultPrevented, false, 'nothing to drop');
+  var bare = new t.win.Event('drop', { bubbles: true, cancelable: true });
+  box.dispatchEvent(bare);
+  assert.equal(bare.defaultPrevented, false, 'no dataTransfer');
+  await t.cs.applySettings({ maskFiles: false });
+  assert.equal(drop(t.win, box, transfer(t.win, [], F.OPENAI_KEY)).defaultPrevented, false, 'switched off');
+  await t.cs.applySettings({ enabled: false });
+  assert.equal(drop(t.win, box, transfer(t.win, [], F.OPENAI_KEY)).defaultPrevented, false, 'PasteShield off');
+  await done(t);
+});
+
+test('content: dropped text files reach the page masked; images, large and binary files go as they are (#80)', async function () {
+  var t = await startContent('<div id="zone"></div><input id="up" type="file">');
+  dragSupport(t.win);
+  var zone = t.doc.getElementById('zone');
+  var got = [];
+  zone.addEventListener('drop', function (ev) {
+    got.push(Array.prototype.slice.call(ev.dataTransfer.files));
+    ev.preventDefault();
+  });
+  var env = new t.win.File([ENV_TEXT], '.env', { type: '', lastModified: 7 });
+  var png = new t.win.File(['\x89PNG'], 'shot.png', { type: 'image/png' });
+  var e = drop(t.win, zone, transfer(t.win, [env, png]));
+  assert.equal(e.defaultPrevented, true);
+  await wait(20);
+  assert.equal(got.length, 1, 'the page gets one drop, ours');
+  assert.deepEqual(got[0].map(function (f) { return f.name; }), ['.env', 'shot.png']);
+  assert.equal(got[0][1], png, 'the image is untouched');
+  assert.equal(got[0][0].lastModified, 7);
+  var masked = (await texts(got[0]))[0];
+  assert.match(masked, /^OPENAI_API_KEY=<OPENAI_KEY_1>\nDEBUG=true$/);
+  await wait(60);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield masked 1 secret in \.env\./);
+  assert.equal(t.cs.notice.original.textContent, 'Attach original');
+  t.cs.notice.original.click();
+  assert.equal(got.length, 2);
+  assert.equal(got[1][0], env, '"Attach original" drops the original file');
+  assert.equal(t.cs.notice.panel.hidden, true);
+
+  got.length = 0;
+  var big = new t.win.File(['k'.repeat(5 * 1024 * 1024 + 1)], 'big.log', { type: 'text/plain' });
+  assert.equal(drop(t.win, zone, transfer(t.win, [png, big])).defaultPrevented, true, 'no text file: the page drops them itself');
+  assert.equal(got.length, 1);
+  assert.equal(got[0][1], big, 'over 5 MB: untouched');
+  got.length = 0;
+  var clean = new t.win.File(['hello'], 'notes', { type: 'text/plain' });
+  var binary = new t.win.File(['\u0000' + F.OPENAI_KEY], 'blob.txt', { type: '' });
+  drop(t.win, zone, transfer(t.win, [clean, binary]));
+  await wait(20);
+  assert.equal(got.length, 1);
+  assert.deepEqual([got[0][0], got[0][1]], [clean, binary], 'nothing to mask: the originals');
+  var up = t.doc.getElementById('up');
+  assert.equal(drop(t.win, up, transfer(t.win, [env])).defaultPrevented, false, 'a drop on a file input is left to its change');
+  await done(t);
+});
+
+test('content: a file input hands the page masked copies; "Attach original" gives it the files picked (#80)', async function () {
+  var t = await startContent('<input id="up" type="file" multiple><textarea id="box"></textarea>');
+  var up = t.doc.getElementById('up');
+  var heard = [];
+  up.addEventListener('input', function () { heard.push('input'); });
+  up.addEventListener('change', function () { heard.push('change ' + up.files.length); });
+  var env = new t.win.File([ENV_TEXT], 'prod.env', { type: 'text/plain' });
+  var log = new t.win.File(['token ' + F.GITHUB_PAT], 'app.log', { type: '' });
+  up.files = transfer(t.win, [env, log]).files;
+  up.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  assert.deepEqual(heard, [], 'the page waits for the masked files');
+  await wait(20);
+  assert.deepEqual(heard, ['input', 'change 2']);
+  var now = await texts(up.files);
+  assert.match(now[0], /<OPENAI_KEY_1>/);
+  assert.equal(now.join('').indexOf(F.OPENAI_KEY), -1);
+  assert.equal(now.join('').indexOf(F.GITHUB_PAT), -1);
+  await wait(60);
+  assert.match(t.cs.notice.status.textContent, /masked 2 secrets in prod\.env, app\.log\./);
+  t.cs.notice.original.click();
+  assert.equal(up.files[0], env);
+  assert.deepEqual(heard.slice(2), ['input', 'change 2']);
+
+  heard.length = 0;
+  var png = new t.win.File(['\x89PNG'], 'shot.png', { type: 'image/png' });
+  up.files = transfer(t.win, [png]).files;
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  assert.deepEqual(heard, ['change 1'], 'no text file: heard at once');
+  heard.length = 0;
+  var clean = new t.win.File(['hello'], 'a.txt', { type: '' });
+  up.files = transfer(t.win, [clean]).files;
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  await wait(20);
+  assert.deepEqual(heard, ['input', 'change 1']);
+  assert.equal(up.files[0], clean, 'clean: the file picked');
+  var box = t.doc.getElementById('box');
+  box.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  assert.equal(t.cs.onFileInput({ type: 'change', target: null }), null, 'no target');
+
+  // an unreadable file and an input without files
+  var fired = [];
+  var odd = { tagName: 'INPUT', type: 'file', files: [{ name: 'gone.txt', size: 1, type: '', text: function () { return Promise.reject(new Error('gone')); } }],
+    dispatchEvent: function (ev) { fired.push(ev.type); } };
+  assert.equal(await t.cs.onFileInput({ type: 'change', target: odd, stopImmediatePropagation: function () {} }), false);
+  assert.deepEqual(fired, ['input', 'change']);
+  assert.equal(t.cs.onFileInput({ type: 'change', target: { tagName: 'INPUT', type: 'file', files: null } }), null);
+  assert.equal(t.cs.onDrop({ target: box, dataTransfer: { files: null, getData: function () { return ''; } } }), null);
+  await t.cs.applySettings({ maskFiles: false });
+  heard.length = 0;
+  up.files = transfer(t.win, [env]).files;
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  assert.deepEqual(heard, ['change 1'], 'switched off');
+  await done(t);
+});
