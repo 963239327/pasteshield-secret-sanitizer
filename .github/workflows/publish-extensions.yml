@@ -164,11 +164,13 @@ jobs:
             exit 0
           fi
           npx -y "$NPM" publish --provenance --access public --ignore-scripts
-          # The registry can 404 a new version for a few seconds after publishing (run 49369031546).
-          for i in $(seq 10); do
+          # The registry can 404 a new version for minutes after publishing (runs 49369031546, 49893731923 #78);
+          # a rerun then hits E409, so wait long enough here.
+          tries=40; pause=15
+          for i in $(seq "$tries"); do
             [ "$(npm view "pasteshield@$VERSION" version 2>/dev/null)" = "$VERSION" ] && break
-            [ "$i" = 10 ] && { echo "::error::npm does not serve pasteshield@$VERSION 150 s after publishing."; exit 1; }
-            sleep 15
+            [ "$i" = "$tries" ] && { echo "::error::npm does not serve pasteshield@$VERSION $((tries * pause)) s after publishing."; exit 1; }
+            sleep "$pause"
           done
           user="$(publisher)"
           echo "Published by: $user"

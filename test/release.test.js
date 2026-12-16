@@ -236,6 +236,17 @@ test('every workflow job that runs the unit gate installs the dev dependencies f
   assert.ok(gates >= 2, 'found the unit gate in ' + gates + ' job(s)');
 });
 
+test('the npm job reads a new version back for at least 600 s before failing the release (#78)', function () {
+  var wf = fs.readFileSync(path.join(h.ROOT, '.github/workflows/publish-extensions.yml'), 'utf8');
+  var job = wf.split(/\n {2}(?=[\w-]+:\n)/).find(function (j) { return j.indexOf('publish-npm:') === 0; });
+  var tries = Number(job.match(/\btries=(\d+)/)[1]);
+  var pause = Number(job.match(/\bpause=(\d+)/)[1]);
+  assert.ok(tries * pause >= 600, 'read-back window ' + tries * pause + ' s');
+  assert.match(job, /for i in \$\(seq "\$tries"\)/);
+  assert.match(job, /sleep "\$pause"/);
+  assert.match(job, /\$\(\(tries \* pause\)\) s after publishing\."; exit 1; \}/);
+});
+
 test('the Gumroad Pro page copy sells the licence for every surface, the browser extension included (#71)', function () {
   var page = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'docs/gumroad-pro.json'), 'utf8'));
   ['name', 'custom_summary', 'description'].forEach(function (field) {
