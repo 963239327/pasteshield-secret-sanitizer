@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pasteshield",
-  "version": "1.2.14",
+  "version": "1.2.15",
   "description": "Local MCP server that masks API keys, tokens and passwords into placeholders before code reaches the agent, and restores the real values into files on your machine. Reversible, zero dependencies.",
   "author": {
     "name": "CraftLeaf Studio",

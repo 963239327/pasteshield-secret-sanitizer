@@ -2,6 +2,20 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.15] - 2026-12-16
+
+### Added
+- **Browser extension on five more AI chats**: Microsoft Copilot, Perplexity, DeepSeek, Grok and Le Chat now get masked pastes and on-screen real values too ([#70](https://github.com/963239327/pasteshield-secret-sanitizer/issues/70))
+- **Install as a Gemini CLI extension**: `gemini extensions install https://github.com/963239327/pasteshield-secret-sanitizer` adds the MCP server and usage notes ([#73](https://github.com/963239327/pasteshield-secret-sanitizer/issues/73))
+- **GitHub Copilot agent plugin manifest** (`plugin.json` + `mcp.json`), so Copilot can add PasteShield's MCP server as a plugin ([#74](https://github.com/963239327/pasteshield-secret-sanitizer/issues/74))
+- **Install as a Cursor plugin**: agent hooks and the MCP server in one package ([#75](https://github.com/963239327/pasteshield-secret-sanitizer/issues/75))
+
+### Fixed
+- **The MCP server finds your workspace when an agent host starts it elsewhere**: restore and audit use the workspace folder the host reports (MCP roots) instead of the plugin's own folder ([#74](https://github.com/963239327/pasteshield-secret-sanitizer/issues/74), [#75](https://github.com/963239327/pasteshield-secret-sanitizer/issues/75))
+
+### Changed
+- The npm package description and keywords lead with agent hooks, the pre-commit gate and the MCP server ([#76](https://github.com/963239327/pasteshield-secret-sanitizer/issues/76)); comparison notes now cover browser-extension tools ([#72](https://github.com/963239327/pasteshield-secret-sanitizer/issues/72))
+
 ## [1.2.14] - 2026-12-15
 
 ### Added
