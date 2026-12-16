@@ -1,7 +1,7 @@
 {
   "name": "pasteshield",
   "version": "1.2.15",
-  "description": "Masks API keys, tokens and passwords into reversible placeholders locally before you share code, logs or .env files with the model. Zero dependencies.",
+  "description": "Masks API keys, tokens and passwords in what Gemini reads and restores them in the files it writes, plus an MCP server to mask snippets. Local, reversible, zero dependencies.",
   "mcpServers": {
     "pasteshield": {
       "command": "node",

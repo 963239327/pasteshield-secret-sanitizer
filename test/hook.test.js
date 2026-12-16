@@ -271,6 +271,8 @@ test.describe('Gemini CLI events (#81)', function () {
       assert.match(parts.reason, /^\[\{"text":"k=<OPENAI_KEY_2>"\}\]/);
       assert.equal(gemini('AfterTool', { tool_name: 'glob', tool_response: { llmContent: 'a.js' } }), null);
       assert.equal(gemini('AfterTool', { tool_name: 'glob' }), null);
+      var echo = gemini('AfterTool', { tool_name: 'write_file', tool_response: { llmContent: 'Wrote x:\nk=' + OPENAI } });
+      assert.match(echo.reason, /^Wrote x:\nk=<OPENAI_KEY_2>\n\n\[The write_file call succeeded\. PasteShield masked/);
 
       var w = gemini('BeforeTool', { tool_name: 'write_file', tool_input: { file_path: 'x', content: '<OPENAI_KEY_2>' } });
       assert.deepEqual(w, { hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: { file_path: 'x', content: OPENAI } } });
@@ -504,7 +506,6 @@ test.describe('Claude Code plugin (#64)', function () {
   test('.claude-plugin/hooks.json is what the installer would write, and the marketplace lists the plugin at the repo root', function () {
     var plugin = readJson('.claude-plugin/plugin.json');
     assert.deepEqual(readJson(plugin.hooks), hook.pluginHooks());
-    assert.equal(fs.existsSync(path.join(h.ROOT, 'hooks/hooks.json')), false, 'Gemini CLI would load a root hooks/hooks.json too (#73)');
     var market = readJson('.claude-plugin/marketplace.json');
     assert.equal(plugin.version, Core.VERSION);
     assert.equal(market.plugins.length, 1);
@@ -538,6 +539,27 @@ test.describe('Agent plugin manifests (#73 Gemini CLI, #74 Agent Plugins, #75 Cu
       env: { PASTESHIELD_WORKSPACE_ROOT: '${workspacePath}' }
     });
     assert.match(fs.readFileSync(path.join(h.ROOT, ext.contextFileName), 'utf8'), /sanitize_snippet/);
+  });
+
+  test('Gemini CLI: the extension ships the hooks hook install --gemini writes; Claude Code, which loads the same file, runs only its SessionEnd (#81)', function () {
+    assert.deepEqual(readJson('hooks/hooks.json'), hook.pluginGeminiHooks());
+    var events = hook.pluginGeminiHooks().hooks;
+    var claudeEvents = Object.keys(hook.pluginHooks().hooks);
+    assert.deepEqual(Object.keys(events).filter(function (e) { return claudeEvents.indexOf(e) !== -1; }), ['SessionEnd']);
+    assert.equal(events.AfterTool[0].hooks[0].command, 'node "${extensionPath}/bin/pasteshield-cli.js" hook gemini');
+    var end = events.SessionEnd[0].hooks[0].command;
+    // Each CLI fills in its own variable and leaves the other to the shell, which expands it to nothing.
+    [end.replace('${extensionPath}', h.ROOT), end.replace('${CLAUDE_PLUGIN_ROOT}', h.ROOT)].forEach(function (command, i) {
+      withAgentDir(function (dir) {
+        var vault = path.join(dir, 'end-' + i + '.json');
+        fs.writeFileSync(vault, '{}');
+        var env = Object.assign({}, process.env, { PASTESHIELD_AGENT_DIR: dir });
+        delete env.extensionPath;
+        delete env.CLAUDE_PLUGIN_ROOT;
+        require('node:child_process').execFileSync('sh', ['-c', command], { env: env, input: JSON.stringify({ session_id: 'end-' + i, hook_event_name: 'SessionEnd' }) });
+        assert.equal(fs.existsSync(vault), false, command);
+      });
+    });
   });
 
   test('Agent Plugins: plugin.json uses only spec fields and mcp.json declares one stdio server under ${PLUGIN_ROOT}', function () {

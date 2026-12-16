@@ -38,7 +38,7 @@ var COPILOT_EVENTS = ['postToolUse', 'preToolUse', 'userPromptTransformed', 'ses
 var COPILOT_WRITE_TOOLS = { create: true, edit: true, str_replace_editor: true, apply_patch: true };
 var COPILOT_SHELL_TOOLS = { bash: true, powershell: true };
 var GEMINI_WRITE_TOOLS = { write_file: true, replace: true };
-var GEMINI_MASK_MATCHER = 'read_file|read_many_files|run_shell_command|grep|grep_search|search_file_content|glob|web_fetch|mcp_.*';
+var GEMINI_MASK_MATCHER = 'read_file|read_many_files|write_file|replace|run_shell_command|grep|grep_search|search_file_content|glob|web_fetch|mcp_.*';
 var VAULT_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 var LOCK_STALE_MS = 4000;
 var LOCK_WAIT_MS = 8000;
@@ -304,9 +304,11 @@ function geminiAfterTool(event, opts) {
   var masked = maskInSession(event.session_id, content, opts);
   if (!masked.count) return null;
   var text = typeof masked.value === 'string' ? masked.value : JSON.stringify(masked.value);
+  // A deny is Gemini's only way to replace a result, and the model reads it as a failure: a write echoes its content, so say it worked.
+  var done = GEMINI_WRITE_TOOLS[event.tool_name] ? 'The ' + event.tool_name + ' call succeeded. ' : '';
   return {
     decision: 'deny',
-    reason: text + '\n\n[' + maskNote(masked, 'this ' + event.tool_name + ' output') + ']',
+    reason: text + '\n\n[' + done + maskNote(masked, 'this ' + event.tool_name + ' output') + ']',
     systemMessage: 'PasteShield masked ' + describe(masked.count, masked.categories) + ' in ' + event.tool_name + ' output.'
   };
 }
@@ -466,7 +468,7 @@ function claudeEntries(command, flags) {
   };
 }
 
-/** The Claude Code plugin's .claude-plugin/hooks.json (not hooks/hooks.json, which Gemini CLI would also load): it runs the plugin's own copy of the CLI, so no npm fetch per call. */
+/** The Claude Code plugin's .claude-plugin/hooks.json (hooks/hooks.json is the Gemini extension's): it runs the plugin's own copy of the CLI, so no npm fetch per call. */
 function pluginHooks() {
   return asPluginHooks(claudeEntries('node "${CLAUDE_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook claude', {}));
 }
@@ -502,6 +504,17 @@ var ENTRIES = { claude: claudeEntries, cursor: cursorEntries, copilot: copilotEn
 /** The Cursor plugin's .cursor-plugin/hooks.json: the events `hook install --cursor` writes, run from the plugin. */
 function pluginCursorHooks() {
   return asPluginHooks(cursorEntries('node "${CURSOR_PLUGIN_ROOT}/bin/pasteshield-cli.js" hook cursor'));
+}
+
+/**
+ * The Gemini CLI extension's hooks/hooks.json, the only place Gemini reads an extension's hooks. Claude Code loads the same
+ * file from this plugin root and ignores Gemini's event names, but runs SessionEnd, so that path resolves in both.
+ */
+function pluginGeminiHooks() {
+  var cli = '/bin/pasteshield-cli.js" hook gemini';
+  var entries = geminiEntries('node "${extensionPath}' + cli, {});
+  entries.SessionEnd.hooks[0].command = 'node "${extensionPath}${CLAUDE_PLUGIN_ROOT}' + cli;
+  return asPluginHooks(entries);
 }
 
 /** The Copilot agent plugin's com.github.copilot/hooks/hooks.json, where Copilot CLI reads an Agent Plugins 1.0 plugin's hooks. */
@@ -594,6 +607,7 @@ module.exports = {
   pluginHooks: pluginHooks,
   pluginCursorHooks: pluginCursorHooks,
   pluginCopilotHooks: pluginCopilotHooks,
+  pluginGeminiHooks: pluginGeminiHooks,
   copilotEntries: copilotEntries,
   geminiEntries: geminiEntries,
   CLAUDE_MASK_MATCHER: CLAUDE_MASK_MATCHER

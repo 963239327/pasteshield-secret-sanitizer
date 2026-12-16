@@ -1,0 +1,50 @@
+{
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "pasteshield",
+            "command": "node \"${extensionPath}/bin/pasteshield-cli.js\" hook gemini"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "pasteshield",
+            "command": "node \"${extensionPath}/bin/pasteshield-cli.js\" hook gemini"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "read_file|read_many_files|write_file|replace|run_shell_command|grep|grep_search|search_file_content|glob|web_fetch|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "pasteshield",
+            "command": "node \"${extensionPath}/bin/pasteshield-cli.js\" hook gemini"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "pasteshield",
+            "command": "node \"${extensionPath}${CLAUDE_PLUGIN_ROOT}/bin/pasteshield-cli.js\" hook gemini"
+          }
+        ]
+      }
+    ]
+  }
+}

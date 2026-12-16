@@ -102,7 +102,7 @@ pasteshield hook uninstall --claude   # removes only PasteShield's entries
 - **Prompts with secrets are stopped** (Claude Code and Cursor) with a masked copy to send instead; in Claude Code, edits that use its placeholders get the real values back.
 - **Cursor denies the agent's reads of files with secrets**, naming the file and the kinds of secret, never the values (Cursor hooks cannot replace a built-in tool's output). Cursor also runs Claude Code's hooks; PasteShield's Claude entries step aside there, so nothing is blocked twice.
 - **GitHub Copilot CLI**: tool results (view, bash, grep, web_fetch, MCP) reach the model with placeholders, create/edit/apply_patch get the real values back, and the prompt the model receives is masked before it leaves your machine. Shell commands are restored only with `--restore-shell`.
-- **Gemini CLI**: the output of read_file, run_shell_command, grep, glob, web_fetch and MCP tools is replaced by its masked copy (you see a "PasteShield masked …" line), write_file and replace get the real values back, and prompts with secrets are stopped with a masked copy.
+- **Gemini CLI**: the output of read_file, run_shell_command, grep, glob, web_fetch, MCP tools and the file writes that echo their content is replaced by its masked copy (you see a "PasteShield masked …" line), write_file and replace get the real values back, and prompts with secrets are stopped with a masked copy. The Gemini extension ships these hooks (`hooks/hooks.json`), so installing it is enough.
 - **Local and temporary**: the session's placeholder map lives in `~/.pasteshield/agent/<session>.json` (owner-only) and is deleted when the agent session ends; maps older than 7 days are removed. Your `.pasteshield.json` settings for emails, private IPs and entropy apply.
 - **Safe to rerun**: install merges into your settings and keeps your other hooks. `--project` pins the installing release (`npx --yes pasteshield@<version>`) so the whole team runs the same one; a user-level install uses the global `pasteshield` when it is on your `PATH`.
 
@@ -123,7 +123,7 @@ Run PasteShield as a **zero-dependency local stdio MCP Server** (`sanitize_snipp
 
 **One-click install:** [Claude Desktop (`.mcpb`)](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb) — download, then double-click to install (no Node or git needed) · [VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522pasteshield%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522pasteshield%2522%252C%2522--mcp%2522%255D%257D) · [Cursor](https://cursor.com/install-mcp?name=pasteshield&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBhc3Rlc2hpZWxkIiwiLS1tY3AiXX0=)
 
-**Gemini CLI:** `gemini extensions install https://github.com/963239327/pasteshield-secret-sanitizer` adds the MCP server and a short `GEMINI.md` that tells Gemini when to call it.
+**Gemini CLI:** `gemini extensions install https://github.com/963239327/pasteshield-secret-sanitizer` adds the MCP server, the agent hooks above (masks what the agent reads, restores what it writes) and a short `GEMINI.md` that tells Gemini when to call the server.
 
 **Other clients** (Windsurf, Cline, Claude Code…): add this to the client's MCP config file and restart it. VS Code and Cursor links run the same command, which needs Node.js.
 
