@@ -64,7 +64,7 @@ test('pack-browser: the audit names every problem that stops a release', async f
     name: 'x'.repeat(46),
     description: 'Masks keys in ChatGPT ' + 'y'.repeat(120),
     host_permissions: ['<all_urls>'],
-    content_scripts: [{ matches: ['https://evil.example/*'] }],
+    content_scripts: [{ matches: ['https://evil.example/*'] }, { matches: [], js: ['sanitizer-core.js', 'page-clipboard.js'], world: 'MAIN' }],
     background: { service_worker: 'background.js' }
   };
   var files = new Map([
@@ -78,7 +78,7 @@ test('pack-browser: the audit names every problem that stops a release', async f
   [
     'manifest_version must be 3', 'version 0.0.1 differs', 'name is 46 characters (max 45)', 'description is', 'names a brand',
     'broad host access', 'unexpected host permission <all_urls>', 'unexpected content script match https://evil.example/*',
-    'missing background.js', 'default_locale and its _locales messages.json required', 'a.js uses innerHTML', 'a.js uses outerHTML assignment', 'a.js uses insertAdjacentHTML',
+    'missing background.js', 'only page-clipboard.js may run in the page world', 'default_locale and its _locales messages.json required', 'a.js uses innerHTML', 'a.js uses outerHTML assignment', 'a.js uses insertAdjacentHTML',
     'a.js uses document.write', 'a.js uses eval', 'a.js uses new Function', 'a.js uses remote script URL',
     'page.html has an inline or remote script', 'remote.html has an inline or remote script', 'gecko id missing',
     'strict_min_version must be 140.0', 'data_collection_permissions.required must be ["none"]', 'background must use scripts'

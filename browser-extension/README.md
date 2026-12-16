@@ -4,6 +4,7 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 
 - **On paste** into a chat input, the page receives `<OPENAI_KEY_1>`-style placeholders instead of the secret. A notice says what was masked and offers **Paste original** for when you really mean to send it. It stays open while focused or under the pointer; Escape closes it and returns focus to the input.
 - **In replies**, placeholders this tab created show their real value on your screen only: the value is drawn over the placeholder by an overlay the extension owns (a closed shadow root), while the page's own text and elements stay untouched, so the value is never sent back to the site and chat apps keep rendering normally. Placeholders split by syntax highlighting are shown too.
+- **Copy with real values**: copying a reply (or a code block with the chat's own Copy button) puts the real values of this tab's placeholders on your clipboard as plain text, so the code works when you paste it into your editor. The chat page never receives the values: a small script in the page's own world hands the text to PasteShield, which writes the clipboard itself; the page only learns that the copy happened. Placeholders this tab did not create are copied unchanged. Switch it off in the settings.
 - **Pro rules** (company domains, custom `LABEL::regex` patterns) unlock with the same Gumroad licence key as the VS Code extension (PasteShield Pro or CraftLeaf All-Access). If Gumroad can't be reached, the next paste waits a few seconds for a new check, and a notice says when your custom rules are off.
 - The vault lives in each tab's memory and is gone when the tab closes. No analytics, no remote code.
 
@@ -12,6 +13,7 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 | Permission | Why |
 | --- | --- |
 | Content script on the supported AI chat sites only | Watch pastes into the chat input and show real values in replies. No `<all_urls>`, no `tabs`, no history. |
+| Page-world script on the same sites (`page-clipboard.js`) | Pass the text of the chat's own Copy buttons to PasteShield, so it can copy real values. It holds no engine, no vault and no real value. |
 | `storage` | Your switches, Pro rules and licence key, on this device (`storage.local`). |
 | `https://api.gumroad.com/*` | The optional licence check, made by the background worker only when a key is saved. Firefox asks for consent first (`authenticationInfo`). |
 

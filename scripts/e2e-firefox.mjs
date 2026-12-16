@@ -3,8 +3,8 @@
  * Firefox smoke test for the PasteShield browser extension (#65): installs the packed Firefox build in muted headless
  * Firefox through selenium-webdriver (geckodriver comes from Selenium Manager) and checks, on local fixtures served on
  * each chat site's real host name (network.dns.forceResolve sends every host to 127.0.0.1, so nothing leaves the
- * machine), that a paste is masked, a reply shows the real value without the page holding it, and "Paste original"
- * puts the values back. The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
+ * machine), that a paste is masked, a reply shows the real value without the page holding it, the page's Copy button
+ * copies the real value (#79) and "Paste original" puts the values back. The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
  *
  * Firefox: FIREFOX_BIN, else the newest under ~/.cache/redacstep-firefox (npx @puppeteer/browsers install firefox@stable
  * --path ~/.cache/redacstep-firefox). Run it through the shared heavy lock: ~/.cache/oog-wt/heavy.sh npm run e2e:firefox
@@ -38,8 +38,14 @@ const EDITORS = {
 function fixture(host) {
   const [editor, selfHandled] = EDITORS[host];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${host} fixture</title></head>
-<body><div id="replies"></div>${editor}<script>
+<body><div id="replies"></div><button id="copy-reply" type="button">Copy</button>${editor}<script>
   const ed = document.querySelector('[data-editor]');
+  // the chat's own Copy button (#79); the page records what PasteShield tells it
+  window.copyAnswers = [];
+  window.addEventListener('pasteshield:copied', (e) => window.copyAnswers.push(String(e.detail)));
+  document.querySelector('#copy-reply').addEventListener('click', () => {
+    window.copyResult = navigator.clipboard.writeText(document.querySelector('#reply').textContent).then(() => 'ok', (e) => 'error ' + e.message);
+  });
   ${selfHandled ? `ed.addEventListener('paste', (e) => {
     e.preventDefault();
     for (const line of e.clipboardData.getData('text/plain').split('\\n')) { const p = document.createElement('p'); p.textContent = line; ed.appendChild(p); }
@@ -76,7 +82,9 @@ const options = new firefox.Options()
   .addArguments('-headless')
   .setAcceptInsecureCerts(true)
   .setPreference('media.volume_scale', '0.0')
-  .setPreference('network.dns.forceResolve', '127.0.0.1');
+  .setPreference('network.dns.forceResolve', '127.0.0.1')
+  // lets the check read the clipboard back without Firefox's paste prompt
+  .setPreference('dom.events.testing.asyncClipboard', true);
 const driver = await new Builder().forBrowser(Browser.FIREFOX).setFirefoxOptions(options).build();
 const run = (body, ...args) => driver.executeScript(body, ...args);
 try {
@@ -118,11 +126,19 @@ try {
     assert.equal(shown.reply, 'Rotate &lt;OPENAI_KEY_1&gt; now', `${host}: the page's nodes are untouched`);
     assert.equal(shown.open || shown.html || shown.text, false, `${host}: the page never holds the real value`);
 
+    // a real click on the page's Copy button: the clipboard gets the real value, the page only an answer (#79)
+    await driver.findElement({ css: '#copy-reply' }).click();
+    await driver.sleep(300);
+    const copy = await run(`return Promise.resolve(window.copyResult).then((r) => navigator.clipboard.readText().then((t) => ({ r, t, answers: window.copyAnswers })));`);
+    assert.equal(copy.r, 'ok', `${host}: the page's copy resolves`);
+    assert.equal(copy.t, `Rotate ${SECRET} now`, `${host}: the Copy button gives the real value`);
+    assert.ok(copy.answers.length === 1 && !copy.answers[0].includes(SECRET), `${host}: the page only learns that PasteShield copied`);
+
     await run(`document.querySelector('pasteshield-notice').shadowRoot.querySelector('button.primary').click();`);
     await driver.sleep(300);
     const original = await text();
     assert.ok(original.includes(SECRET) && !original.includes('<OPENAI_KEY_1>'), `${host}: Paste original restores: ${JSON.stringify(original)}`);
-    console.log(`✓ ${host}: masked on paste, revealed locally, Paste original restores`);
+    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores`);
   }
   console.log('✓ Firefox e2e passed');
 } finally {

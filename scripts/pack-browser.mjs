@@ -16,6 +16,7 @@ export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*
 export const HOST_PERMISSIONS = ['https://api.gumroad.com/*'];
 export const GECKO_ID = 'pasteshield@craftleaf-studio';
 export const TARGETS = ['chromium', 'firefox'];
+export const PAGE_WORLD_JS = 'page-clipboard.js';
 // Store reviewers read a list of brands in the summary as keyword spam (L-0100)
 const BRANDS_RE = /\b(?:ChatGPT|OpenAI|Claude|Anthropic|Gemini|Google|Copilot|Cursor)\b/i;
 const FORBIDDEN_JS = [
@@ -72,6 +73,8 @@ export function audit(m, target, files, version) {
   if (/<all_urls>|\*:\/\/\*\//.test(json)) fail('broad host access');
   for (const h of m.host_permissions || []) if (!HOST_PERMISSIONS.includes(h)) fail(`unexpected host permission ${h}`);
   for (const cs of m.content_scripts) for (const u of cs.matches) if (!CHAT_MATCHES.includes(u)) fail(`unexpected content script match ${u}`);
+  // the page's own world must never load the engine or the vault (#79)
+  for (const cs of m.content_scripts) if (cs.world === 'MAIN' && String(cs.js) !== PAGE_WORLD_JS) fail(`only ${PAGE_WORLD_JS} may run in the page world`);
   for (const ref of referencedFiles(m)) if (!files.has(ref)) fail(`missing ${ref}`);
   // Edge Add-ons offers listing languages only from the package's locales (#65)
   if (!m.default_locale || !files.has(`_locales/${m.default_locale}/messages.json`)) fail('default_locale and its _locales messages.json required');

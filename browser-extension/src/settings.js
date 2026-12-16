@@ -8,6 +8,7 @@
   var DEFAULTS = {
     enabled: true,
     revealReplies: true,
+    restoreCopies: true,
     redactEmails: true,
     redactInternalIps: true,
     entropyDetection: true,
@@ -15,7 +16,7 @@
     customPatterns: [],
     companyDomains: []
   };
-  var FLAGS = ['enabled', 'revealReplies', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
+  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
 
   function cleanList(value) {
     if (!Array.isArray(value)) return [];
@@ -67,12 +68,18 @@
     return text + ' The AI sees placeholders; replies show the real values only on this screen.';
   }
 
+  /** The copy notice (#79): the clipboard got real values, which never left this device. */
+  function describeCopy(count) {
+    return 'Copied with ' + count + (count === 1 ? ' real value' : ' real values') + ' (PasteShield, this device only).';
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
     normalize: normalize,
     toSanitizerOptions: toSanitizerOptions,
     parseLines: parseLines,
-    describeMasking: describeMasking
+    describeMasking: describeMasking,
+    describeCopy: describeCopy
   };
   root.PasteShieldSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

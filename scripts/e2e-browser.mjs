@@ -39,6 +39,12 @@ const editorScript = (selfHandled) => `
     pre.innerHTML = 'export KEY=<span class="token operator">&lt;</span>OPENAI_KEY_<span>1&gt;</span>';
     document.querySelector('#replies').appendChild(pre);
   };
+  // the chat's own Copy button writes through navigator.clipboard (#79); the page records what it learns back
+  window.copyAnswers = [];
+  window.addEventListener('pasteshield:copied', (e) => window.copyAnswers.push(String(e.detail)));
+  document.querySelector('#copy-reply').addEventListener('click', () => {
+    window.copyResult = navigator.clipboard.writeText(document.querySelector('.reply').textContent).then(() => 'ok', (e) => 'error ' + e.message);
+  });
   // the centre of the first placeholder in \`sel\`: what is drawn there
   window.drawnAt = (sel) => {
     const el = document.querySelector(sel); const at = el.textContent.indexOf('<OPENAI_KEY_1>');
@@ -54,7 +60,7 @@ const editorScript = (selfHandled) => `
   };`;
 
 const page = (title, editorHtml, selfHandled) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
-<body><main><div id="replies"></div>${editorHtml}</main><script>${editorScript(selfHandled)}</script></body></html>`;
+<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button>${editorHtml}</main><script>${editorScript(selfHandled)}</script></body></html>`;
 
 const FIXTURES = {
   'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true),
@@ -161,6 +167,21 @@ try {
     const replyText = await p.evaluate(() => document.querySelector('.reply').textContent);
     assert.ok(replyText.includes('<OPENAI_KEY_1>') && replyText.includes('<UNKNOWN_KEY_9>'), `${url}: the page keeps the placeholders`);
 
+    // copying the reply gives the real value of this tab's placeholder, unknown ones unchanged (#79)
+    const copied = `Rotate ${SECRET} today; keep <UNKNOWN_KEY_9> as is.`;
+    await p.evaluate(() => navigator.clipboard.writeText(''));
+    await p.locator('.reply').selectText();
+    await p.keyboard.press('ControlOrMeta+C');
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), copied, `${url}: selection copy has the real value`);
+    await p.evaluate(() => navigator.clipboard.writeText(''));
+    await p.locator('#copy-reply').click();
+    assert.equal(await p.evaluate(() => window.copyResult), 'ok', `${url}: the page's copy resolves`);
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), copied, `${url}: the Copy button gives the real value`);
+    const answers = await p.evaluate(() => window.copyAnswers);
+    assert.ok(answers.length === 1 && !answers[0].includes(SECRET), `${url}: the page only learns that PasteShield copied`);
+    await p.getByRole('status').filter({ hasText: 'Copied with 1 real value' }).waitFor({ timeout: 3000 });
+    assert.equal(await p.evaluate((s) => document.documentElement.outerHTML.includes(s), SECRET), false, `${url}: copying put nothing in the page`);
+
     // the page's own nodes are never replaced, so a framework can remove them; split placeholders are revealed too
     await p.evaluate(() => window.addOwnedReply());
     await p.waitForTimeout(800);
@@ -192,7 +213,7 @@ try {
     }, SECRET, { timeout: 5000 });
     const original = await editorText(p);
     assert.ok(original.includes(DB) && !/<[A-Z_]+_\d+>/.test(original), `${url}: Paste original restores every value`);
-    console.log(`✓ ${url}: masked on paste, revealed locally, Paste original restores`);
+    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, Paste original restores`);
     await p.close();
   }
 

@@ -6,6 +6,9 @@
  * - Replies: placeholders this tab created show their real value in an overlay the extension owns (one closed shadow
  *   root under <html>), drawn over the placeholder's on-screen position. The page's DOM is never changed (#69: React
  *   and other frameworks own those nodes), so the real value is never typed into the page or sent to the site.
+ * - Copy (#79): copying or cutting a selection that holds this tab's placeholders puts the real values on the
+ *   clipboard as plain text; the chat's own Copy buttons reach us from page-clipboard.js (page world), and this script
+ *   writes the clipboard itself, so the real value never enters the page's world.
  * - The vault lives in this tab's memory only. The single network call is the optional Gumroad licence check,
  *   relayed through the background worker, which holds the only host permission for api.gumroad.com.
  */
@@ -21,12 +24,23 @@
   // a placeholder split by a syntax highlighter is matched across the inline pieces of its block (#66)
   var BLOCK_SELECTOR = 'p,li,td,th,dd,dt,h1,h2,h3,h4,h5,h6,blockquote,div,section,article,main,body';
   var GUMROAD_MESSAGE = 'pasteshield:gumroad-verify';
+  var COPY_EVENT = 'pasteshield:copy';
+  var DONE_EVENT = 'pasteshield:copied';
   var NOTICE_MS = 15000;
   var LICENCE_WAIT_MS = 4000;
 
   function isTextField(el) {
     if (el.tagName === 'TEXTAREA') return true;
     return el.tagName === 'INPUT' && /^(?:text|search|url|email|)$/i.test(el.getAttribute('type') || '');
+  }
+
+  function parseDetail(detail) {
+    try {
+      var value = JSON.parse(detail);
+      return value && typeof value === 'object' ? value : null;
+    } catch (_e) {
+      return null;
+    }
   }
 
   function editableFrom(target) {
@@ -213,6 +227,56 @@
       insertText(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
       showNotice(Settings.describeMasking(result, { licenceUnchecked: gated }), target, true);
+    }
+
+    function copyRestores() {
+      return settings.restoreCopies && vault.size() > 0;
+    }
+
+    /** A page cannot fake a user gesture: without one, the page asked for real values on its own. */
+    function userGesture() {
+      var activation = win.navigator.userActivation;
+      return !activation || activation.isActive;
+    }
+
+    function selectedText(target) {
+      if (isTextField(target)) return target.value.slice(target.selectionStart, target.selectionEnd);
+      return String(win.getSelection());
+    }
+
+    function noticeCopied(count) {
+      showNotice(Settings.describeCopy(count), null, false);
+    }
+
+    /** Copy or cut of a selection with this tab's placeholders: the clipboard gets the real values as plain text. */
+    function onCopy(event) {
+      // a script-made copy event carries a DataTransfer the page can read back
+      if (!event.isTrusted || !event.clipboardData || !copyRestores()) return;
+      var result = vault.restore(selectedText(event.target));
+      if (!result.restoredCount) return;
+      event.clipboardData.setData('text/plain', result.restoredText);
+      event.preventDefault();
+      // later listeners could read the clipboard data back during the event
+      event.stopImmediatePropagation();
+      var editable = event.type === 'cut' ? editableFrom(event.target) : null;
+      if (editable && !doc.execCommand('delete', false)) typeInto(editable, '');
+      noticeCopied(result.restoredCount);
+    }
+
+    /** The chat's Copy button (page-clipboard.js): restore, write the clipboard here, tell the page only ok or not. */
+    function onPageCopy(event) {
+      var offer = parseDetail(event.detail);
+      if (!offer || typeof offer.text !== 'string' || !copyRestores() || !userGesture()) return null;
+      var result = vault.restore(offer.text);
+      if (!result.restoredCount) return null;
+      event.preventDefault();
+      var answer = function (ok) {
+        win.dispatchEvent(new win.CustomEvent(DONE_EVENT, { detail: JSON.stringify({ id: offer.id, ok: ok }) }));
+        if (ok) noticeCopied(result.restoredCount);
+        return ok;
+      };
+      return win.navigator.clipboard.writeText(result.restoredText).then(function () { return answer(true); },
+        function () { return answer(false); });
     }
 
     function hasProRules() {
@@ -484,6 +548,9 @@
     }
 
     win.addEventListener('paste', onPaste, true);
+    win.addEventListener('copy', onCopy, true);
+    win.addEventListener('cut', onCopy, true);
+    win.addEventListener(COPY_EVENT, onPageCopy);
     win.addEventListener('online', onOnline);
     win.addEventListener('scroll', scheduleLayout, true);
     win.addEventListener('resize', scheduleLayout);
@@ -509,11 +576,15 @@
       held: function () { return held; },
       licenceUnchecked: function () { return licenceUnchecked; },
       pasteOriginal: pasteOriginal,
+      onPageCopy: onPageCopy,
       typeInto: typeInto,
       applySettings: applySettings,
       relayFetch: relayFetch,
       stop: function () {
         win.removeEventListener('paste', onPaste, true);
+        win.removeEventListener('copy', onCopy, true);
+        win.removeEventListener('cut', onCopy, true);
+        win.removeEventListener(COPY_EVENT, onPageCopy);
         win.removeEventListener('online', onOnline);
         win.removeEventListener('scroll', scheduleLayout, true);
         win.removeEventListener('resize', scheduleLayout);

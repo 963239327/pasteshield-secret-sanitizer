@@ -20,6 +20,7 @@ How it works
 • Works on eight popular AI chat sites, and on no other page.
 • A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
 • When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
+• Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
 • The placeholder list lives in the tab's memory and is gone when you close it.
 • Options: also mask email addresses, private IP addresses and random-looking tokens.
 
@@ -43,7 +44,7 @@ Network: only the optional Pro licence check, a POST to https://api.gumroad.com/
 <!-- amo-privacy-policy -->
 PasteShield privacy policy (CraftLeaf Studio, last updated 2026-12-14). Full text: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
 
-Your secrets stay on your device. Masking runs entirely on your computer. The text you paste, the secrets found in it and their placeholders are never sent to us or to anyone else by PasteShield. The list that maps placeholders to real values lives in the memory of the open tab and is gone when you close it. Real values shown in replies are drawn on your screen only. The chat site receives what is in its input when you send it: the masked text, or the original if you choose Paste original.
+Your secrets stay on your device. Masking runs entirely on your computer. The text you paste, the secrets found in it and their placeholders are never sent to us or to anyone else by PasteShield. The list that maps placeholders to real values lives in the memory of the open tab and is gone when you close it. Real values shown in replies are drawn on your screen only. When you copy a reply, PasteShield writes the real values to your clipboard itself; the chat page never receives them. The chat site receives what is in its input when you send it: the masked text, or the original if you choose Paste original.
 
 What is stored: your switches, your Pro rules (company domains and custom patterns) and, if you enter one, your licence key, in the browser's extension storage on this device. Removing the extension deletes them.
 
@@ -80,6 +81,7 @@ How it works
 • Works in the most popular AI chat sites.
 • A small notice says what was masked and offers Paste original in one click, for the times you really mean to share a value.
 • When a reply mentions a placeholder, the real value is shown in green on your screen only. The page itself keeps the placeholder.
+• Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
 • The placeholder list lives in the tab's memory and is gone when you close it.
 • Options: also mask email addresses, private IP addresses and random-looking tokens.
 
@@ -101,7 +103,7 @@ Keeps the user's settings (which extra types to mask), the optional Pro rules (c
 <!-- /cws-edge-storage-justification -->
 
 <!-- cws-edge-host-justification -->
-The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste and draws real values over placeholders in replies, locally. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
+The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste and draws real values over placeholders in replies, locally, and copies real values when the user copies a reply. A small script in the page's world (page-clipboard.js) passes the text of the page's own Copy buttons to the content script; it holds no real value. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
 <!-- /cws-edge-host-justification -->
 
 <!-- cws-test-instructions (500 characters max) -->

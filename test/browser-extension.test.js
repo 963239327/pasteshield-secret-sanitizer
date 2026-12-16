@@ -620,3 +620,193 @@ test('options: an unreachable Gumroad keeps the key; Firefox asks for consent fi
   assert.equal(odd.$('license-error').textContent, Options.REASONS.invalid);
   await odd.win.happyDOM.close();
 });
+
+var Page = require('../browser-extension/src/page-clipboard.js');
+
+/** A copy or cut event as the browser makes it for the user (a page script cannot set isTrusted). */
+function copyEvent(win, target, type, trusted) {
+  var data = new win.DataTransfer();
+  var e = new win.ClipboardEvent(type || 'copy', { clipboardData: data, bubbles: true, cancelable: true });
+  if (trusted !== false) Object.defineProperty(e, 'isTrusted', { value: true });
+  target.dispatchEvent(e);
+  return { event: e, data: data };
+}
+
+function selectContents(win, el) {
+  var range = win.document.createRange();
+  range.selectNodeContents(el);
+  var sel = win.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/** Two worlds over one happy-dom window: the page's Clipboard and the content script's own navigator.clipboard. */
+function twoWorlds(t, opts) {
+  var calls = { page: [], pageWrite: [], content: [] };
+  function PageClipboard() {}
+  PageClipboard.prototype.writeText = function (text) { calls.page.push(text); return Promise.resolve('page'); };
+  if (!(opts && opts.noWrite)) PageClipboard.prototype.write = function (items) { calls.pageWrite.push(items); return Promise.resolve('page'); };
+  var pageWin = {
+    Clipboard: PageClipboard,
+    CustomEvent: t.win.CustomEvent,
+    addEventListener: t.win.addEventListener.bind(t.win),
+    removeEventListener: t.win.removeEventListener.bind(t.win),
+    dispatchEvent: t.win.dispatchEvent.bind(t.win),
+    setTimeout: t.win.setTimeout.bind(t.win),
+    clearTimeout: t.win.clearTimeout.bind(t.win)
+  };
+  var activation = { isActive: true };
+  var contentClipboard = {
+    fail: false,
+    writeText: function (text) {
+      calls.content.push(text);
+      return contentClipboard.fail ? Promise.reject(new Error('denied')) : Promise.resolve();
+    }
+  };
+  Object.defineProperty(t.win.navigator, 'clipboard', { value: contentClipboard, configurable: true });
+  Object.defineProperty(t.win.navigator, 'userActivation', { value: activation, configurable: true });
+  assert.equal(Page.install(pageWin, opts), true);
+  return { calls: calls, page: new PageClipboard(), activation: activation, contentClipboard: contentClipboard };
+}
+
+function textItem(text, types) {
+  return { types: types || ['text/plain', 'text/html'], getType: function () { return Promise.resolve({ text: function () { return Promise.resolve(text); } }); } };
+}
+
+test('settings: copies restore real values by default; the copy notice counts them (#79)', function () {
+  assert.equal(Settings.normalize({}).restoreCopies, true);
+  assert.equal(Settings.normalize({ restoreCopies: false }).restoreCopies, false);
+  assert.equal(Settings.describeCopy(1), 'Copied with 1 real value (PasteShield, this device only).');
+  assert.equal(Settings.describeCopy(2), 'Copied with 2 real values (PasteShield, this device only).');
+});
+
+test('content: copying or cutting a selection with this tab\'s placeholders copies the real values (#79)', async function () {
+  var t = await startContent('<div id="chat"><p id="reply"></p></div><textarea id="box"></textarea><p id="plain">no tokens</p>');
+  var box = t.doc.getElementById('box');
+  var reply = t.doc.getElementById('reply');
+  selectContents(t.win, reply);
+  assert.equal(copyEvent(t.win, reply).event.defaultPrevented, false, 'empty vault: copy untouched');
+  paste(t.win, box, ENV_TEXT);
+  reply.textContent = 'Use <OPENAI_KEY_1>, not <UNKNOWN_KEY_2>.';
+  selectContents(t.win, reply);
+  var later = 0;
+  reply.addEventListener('copy', function () { later += 1; });
+  var c = copyEvent(t.win, reply);
+  assert.equal(c.event.defaultPrevented, true);
+  assert.equal(c.data.getData('text/plain'), 'Use ' + F.OPENAI_KEY + ', not <UNKNOWN_KEY_2>.');
+  assert.equal(c.data.getData('text/html'), '', 'plain text only: no markup carries the value');
+  assert.equal(later, 0, 'no page listener can read the data back');
+  assert.equal(reply.textContent, 'Use <OPENAI_KEY_1>, not <UNKNOWN_KEY_2>.', 'the page keeps the placeholder');
+  await wait(60);
+  assert.equal(t.cs.notice.status.textContent, 'Copied with 1 real value (PasteShield, this device only).');
+  assert.equal(t.cs.notice.original.hidden, true);
+
+  var fake = copyEvent(t.win, reply, 'copy', false);
+  assert.equal(fake.event.defaultPrevented, false, 'a script-made copy event gets nothing');
+  assert.equal(fake.data.getData('text/plain'), '');
+  var bare = new t.win.Event('copy', { bubbles: true, cancelable: true });
+  Object.defineProperty(bare, 'isTrusted', { value: true });
+  reply.dispatchEvent(bare);
+  assert.equal(bare.defaultPrevented, false, 'no clipboardData');
+  selectContents(t.win, t.doc.getElementById('plain'));
+  assert.equal(copyEvent(t.win, t.doc.getElementById('plain')).event.defaultPrevented, false, 'no known placeholder');
+  selectContents(t.win, reply);
+  assert.equal(copyEvent(t.win, reply, 'cut').event.defaultPrevented, true, 'cut outside an input copies too');
+  assert.equal(reply.textContent, 'Use <OPENAI_KEY_1>, not <UNKNOWN_KEY_2>.', 'and deletes nothing');
+
+  // the masked paste in the input: copy and cut give real values; cut removes the selection
+  box.value = 'A <OPENAI_KEY_1> B';
+  box.setSelectionRange(2, 16);
+  assert.equal(copyEvent(t.win, box).data.getData('text/plain'), F.OPENAI_KEY);
+  assert.equal(copyEvent(t.win, box, 'cut').data.getData('text/plain'), F.OPENAI_KEY);
+  assert.equal(box.value, 'A  B', 'cut without execCommand deletes through the input');
+  var commands = [];
+  t.doc.execCommand = function (name) { commands.push(name); return true; };
+  box.value = '<OPENAI_KEY_1>';
+  box.setSelectionRange(0, 14);
+  copyEvent(t.win, box, 'cut');
+  assert.deepEqual(commands, ['delete'], 'cut deletes as the editor does');
+
+  await t.cs.applySettings({ restoreCopies: false });
+  assert.equal(copyEvent(t.win, box).event.defaultPrevented, false, 'switched off');
+  await done(t);
+});
+
+test('page world: the chat\'s Copy button gets real values written by the content script, never seen by the page (#79)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>');
+  var w = twoWorlds(t, { waitMs: 30 });
+  assert.equal(await w.page.writeText('plain text'), 'page', 'no placeholder: the original call');
+  await w.page.writeText('KEY=<OPENAI_KEY_1>');
+  assert.deepEqual(w.calls.page, ['plain text', 'KEY=<OPENAI_KEY_1>'], 'empty vault: nobody takes the copy');
+
+  paste(t.win, t.doc.getElementById('box'), ENV_TEXT);
+  var done1 = [];
+  t.win.addEventListener(Page.DONE_EVENT, function (e) { done1.push(e.detail); });
+  assert.equal(await w.page.writeText('KEY=<OPENAI_KEY_1> <UNKNOWN_KEY_2>'), undefined);
+  assert.deepEqual(w.calls.content, ['KEY=' + F.OPENAI_KEY + ' <UNKNOWN_KEY_2>'], 'the content script wrote the real value');
+  assert.equal(w.calls.page.length, 2, 'the page\'s own write is skipped');
+  assert.equal(done1.join('').indexOf(F.OPENAI_KEY), -1, 'the page only learns ok');
+  assert.deepEqual(JSON.parse(done1[0]), { id: '2', ok: true });
+  await wait(60);
+  assert.equal(t.cs.notice.status.textContent, 'Copied with 1 real value (PasteShield, this device only).');
+
+  await w.page.writeText('<UNKNOWN_KEY_2>');
+  assert.equal(w.calls.page.pop(), '<UNKNOWN_KEY_2>', 'unknown placeholders: the original call');
+  w.activation.isActive = false;
+  await w.page.writeText('<OPENAI_KEY_1>');
+  assert.equal(w.calls.page.pop(), '<OPENAI_KEY_1>', 'without a user gesture the page gets no real value');
+  w.activation.isActive = true;
+  w.contentClipboard.fail = true;
+  await w.page.writeText('<OPENAI_KEY_1>');
+  assert.equal(w.calls.page.pop(), '<OPENAI_KEY_1>', 'a failed write falls back to the page\'s copy');
+  w.contentClipboard.fail = false;
+
+  // ClipboardItem writes: one item with text/plain is taken; anything else goes through
+  var items = [textItem('x <OPENAI_KEY_1>')];
+  assert.equal(await w.page.write(items), undefined);
+  assert.equal(w.calls.content.pop(), 'x ' + F.OPENAI_KEY);
+  assert.equal(w.calls.pageWrite.length, 0);
+  await w.page.write([textItem('no tokens')]);
+  await w.page.write([textItem('<OPENAI_KEY_1>', ['image/png'])]);
+  await w.page.write([textItem('<OPENAI_KEY_1>'), textItem('<OPENAI_KEY_1>')]);
+  await w.page.write(null);
+  assert.equal(w.calls.pageWrite.length, 4, 'other writes call the original');
+  w.contentClipboard.fail = true;
+  await w.page.write(items);
+  assert.equal(w.calls.pageWrite.length, 5, 'a failed write falls back');
+  w.contentClipboard.fail = false;
+
+  // a lost answer cannot hang the copy; replies for other offers and junk are ignored
+  t.cs.stop();
+  var hold = function (e) { e.preventDefault(); t.win.dispatchEvent(new t.win.CustomEvent(Page.DONE_EVENT, { detail: 'junk' })); t.win.dispatchEvent(new t.win.CustomEvent(Page.DONE_EVENT, { detail: '{"id":"0","ok":true}' })); };
+  t.win.addEventListener(Page.COPY_EVENT, hold);
+  await w.page.writeText('<OPENAI_KEY_1>');
+  assert.equal(w.calls.page.pop(), '<OPENAI_KEY_1>', 'after the bound the page copies as before');
+  t.win.removeEventListener(Page.COPY_EVENT, hold);
+  await t.win.happyDOM.close();
+});
+
+test('page world: installs only where the Clipboard API exists; offers with bad details are ignored (#79)', async function () {
+  assert.equal(Page.install({}), false);
+  assert.equal(Page.install({ Clipboard: { prototype: {} } }), false);
+  assert.equal(Page.parse('1'), null);
+  assert.equal(Page.parse('null'), null);
+  assert.equal(Page.parse('{'), null);
+  var t = await startContent('<textarea id="box"></textarea>');
+  var w = twoWorlds(t, { noWrite: true });
+  assert.equal(typeof w.page.write, 'undefined', 'no write() to wrap');
+  paste(t.win, t.doc.getElementById('box'), ENV_TEXT);
+  ['{', 'null', '{"id":"1"}', '{"id":"1","text":5}'].forEach(function (detail) {
+    var e = new t.win.CustomEvent(Page.COPY_EVENT, { detail: detail, cancelable: true });
+    assert.equal(t.cs.onPageCopy(e), null, detail);
+    assert.equal(e.defaultPrevented, false);
+  });
+  delete t.win.navigator.userActivation;
+  Object.defineProperty(t.win.navigator, 'userActivation', { value: undefined, configurable: true });
+  assert.equal(await w.page.writeText('<OPENAI_KEY_1>'), undefined, 'a browser without userActivation still copies');
+  assert.equal(w.calls.content.pop(), F.OPENAI_KEY);
+  await t.cs.applySettings({ restoreCopies: false });
+  await w.page.writeText('<OPENAI_KEY_1>');
+  assert.equal(w.calls.page.pop(), '<OPENAI_KEY_1>', 'switched off');
+  await done(t);
+});
