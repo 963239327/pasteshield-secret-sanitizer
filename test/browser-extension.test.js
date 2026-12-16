@@ -841,6 +841,26 @@ function texts(files) {
   return Promise.all(Array.prototype.map.call(files, function (f) { return f.text(); }));
 }
 
+test('content: in Firefox the transfers the page reads are made by the page, so it can read their items (#80)', async function () {
+  var win = page('<div id="zone"></div><div id="ed" contenteditable="true"></div>');
+  dragSupport(win);
+  var made = 0;
+  win.wrappedJSObject = { DataTransfer: function () { made += 1; return new win.DataTransfer(); } };
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  await cs.ready;
+  var t = { win: win, doc: win.document, cs: cs };
+  var got = [];
+  t.doc.getElementById('zone').addEventListener('drop', function (ev) { got.push(ev.dataTransfer.files[0]); ev.preventDefault(); });
+  t.doc.getElementById('ed').addEventListener('drop', function (ev) { got.push(ev.dataTransfer.getData('text/plain')); ev.preventDefault(); });
+  drop(win, t.doc.getElementById('zone'), transfer(win, [new win.File([ENV_TEXT], '.env')]));
+  await wait(20);
+  drop(win, t.doc.getElementById('ed'), transfer(win, [], F.OPENAI_KEY));
+  assert.equal(made, 2, 'the masked file drop and the masked text drop');
+  assert.match(await got[0].text(), /<OPENAI_KEY_1>/);
+  assert.equal(got[1], '<OPENAI_KEY_1>');
+  await done(t);
+});
+
 test('settings: drops and attachments are masked by default; the attach notice names the files (#80)', function () {
   assert.equal(Settings.normalize({}).maskFiles, true);
   assert.equal(Settings.normalize({ maskFiles: false }).maskFiles, false);

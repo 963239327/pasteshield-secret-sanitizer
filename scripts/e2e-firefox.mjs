@@ -4,7 +4,7 @@
  * Firefox through selenium-webdriver (geckodriver comes from Selenium Manager) and checks, on local fixtures served on
  * each chat site's real host name (network.dns.forceResolve sends every host to 127.0.0.1, so nothing leaves the
  * machine), that a paste is masked, a reply shows the real value without the page holding it, the page's Copy button
- * copies the real value (#79) and "Paste original" puts the values back. The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
+ * copies the real value (#79), "Paste original" puts the values back and picked or dropped .env files reach the page masked (#80). The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
  *
  * Firefox: FIREFOX_BIN, else the newest under ~/.cache/redacstep-firefox (npx @puppeteer/browsers install firefox@stable
  * --path ~/.cache/redacstep-firefox). Run it through the shared heavy lock: ~/.cache/oog-wt/heavy.sh npm run e2e:firefox
@@ -38,8 +38,17 @@ const EDITORS = {
 function fixture(host) {
   const [editor, selfHandled] = EDITORS[host];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${host} fixture</title></head>
-<body><div id="replies"></div><button id="copy-reply" type="button">Copy</button>${editor}<script>
+<body><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editor}<script>
   const ed = document.querySelector('[data-editor]');
+  // an uploader that reads what its file input and drop zone get (#80)
+  window.attached = [];
+  const keep = (files) => Promise.all([...files].map((f) => f.text().then((t) => ({ name: f.name, type: f.type, text: t }))))
+    .then((list) => window.attached.push(list));
+  document.querySelector('#attach').addEventListener('change', (e) => keep(e.target.files));
+  const zone = document.querySelector('#dropzone');
+  zone.addEventListener('dragover', (e) => e.preventDefault());
+  zone.addEventListener('drop', (e) => { e.preventDefault(); keep(e.dataTransfer.files); });
+  ed.addEventListener('drop', (e) => { e.preventDefault(); window.droppedText = e.dataTransfer.getData('text/plain'); });
   // the chat's own Copy button (#79); the page records what PasteShield tells it
   window.copyAnswers = [];
   window.addEventListener('pasteshield:copied', (e) => window.copyAnswers.push(String(e.detail)));
@@ -68,6 +77,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-ff-'));
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=chatgpt.com',
   '-addext', `subjectAltName=${HOSTS.map((h) => `DNS:${h}`).join(',')}`,
   '-keyout', path.join(tmp, 'key.pem'), '-out', path.join(tmp, 'cert.pem')], { stdio: 'ignore' });
+fs.writeFileSync(path.join(tmp, '.env'), ENV);
+fs.writeFileSync(path.join(tmp, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 const server = https.createServer({ key: fs.readFileSync(path.join(tmp, 'key.pem')), cert: fs.readFileSync(path.join(tmp, 'cert.pem')) },
   (req, res) => {
     const host = String(req.headers.host).split(':')[0];
@@ -138,7 +149,30 @@ try {
     await driver.sleep(300);
     const original = await text();
     assert.ok(original.includes(SECRET) && !original.includes('<OPENAI_KEY_1>'), `${host}: Paste original restores: ${JSON.stringify(original)}`);
-    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores`);
+
+    // a picked .env (geckodriver sets the input's files like the file chooser) and a dropped one reach the page masked (#80)
+    await driver.findElement({ css: '#attach' }).sendKeys([path.join(tmp, '.env'), path.join(tmp, 'shot.png')].join('\n'));
+    const attached = (n) => driver.wait(async () => (await run('return window.attached.length;')) >= n, 5000, `${host}: ${n} uploads`)
+      .then(() => run('return window.attached[arguments[0] - 1];', n));
+    let got = await attached(1);
+    assert.deepEqual(got.map((f) => f.name), ['.env', 'shot.png'], `${host}: the page gets both files`);
+    assert.ok(got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: the picked .env is masked`);
+    assert.equal(got[1].type, 'image/png', `${host}: the image goes as it is`);
+    // the live region gets its text a moment after it appears
+    await driver.wait(async () => /in \.env/.test(await run(`return document.querySelector('pasteshield-notice').shadowRoot.querySelector('[role=status]').textContent;`)),
+      3000, `${host}: the notice names the file`);
+    await run(`document.querySelector('pasteshield-notice').shadowRoot.querySelector('button.primary').click();`);
+    got = await attached(2);
+    assert.ok(got[0].text.includes(SECRET), `${host}: Attach original gives the file picked`);
+    await run(`const data = new DataTransfer(); data.items.add(new File([arguments[0]], 'app.env', { type: 'text/plain' }));
+      document.querySelector('#dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
+    got = await attached(3);
+    assert.ok(got[0].name === 'app.env' && got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: a dropped file is masked`);
+    await run(`const data = new DataTransfer(); data.setData('text/plain', arguments[0]);
+      document.querySelector('[data-editor]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
+    const droppedText = await run('return window.droppedText;');
+    assert.ok(droppedText.includes('<OPENAI_KEY_1>') && !droppedText.includes(SECRET), `${host}: dropped text reaches the editor masked: ${JSON.stringify(droppedText)}`);
+    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files and dropped text masked`);
   }
   console.log('✓ Firefox e2e passed');
 } finally {

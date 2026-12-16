@@ -74,6 +74,9 @@
     var Settings = env.settings;
     var doc = env.document;
     var win = env.window;
+    // Gecko keeps who added each DataTransfer item and hides a content script's items from the page: transfers the page
+    // reads are made through the page's own window (Firefox's wrappedJSObject), so their items are the page's
+    var pageWin = win.wrappedJSObject || win;
     var ext = env.ext;
     var timers = win;
     var vault = core.createVault();
@@ -315,7 +318,7 @@
     }
 
     function transferOf(files) {
-      var data = new win.DataTransfer();
+      var data = new pageWin.DataTransfer();
       files.forEach(function (file) { data.items.add(file); });
       return data;
     }
@@ -366,7 +369,7 @@
       if (!result.changed) return null;
       event.preventDefault();
       event.stopImmediatePropagation();
-      var data = new win.DataTransfer();
+      var data = new pageWin.DataTransfer();
       data.setData('text/plain', result.sanitizedText);
       if (!redispatchDrop(event.target, data, { x: event.clientX, y: event.clientY })) typeInto(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };

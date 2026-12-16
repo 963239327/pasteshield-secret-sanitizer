@@ -4,6 +4,8 @@
  * Loads dist/browser/chromium unpacked in muted headless Chromium (--headless=new, --mute-audio), serves local
  * fixtures of each supported chat page on its real URL (Playwright routes; every DNS lookup is blocked, so no
  * request leaves the machine) and pastes a sample .env into each chat input like a user (clipboard + Ctrl/Cmd+V).
+ * Files (#80): a generic input and drop zone on every host, and the ChatGPT, Gemini and Perplexity uploaders as probed
+ * on the live sites, fed through the browser's file chooser and a trusted desktop drop of a real file (CDP).
  *
  *   node scripts/e2e-browser.mjs      (run through ~/.cache/oog-wt/heavy.sh on the studio Mac)
  */
@@ -67,16 +69,50 @@ const editorScript = (selfHandled) => `
     return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).tagName;
   };`;
 
-const page = (title, editorHtml, selfHandled) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
-<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editorHtml}</main><script>${editorScript(selfHandled)}</script></body></html>`;
+// The hosts' own uploaders as probed on the live sites (2026-12-16, #80): every file input is in the page and hidden,
+// opened by the host's button; the page reads what it gets in its own listeners. hostKeep records it.
+const hostKeep = `window.hostFiles = [];
+  const hostKeep = (how, files) => Promise.all([...files].map((f) => f.text().then((t) => ({ name: f.name, type: f.type, text: t }))))
+    .then((list) => window.hostFiles.push({ how, list }));
+  const hostInput = document.querySelector('#host-file');
+  document.querySelector('#host-attach').addEventListener('click', () => hostInput.click());`;
+const UPLOADERS = {
+  // ChatGPT: React reads e.target.files in one change listener on #web-mobile-root; a document listener takes drops
+  chatgpt: [`<div id="web-mobile-root"><form data-mobile-composer><button id="host-attach" type="button" aria-label="Add photos and files">+</button>
+    <input id="host-file" type="file" multiple style="display:none"><div id="host-drop">Ask anything</div></form></div>`, `${hostKeep}
+    document.querySelector('#web-mobile-root').addEventListener('change', (e) => { if (e.target.type === 'file') hostKeep('pick', e.target.files); });
+    document.addEventListener('dragover', (e) => e.preventDefault());
+    document.addEventListener('drop', (e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); hostKeep('drop', e.dataTransfer.files); });`],
+  // Gemini (Angular): a change listener on the input itself; one document capture listener hands a drop to its component
+  gemini: [`<chat-app><button id="host-attach" type="button" aria-label="Upload files">+</button><input id="host-file" type="file" multiple hidden>
+    <div id="host-drop">Enter a prompt</div></chat-app>`, `${hostKeep}
+    hostInput.addEventListener('change', () => hostKeep('pick', hostInput.files));
+    document.querySelector('chat-app').onHostDrop = (e) => { e.preventDefault(); hostKeep('drop', e.dataTransfer.files); };
+    document.addEventListener('dragover', (e) => e.preventDefault());
+    document.addEventListener('drop', (e) => { for (let el = e.target; el; el = el.parentElement) if (el.onHostDrop) return el.onHostDrop(e); }, true);`],
+  // Perplexity (React): change on #root; a document listener reads dataTransfer.items once per drop
+  perplexity: [`<div id="root"><button id="host-attach" type="button" aria-label="Add files">+</button><input id="host-file" type="file" multiple hidden>
+    <div id="host-drop">Ask anything</div></div>`, `${hostKeep}
+    document.querySelector('#root').addEventListener('change', (e) => { if (e.target.type === 'file') hostKeep('pick', e.target.files); });
+    const seen = new WeakSet();
+    document.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+    document.addEventListener('drop', (e) => {
+      const t = e.dataTransfer; if (!t.types.includes('Files')) return; e.preventDefault();
+      if (seen.has(e) || !t.items.length) return; seen.add(e);
+      hostKeep('drop', [...t.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()));
+    });`]
+};
+
+const page = (title, editorHtml, selfHandled, uploader) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
+<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editorHtml}${uploader ? UPLOADERS[uploader][0] : ''}</main><script>${editorScript(selfHandled)}${uploader ? UPLOADERS[uploader][1] : ''}</script></body></html>`;
 
 const FIXTURES = {
-  'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true),
+  'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true, 'chatgpt'),
   'https://chat.openai.com/': page('ChatGPT legacy fixture', '<textarea id="prompt" aria-label="Message" data-editor></textarea>', false),
   'https://claude.ai/new': page('Claude fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Write your prompt" data-editor></div>', true),
-  'https://gemini.google.com/app': page('Gemini fixture', '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt" data-editor></div></rich-textarea>', false),
+  'https://gemini.google.com/app': page('Gemini fixture', '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt" data-editor></div></rich-textarea>', false, 'gemini'),
   'https://copilot.microsoft.com/': page('Copilot fixture', '<textarea id="userInput" placeholder="Message Copilot" aria-label="Message Copilot" data-editor></textarea>', false),
-  'https://www.perplexity.ai/': page('Perplexity fixture', '<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" aria-label="Ask anything" data-editor></div>', true),
+  'https://www.perplexity.ai/': page('Perplexity fixture', '<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" aria-label="Ask anything" data-editor></div>', true, 'perplexity'),
   'https://chat.deepseek.com/': page('DeepSeek fixture', '<textarea id="chat-input" placeholder="Message DeepSeek" aria-label="Message DeepSeek" data-editor></textarea>', false),
   'https://grok.com/': page('Grok fixture', '<div class="tiptap ProseMirror" contenteditable="true" aria-label="Ask Grok anything" data-editor></div>', true),
   'https://chat.mistral.ai/chat': page('Le Chat fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Ask Le Chat" data-editor></div>', true)
@@ -97,6 +133,10 @@ const { results } = build();
 const chromiumBuild = results.find((r) => r.target === 'chromium');
 assert.deepEqual(chromiumBuild.problems, []);
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-e2e-'));
+const filesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-files-'));
+fs.writeFileSync(path.join(filesDir, '.env'), ENV);
+fs.writeFileSync(path.join(filesDir, 'deploy.env'), ENV);
+fs.writeFileSync(path.join(filesDir, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 const errors = [];
 let context;
 try {
@@ -212,6 +252,31 @@ try {
     assert.ok(picked.name === 'app.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_1>'), `${url}: a dropped file is masked`);
     await p.getByRole('button', { name: 'Dismiss' }).click();
 
+    // the host's own uploader, through the browser's file chooser and a desktop drop of a real file (CDP) (#80)
+    const host = Object.keys(UPLOADERS).find((k) => html.includes(UPLOADERS[k][0]));
+    if (host) {
+      await p.evaluate(() => { window.hostFiles.length = 0; });
+      const chooser = p.waitForEvent('filechooser');
+      await p.locator('#host-attach').click();
+      await (await chooser).setFiles([path.join(filesDir, '.env'), path.join(filesDir, 'shot.png')]);
+      await p.waitForFunction(() => window.hostFiles.length === 1, null, { timeout: 5000 });
+      let [got] = await p.evaluate(() => window.hostFiles);
+      assert.deepEqual([got.how, ...got.list.map((f) => f.name)], ['pick', '.env', 'shot.png'], `${url}: the ${host} uploader gets both picked files`);
+      assert.ok(got.list[0].text.includes('<OPENAI_KEY_1>') && !got.list[0].text.includes(SECRET), `${url}: the ${host} uploader gets the masked .env`);
+      await p.getByRole('status').filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
+      await p.getByRole('button', { name: 'Dismiss' }).click();
+      const box = await p.locator('#host-drop').boundingBox();
+      const drag = { x: box.x + box.width / 2, y: box.y + box.height / 2, data: { items: [], files: [path.join(filesDir, 'deploy.env')], dragOperationsMask: 1 } };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...drag });
+      await p.waitForFunction(() => window.hostFiles.length === 2, null, { timeout: 5000 });
+      await p.waitForTimeout(300);
+      const drops = await p.evaluate(() => window.hostFiles.slice(1));
+      assert.equal(drops.length, 1, `${url}: the ${host} uploader gets one drop`);
+      assert.ok(drops[0].how === 'drop' && drops[0].list[0].name === 'deploy.env' && drops[0].list[0].text.includes('<OPENAI_KEY_1>')
+        && !drops[0].list[0].text.includes(SECRET), `${url}: the ${host} uploader gets the dropped file masked`);
+      await p.getByRole('button', { name: 'Dismiss' }).click();
+    }
+
     // the page's own nodes are never replaced, so a framework can remove them; split placeholders are revealed too
     await p.evaluate(() => window.addOwnedReply());
     await p.waitForTimeout(800);
@@ -243,7 +308,7 @@ try {
     }, SECRET, { timeout: 5000 });
     const original = await editorText(p);
     assert.ok(original.includes(DB) && !/<[A-Z_]+_\d+>/.test(original), `${url}: Paste original restores every value`);
-    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, files masked, Paste original restores`);
+    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, files masked${host ? ` (also by the ${host} uploader: chooser and desktop drop)` : ''}, Paste original restores`);
     await p.close();
   }
 
@@ -267,4 +332,5 @@ try {
 } finally {
   if (context) await context.close();
   fs.rmSync(userDataDir, { recursive: true, force: true });
+  fs.rmSync(filesDir, { recursive: true, force: true });
 }
