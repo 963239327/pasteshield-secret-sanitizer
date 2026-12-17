@@ -93,8 +93,71 @@
     ENV_SECRET: 'HIGH',
     COMPANY_DOMAIN: 'HIGH',
     INTERNAL_IP: 'MEDIUM',
-    EMAIL: 'MEDIUM'
+    EMAIL: 'MEDIUM',
+    CARD_NUMBER: 'HIGH',
+    IBAN: 'HIGH',
+    SSN: 'HIGH',
+    PHONE: 'MEDIUM'
   };
+
+  // Personal data (#90): every rule is checked beyond its shape, so ids, versions and order numbers stay readable.
+  function luhnValid(digits) {
+    var sum = 0;
+    for (var i = digits.length - 1, dbl = false; i >= 0; i--, dbl = !dbl) {
+      var d = digits.charCodeAt(i) - 48;
+      if (dbl) d = d > 4 ? d * 2 - 9 : d * 2;
+      sum += d;
+    }
+    return sum % 10 === 0;
+  }
+
+  // Issuer ranges and lengths: Visa, Mastercard, Amex, Discover, UnionPay, JCB, Diners.
+  function isCardNumber(digits) {
+    var n = digits.length;
+    var p2 = Number(digits.slice(0, 2));
+    var p3 = Number(digits.slice(0, 3));
+    var p4 = Number(digits.slice(0, 4));
+    var issued =
+      (digits.charAt(0) === '4' && (n === 13 || n === 16 || n === 19)) ||
+      (((p2 >= 51 && p2 <= 55) || (p4 >= 2221 && p4 <= 2720)) && n === 16) ||
+      ((p2 === 34 || p2 === 37) && n === 15) ||
+      ((p4 === 6011 || p2 === 65 || (p3 >= 644 && p3 <= 649) || p2 === 62 || (p4 >= 3528 && p4 <= 3589)) && n >= 16) ||
+      ((p2 === 36 || p2 === 38 || p2 === 39 || (p3 >= 300 && p3 <= 305)) && n >= 14);
+    return issued && luhnValid(digits);
+  }
+
+  var IBAN_LENGTHS = {
+    AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29, BY: 28, CH: 21, CR: 22, CY: 28,
+    CZ: 24, DE: 22, DK: 18, DO: 28, EE: 20, EG: 29, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22, GE: 22, GI: 23, GL: 18,
+    GR: 27, GT: 28, HR: 21, HU: 28, IE: 22, IL: 23, IQ: 23, IS: 26, IT: 27, JO: 30, KW: 30, KZ: 20, LB: 28, LC: 32,
+    LI: 21, LT: 20, LU: 20, LV: 21, MC: 27, MD: 24, ME: 22, MK: 19, MR: 27, MT: 31, MU: 30, NL: 18, NO: 15, PK: 24,
+    PL: 28, PS: 29, PT: 25, QA: 29, RO: 24, RS: 22, SA: 24, SC: 31, SE: 24, SI: 19, SK: 24, SM: 27, ST: 25, SV: 28,
+    TL: 23, TN: 24, TR: 26, UA: 29, VA: 22, VG: 24, XK: 20
+  };
+
+  // ISO 13616: the country's length, then mod 97 of the rearranged number is 1.
+  function isIban(compact) {
+    if (IBAN_LENGTHS[compact.slice(0, 2)] !== compact.length) return false;
+    var moved = compact.slice(4) + compact.slice(0, 4);
+    var rest = 0;
+    for (var i = 0; i < moved.length; i++) {
+      var val = parseInt(moved.charAt(i), 36);
+      rest = (val > 9 ? rest * 100 + val : rest * 10 + val) % 97;
+    }
+    return rest === 1;
+  }
+
+  // The SSA never issues area 000, 666 or 900-999, group 00 or serial 0000.
+  function isSsn(area, group, serial) {
+    return area !== '000' && area !== '666' && area.charAt(0) !== '9' && group !== '00' && serial !== '0000';
+  }
+
+  // A match must not continue a longer word, number, path or version on either side.
+  function standsAlone(whole, offset, length) {
+    var before = whole.charAt(offset - 1);
+    var after = whole.slice(offset + length, offset + length + 2);
+    return !/[\w.\/+-]/.test(before) && !/^(?:\w|[.,\/-]\w)/.test(after);
+  }
 
   function normalizeLicenseKey(raw) {
     return String(raw || '').trim();
@@ -809,6 +872,41 @@
       });
     }
 
+    // 8b. Card numbers, IBANs and US Social Security numbers, each validated by its checksum or ranges (#90)
+    if (options.redactPersonalData !== false) {
+      text = text.replace(/\d(?:[ -]?\d){12,18}/g, function (full, offset, whole) {
+        var sep = full.replace(/\d/g, '').charAt(0);
+        // no separators, or the same one between groups (4111 1111 1111 1111, 3782-822463-10005)
+        if (sep && full.split(sep).join('').replace(/\d/g, '')) return full;
+        // the run may go on into an expiry date or a CVC: drop trailing groups until a card stands alone
+        var groups = full.split(sep || /(?!)/);
+        for (var k = groups.length; k > 0; k--) {
+          var card = groups.slice(0, k).join(sep);
+          if (standsAlone(whole, offset, card.length) && isCardNumber(card.replace(/\D/g, ''))) {
+            return recordMatch('CARD_NUMBER', card) + full.slice(card.length);
+          }
+        }
+        return full;
+      });
+      text = text.replace(/[A-Z]{2}\d{2}(?:(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?|[A-Z0-9]{11,28})/g, function (full, offset, whole) {
+        if (!standsAlone(whole, offset, full.length) || !isIban(full.replace(/ /g, ''))) return full;
+        return recordMatch('IBAN', full);
+      });
+      text = text.replace(/(\d{3})-(\d{2})-(\d{4})/g, function (full, area, group, serial, offset, whole) {
+        if (!standsAlone(whole, offset, full.length) || !isSsn(area, group, serial)) return full;
+        return recordMatch('SSN', full);
+      });
+    }
+
+    // 8c. Phone numbers, off by default: international +CC numbers and US (NNN) NNN-NNNN, never bare digit runs
+    if (options.redactPhones === true) {
+      text = text.replace(/\+\d{1,3}(?:[ .-]?\(\d{1,4}\))?(?:[ .-]?\d{2,4}){2,5}|\(\d{3}\) ?\d{3}[ .-]\d{4}/g, function (full, offset, whole) {
+        var digits = full.replace(/\D/g, '').length;
+        if (digits < 8 || digits > 15 || !standsAlone(whole, offset, full.length)) return full;
+        return recordMatch('PHONE', full);
+      });
+    }
+
     // 9. Pro Custom Regex & Company Domain Rules (gated by verified Pro license)
     var proActive = this.isPro(options.licenseKey);
     var requestedCustomRules =
@@ -1231,6 +1329,8 @@
       redactEmails: typeof obj.redactEmails === 'boolean' ? obj.redactEmails : undefined,
       redactInternalIps: typeof obj.redactInternalIps === 'boolean' ? obj.redactInternalIps : undefined,
       entropy: typeof obj.entropy === 'boolean' ? obj.entropy : undefined,
+      redactPersonalData: typeof obj.redactPersonalData === 'boolean' ? obj.redactPersonalData : undefined,
+      redactPhones: typeof obj.redactPhones === 'boolean' ? obj.redactPhones : undefined,
       blockPreCommitOnSecret: obj.blockPreCommitOnSecret !== false,
       companyDomains: domains,
       customPatterns: patterns

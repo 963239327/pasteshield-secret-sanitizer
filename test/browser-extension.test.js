@@ -105,7 +105,8 @@ test('settings: normalize fills defaults, keeps typed values and drops junk', fu
   assert.equal('other' in s, false);
   assert.equal(Settings.normalize({ licenseKey: 5 }).licenseKey, '');
   assert.deepEqual(Settings.toSanitizerOptions({ redactEmails: false }), {
-    redactEmails: false, redactInternalIps: true, entropyDetection: true, customPatterns: [], companyDomains: []
+    redactEmails: false, redactInternalIps: true, entropyDetection: true, redactPersonalData: true, redactPhones: false,
+    customPatterns: [], companyDomains: []
   });
   assert.deepEqual(Settings.parseLines(' a \r\n\nb\n'), ['a', 'b']);
   assert.deepEqual(Settings.parseLines(undefined), []);

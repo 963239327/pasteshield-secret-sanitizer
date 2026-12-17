@@ -172,6 +172,16 @@ test.describe('JSON-RPC protocol', function () {
 var ENTROPY_LINE = require('./helpers/entropy-corpus').SECRETS[4].line;
 
 test.describe('sanitize_snippet and restore_snippet', function () {
+  test('personal data (#90): cards on and phones off by default, both switchable per call', async function () {
+    await session(async function (io) {
+      io.call(1, 'sanitize_snippet', { text: 'card 4111111111111111 tel +44 20 7946 0958' });
+      io.call(2, 'sanitize_snippet', { text: 'card 4111111111111111 tel +44 20 7946 0958', redactPersonalData: false, redactPhones: true });
+      var replies = await io.replies(2);
+      assert.equal(toolPayload(replies[0]).sanitizedText, 'card <CARD_NUMBER_1> tel +44 20 7946 0958');
+      assert.equal(toolPayload(replies[1]).sanitizedText, 'card 4111111111111111 tel <PHONE_1>');
+    });
+  });
+
   test('redact into the session vault and restore from it', async function () {
     await session(async function (io) {
       io.call(1, 'sanitize_snippet', { text: 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nowner ' + F.EMAIL + ' at 10.1.2.3' });

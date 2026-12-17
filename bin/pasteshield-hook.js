@@ -117,6 +117,8 @@ function sanitizeOptions(opts) {
     redactEmails: opts.redactEmails,
     redactInternalIps: opts.redactInternalIps,
     entropyDetection: opts.entropyDetection,
+    redactPersonalData: opts.redactPersonalData,
+    redactPhones: opts.redactPhones,
     companyDomains: opts.companyDomains,
     customPatterns: opts.customPatterns
   };

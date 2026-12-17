@@ -264,6 +264,16 @@
           "default": true,
           "description": "Also redact random-looking keys with no known prefix (20+ characters in a quoted string or after name= / name:) as <ENV_SECRET_N>. Turn off if it hides values the AI needs to read. A .pasteshield.json \"entropy\" value wins."
         },
+        "pasteshield.redactPersonalData": {
+          "type": "boolean",
+          "default": true,
+          "description": "Redact card numbers, IBANs and US Social Security numbers that pass their checksum or range checks into <CARD_NUMBER_N>, <IBAN_N> and <SSN_N>. A .pasteshield.json \"redactPersonalData\" value wins."
+        },
+        "pasteshield.redactPhones": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also redact phone numbers (+CC international and US (NNN) NNN-NNNN) into <PHONE_N>. A .pasteshield.json \"redactPhones\" value wins."
+        },
         "pasteshield.showNotificationSummary": {
           "type": "boolean",
           "default": true,

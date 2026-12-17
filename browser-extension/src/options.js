@@ -5,7 +5,8 @@
 (function (root) {
   'use strict';
 
-  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
+  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection',
+    'redactPersonalData', 'redactPhones'];
   var REASONS = {
     empty: 'Paste your licence key first.',
     invalid: 'Gumroad does not know this key for PasteShield Pro or CraftLeaf All-Access. Check that you copied all of it.',

@@ -37,6 +37,8 @@ var TOOLS = [
         redactEmails: { type: 'boolean', description: 'Redact email addresses (default true).' },
         redactInternalIps: { type: 'boolean', description: 'Redact RFC1918/CGNAT internal IPv4 addresses (default true).' },
         entropyDetection: { type: 'boolean', description: 'Redact random-looking keys with no known prefix (default true).' },
+        redactPersonalData: { type: 'boolean', description: 'Redact checksum-valid card numbers, IBANs and US Social Security numbers (default true).' },
+        redactPhones: { type: 'boolean', description: 'Redact phone numbers: +CC international and US (NNN) NNN-NNNN (default false).' },
         companyDomains: { type: 'array', items: { type: 'string' }, description: '[Pro] Internal company domains to redact.' },
         customPatterns: { type: 'array', items: { type: 'string' }, description: '[Pro] Custom regex rules ("LABEL::pattern" or domain strings).' },
         licenseKey: { type: 'string', description: '[Optional Pro] Gumroad license key (or set $PASTESHIELD_LICENSE).' }
@@ -242,6 +244,8 @@ async function handleToolCall(params) {
       redactEmails: args.redactEmails !== false,
       redactInternalIps: args.redactInternalIps !== false,
       entropyDetection: args.entropyDetection !== false,
+      redactPersonalData: args.redactPersonalData !== false,
+      redactPhones: args.redactPhones === true,
       companyDomains: Array.isArray(args.companyDomains) ? args.companyDomains : [],
       customPatterns: Array.isArray(args.customPatterns) ? args.customPatterns : []
     });
@@ -282,6 +286,7 @@ async function handleToolCall(params) {
     var scanOpts = {
       redactEmails: false,
       redactInternalIps: false,
+      redactPersonalData: false,
       companyDomains: Array.isArray(args.companyDomains) ? args.companyDomains : [],
       customPatterns: Array.isArray(args.customPatterns) ? args.customPatterns : []
     };

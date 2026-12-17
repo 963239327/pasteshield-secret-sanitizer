@@ -55,6 +55,8 @@ function printHelp() {
     '  --no-emails          Keep email addresses unredacted',
     '  --no-ips             Keep RFC1918 / Tailscale private IPv4s unredacted',
     '  --no-entropy         Keep random-looking keys with no known prefix unredacted',
+    '  --no-personal-data   Keep card numbers, IBANs and US Social Security numbers unredacted',
+    '  --phones             Also redact phone numbers (+CC international and US (NNN) NNN-NNNN)',
     '  --domain <suffix>    [Pro] Redact internal company domains (e.g. corp.acme.internal)',
     '  --pattern <RULE>     [Pro] Custom regex rule formatted as NAME::regex',
     '  --license <KEY>      [Pro] Gumroad License Key for PasteShield Pro or All-Access (or $PASTESHIELD_LICENSE)',
@@ -80,6 +82,8 @@ function parseArgs(argv) {
     redactEmails: true,
     redactInternalIps: true,
     entropyDetection: true,
+    redactPersonalData: true,
+    redactPhones: false,
     companyDomains: [],
     customPatterns: [],
     policyPath: '',
@@ -110,6 +114,10 @@ function parseArgs(argv) {
       opts.redactInternalIps = false;
     } else if (arg === '--no-entropy') {
       opts.entropyDetection = false;
+    } else if (arg === '--no-personal-data') {
+      opts.redactPersonalData = false;
+    } else if (arg === '--phones') {
+      opts.redactPhones = true;
     } else if (arg === '--git-diff') {
       opts.gitDiff = true;
     } else if (arg === '--vault' && i + 1 < argv.length) {
@@ -277,6 +285,12 @@ function applyRepoPolicy(opts) {
   if (parsed.entropy === false) {
     opts.entropyDetection = false;
   }
+  if (parsed.redactPersonalData === false) {
+    opts.redactPersonalData = false;
+  }
+  if (parsed.redactPhones === true) {
+    opts.redactPhones = true;
+  }
   for (var i = 0; i < parsed.companyDomains.length; i++) {
     if (opts.companyDomains.indexOf(parsed.companyDomains[i]) === -1) {
       opts.companyDomains.push(parsed.companyDomains[i]);
@@ -393,6 +407,8 @@ async function runSanitize(opts) {
     redactEmails: opts.redactEmails,
     redactInternalIps: opts.redactInternalIps,
     entropyDetection: opts.entropyDetection,
+    redactPersonalData: opts.redactPersonalData,
+    redactPhones: opts.redactPhones,
     companyDomains: opts.companyDomains,
     customPatterns: opts.customPatterns
   });
@@ -484,6 +500,8 @@ async function runScan(opts) {
       redactEmails: opts.redactEmails,
       redactInternalIps: opts.redactInternalIps,
       entropyDetection: opts.entropyDetection,
+      redactPersonalData: opts.redactPersonalData,
+      redactPhones: opts.redactPhones,
       companyDomains: opts.companyDomains,
       customPatterns: opts.customPatterns
     });
@@ -507,7 +525,9 @@ async function runScan(opts) {
       var lineRes = scanVault.sanitize(rawLine, {
         redactEmails: opts.redactEmails,
         redactInternalIps: opts.redactInternalIps,
-        entropyDetection: opts.entropyDetection
+        entropyDetection: opts.entropyDetection,
+        redactPersonalData: opts.redactPersonalData,
+        redactPhones: opts.redactPhones
       });
       if (lineRes.totalRedactions > 0) {
         for (var p = 0; p < lineRes.placeholdersUsed.length; p++) {
@@ -584,6 +604,8 @@ async function runPack(opts) {
     redactEmails: opts.redactEmails,
     redactInternalIps: opts.redactInternalIps,
     entropyDetection: opts.entropyDetection,
+    redactPersonalData: opts.redactPersonalData,
+    redactPhones: opts.redactPhones,
     companyDomains: opts.companyDomains,
     customPatterns: opts.customPatterns
   });

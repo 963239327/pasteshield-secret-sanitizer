@@ -75,6 +75,8 @@ function getSanitizerOptions(vault) {
     redactEmails: policy && typeof policy.redactEmails === 'boolean' ? policy.redactEmails : cfg.get('redactEmails', true),
     redactInternalIps: policy && typeof policy.redactInternalIps === 'boolean' ? policy.redactInternalIps : cfg.get('redactInternalIps', true),
     entropyDetection: policy && typeof policy.entropy === 'boolean' ? policy.entropy : cfg.get('entropyDetection', true),
+    redactPersonalData: policy && typeof policy.redactPersonalData === 'boolean' ? policy.redactPersonalData : cfg.get('redactPersonalData', true),
+    redactPhones: policy && typeof policy.redactPhones === 'boolean' ? policy.redactPhones : cfg.get('redactPhones', false),
     customPatterns: customPatterns,
     companyDomains: companyDomains,
     licenseKey: vault.licenseStatus && vault.licenseStatus.valid ? vault.licenseStatus.key : ''

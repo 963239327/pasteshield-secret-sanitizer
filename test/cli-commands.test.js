@@ -54,6 +54,8 @@ test.describe('parseArgs', function () {
       redactEmails: true,
       redactInternalIps: true,
       entropyDetection: true,
+      redactPersonalData: true,
+      redactPhones: false,
       companyDomains: [],
       customPatterns: [],
       policyPath: '',
@@ -69,7 +71,7 @@ test.describe('parseArgs', function () {
 
   test('reads every flag', function () {
     assert.deepEqual(cli.parseArgs([
-      'sanitize', 'in.txt', '--vault', 'v.json', '--no-emails', '--no-ips', '--no-entropy', '--domain', 'a.example', '--domain', 'b.example',
+      'sanitize', 'in.txt', '--vault', 'v.json', '--no-emails', '--no-ips', '--no-entropy', '--no-personal-data', '--phones', '--domain', 'a.example', '--domain', 'b.example',
       '--pattern', 'T::T\\d', '--policy', 'p.json', '--install-hook', '--license', 'KEY-1', '--git-diff', '--json', '-q', 'extra'
     ]), {
       command: 'sanitize',
@@ -78,6 +80,8 @@ test.describe('parseArgs', function () {
       redactEmails: false,
       redactInternalIps: false,
       entropyDetection: false,
+      redactPersonalData: false,
+      redactPhones: true,
       companyDomains: ['a.example', 'b.example'],
       customPatterns: ['T::T\\d'],
       policyPath: 'p.json',
@@ -208,6 +212,8 @@ test.describe('team policy', function () {
       redactEmails: false,
       redactInternalIps: false,
       entropy: false,
+      redactPersonalData: false,
+      redactPhones: true,
       companyDomains: ['corp.example', 'acme.internal'],
       customPatterns: ['T::T\\d']
     }));
@@ -217,6 +223,8 @@ test.describe('team policy', function () {
     assert.equal(o.redactEmails, false);
     assert.equal(o.redactInternalIps, false);
     assert.equal(o.entropyDetection, false);
+    assert.equal(o.redactPersonalData, false);
+    assert.equal(o.redactPhones, true);
     assert.deepEqual(o.companyDomains, ['corp.example', 'acme.internal'], 'domains are not duplicated');
     assert.deepEqual(o.customPatterns, ['T::T\\d']);
   });
@@ -236,6 +244,8 @@ test.describe('team policy', function () {
     assert.equal(o2.redactEmails, true);
     assert.equal(o2.redactInternalIps, true);
     assert.equal(o2.entropyDetection, true);
+    assert.equal(o2.redactPersonalData, true);
+    assert.equal(o2.redactPhones, false);
     assert.deepEqual(o2.companyDomains, ['x.example']);
   });
 

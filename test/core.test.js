@@ -1293,6 +1293,8 @@ test.describe('parsePolicyConfig', function () {
       redactEmails: false,
       redactInternalIps: true,
       entropy: undefined,
+      redactPersonalData: false,
+      redactPhones: true,
       blockPreCommitOnSecret: false,
       companyDomains: [' corp.example ', '', null, 'acme.internal'],
       customPatterns: ['T::T\\d', { name: 'X', pattern: 'X\\d' }]
@@ -1303,6 +1305,8 @@ test.describe('parsePolicyConfig', function () {
       redactEmails: false,
       redactInternalIps: true,
       entropy: undefined,
+      redactPersonalData: false,
+      redactPhones: true,
       blockPreCommitOnSecret: false,
       companyDomains: ['corp.example', 'acme.internal'],
       customPatterns: policy.customPatterns
@@ -1320,6 +1324,8 @@ test.describe('parsePolicyConfig', function () {
       redactEmails: undefined,
       redactInternalIps: undefined,
       entropy: undefined,
+      redactPersonalData: undefined,
+      redactPhones: undefined,
       blockPreCommitOnSecret: true,
       companyDomains: [],
       customPatterns: []
@@ -1656,5 +1662,71 @@ test.describe('entropy detection of keys with no known prefix (#24)', function (
     assert.equal(Core.parsePolicyConfig('{"entropy": false}').entropy, false);
     assert.equal(Core.parsePolicyConfig('{"entropy": "no"}').entropy, undefined);
     assert.equal(Core.parsePolicyConfig('[]').entropy, undefined);
+  });
+});
+
+test.describe('personal data (#90)', function () {
+  function clean(text, options) {
+    var vault = Core.createVault();
+    var res = vault.sanitize(text, Object.assign({ redactEmails: false, entropyDetection: false }, options));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, text, 'restores');
+    res.entries = vault.entries();
+    return res;
+  }
+
+  test('masks test card numbers of every issuer, bare or grouped, and keeps an expiry or CVC after them', function () {
+    var cards = ['4222000000006', '4111111111111111', '4111000000000000001', '5555555555554444', '2223000000000007',
+      '378282246310005', '6011111111111117', '6500000000000002', '6440000000000005', '6200000000000000000',
+      '3530000000000003', '38000000000006', '39000000000005', '30000000000004', '36000000000008'];
+    cards.forEach(function (card) {
+      assert.equal(clean('card ' + card + '.', {}).sanitizedText, 'card <CARD_NUMBER_1>.', card);
+    });
+    var res = clean('pay 4111 1111 1111 1111 12 28 or 3782-822463-10005, cvc 123', {});
+    assert.equal(res.sanitizedText, 'pay <CARD_NUMBER_1> 12 28 or <CARD_NUMBER_2>, cvc 123');
+    assert.equal(res.entries.find(function (r) { return r.category === 'CARD_NUMBER'; }).severity, 'HIGH');
+  });
+
+  test('leaves Luhn-invalid numbers, unknown issuers, wrong lengths, mixed separators, ids and timestamps', function () {
+    var keep = ['4111111111111112', '1234000000000006', '411100000000001', '5555000000000000008', '3700000000000007',
+      '601100000000001', '3600000000004', '4111 1111-1111 1111', 'order_4111111111111111', '4111111111111111x',
+      'v1.4111111111111111', 'ts 1734450000000 and 17344500000001', '2026-12-17 13:03:00', '4111111111111111.5'];
+    keep.forEach(function (text) {
+      assert.equal(clean(text, {}).sanitizedText, text, text);
+    });
+  });
+
+  test('masks valid IBANs, compact or in print groups, and leaves bad checksums, lengths and words', function () {
+    var res = clean('to DE89370400440532013000 or GB82 WEST 1234 5698 7654 32 (FR1420041010050500013M02606)', {});
+    assert.equal(res.sanitizedText, 'to <IBAN_1> or <IBAN_2> (<IBAN_3>)');
+    ['DE89370400440532013001', 'DE8937040044053201300', 'XX89370400440532013000', 'ID DE89370400440532013000X', 'ABDE89370400440532013000']
+      .forEach(function (text) { assert.equal(clean(text, {}).sanitizedText, text, text); });
+  });
+
+  test('masks US Social Security numbers and leaves numbers the SSA never issues', function () {
+    assert.equal(clean('SSN 078-05-1120.', {}).sanitizedText, 'SSN <SSN_1>.');
+    ['000-12-3456', '666-12-3456', '912-12-3456', '123-00-4567', '123-45-0000', 'x123-45-6789', '123-45-6789-1']
+      .forEach(function (text) { assert.equal(clean(text, {}).sanitizedText, text, text); });
+  });
+
+  test('can be turned off', function () {
+    var text = '4111111111111111 DE89370400440532013000 078-05-1120';
+    assert.equal(clean(text, { redactPersonalData: false }).sanitizedText, text);
+  });
+
+  test('phone numbers stay unless asked for, then international and US numbers are masked', function () {
+    var text = 'call +1 (415) 555-2671, +44 20 7946 0958, +49-30-901820 or (212) 555-0199';
+    assert.equal(clean(text, {}).sanitizedText, text);
+    var res = clean(text, { redactPhones: true });
+    assert.equal(res.sanitizedText, 'call <PHONE_1>, <PHONE_2>, <PHONE_3> or <PHONE_4>');
+    assert.equal(res.entries.find(function (r) { return r.category === 'PHONE'; }).severity, 'MEDIUM');
+    ['+1 23 45', '+123 4567 8901 2345 6789', 'a+44 20 7946 0958', 'f(212) 555-0199']
+      .forEach(function (other) { assert.equal(clean(other, { redactPhones: true }).sanitizedText, other, other); });
+  });
+
+  test('a team policy sets both switches', function () {
+    var parsed = Core.parsePolicyConfig('{"redactPersonalData": false, "redactPhones": true}');
+    assert.equal(parsed.redactPersonalData, false);
+    assert.equal(parsed.redactPhones, true);
+    assert.equal(Core.parsePolicyConfig('{"redactPhones": "yes"}').redactPhones, undefined);
   });
 });

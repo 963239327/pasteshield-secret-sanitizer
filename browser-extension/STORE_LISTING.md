@@ -23,7 +23,8 @@ How it works
 • Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
 • Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
-• Options: also mask email addresses, private IP addresses and random-looking tokens.
+• Also masks card numbers, IBANs and US Social Security numbers.
+• Options: also mask email addresses, private IP addresses, phone numbers and random-looking tokens.
 
 Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
@@ -85,7 +86,8 @@ How it works
 • Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
 • Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
-• Options: also mask email addresses, private IP addresses and random-looking tokens.
+• Also masks card numbers, IBANs and US Social Security numbers.
+• Options: also mask email addresses, private IP addresses, phone numbers and random-looking tokens.
 
 Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.

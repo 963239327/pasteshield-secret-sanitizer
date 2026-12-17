@@ -737,6 +737,20 @@ test('entropy detection (#24): on by default, off with the setting, and the work
   assert.equal(policy.vscode.clipboard.text, 'export MAPBOX=<ENV_SECRET_1>');
 });
 
+test('personal data (#90): cards masked and phones kept by default; settings and the workspace policy switch them', async function () {
+  var text = 'card 4111111111111111 tel +44 20 7946 0958';
+  var on = await start({ editor: fv.createEditor(text) });
+  await on.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(on.vscode.clipboard.text, 'card <CARD_NUMBER_1> tel +44 20 7946 0958');
+  var flipped = await start({ config: { redactPersonalData: false, redactPhones: true }, editor: fv.createEditor(text) });
+  await flipped.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(flipped.vscode.clipboard.text, 'card 4111111111111111 tel <PHONE_1>');
+  var dir = folder('pii-policy', { '.pasteshield.json': '{"redactPersonalData": true, "redactPhones": false}' });
+  var policy = await start({ workspaceFolders: [{ uri: uri(dir) }], config: { redactPersonalData: false, redactPhones: true }, editor: fv.createEditor(text) });
+  await policy.vscode.run('pasteshield.copySanitizedSelection');
+  assert.equal(policy.vscode.clipboard.text, 'card <CARD_NUMBER_1> tel +44 20 7946 0958');
+});
+
 test.describe('@pasteshield chat participant (#25)', function () {
   var FOOTER = '\n\n---\nPasteShield: ';
 

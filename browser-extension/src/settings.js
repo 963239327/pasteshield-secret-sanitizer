@@ -13,11 +13,14 @@
     redactEmails: true,
     redactInternalIps: true,
     entropyDetection: true,
+    redactPersonalData: true,
+    redactPhones: false,
     licenseKey: '',
     customPatterns: [],
     companyDomains: []
   };
-  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection'];
+  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection',
+    'redactPersonalData', 'redactPhones'];
 
   function cleanList(value) {
     if (!Array.isArray(value)) return [];
@@ -44,6 +47,8 @@
       redactEmails: s.redactEmails,
       redactInternalIps: s.redactInternalIps,
       entropyDetection: s.entropyDetection,
+      redactPersonalData: s.redactPersonalData,
+      redactPhones: s.redactPhones,
       customPatterns: s.customPatterns,
       companyDomains: s.companyDomains
     };
