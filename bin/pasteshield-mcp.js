@@ -58,7 +58,7 @@ var TOOLS = [
   },
   {
     name: 'audit_workspace_secrets',
-    description: 'Scan a file or directory inside the workspace root (the server\'s folder or $PASTESHIELD_WORKSPACE_ROOT) for exposed credentials and return ONLY masked previews (never raw secret values). Supports Pro companyDomains and customPatterns when unlocked with a Gumroad license.',
+    description: 'List where credentials sit in a file or directory inside the workspace root (the server\'s folder or $PASTESHIELD_WORKSPACE_ROOT), including gitignored and never-committed files such as .env that commit and push scanners never see, and return ONLY masked previews (never raw secret values), so the agent knows which files hold secrets without reading them. companyDomains and customPatterns apply with a PasteShield Pro license key.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -165,13 +165,20 @@ function settleResponse(msg) {
 /**
  * The workspace root every file tool is confined to: $PASTESHIELD_WORKSPACE_ROOT, else the server's
  * folder unless that is the filesystem root or PasteShield's own folder (a plugin host's default), else
- * the client's first workspace folder (MCP roots). A host variable left unexpanded counts as unset.
+ * the Copilot CLI session's folder ($COPILOT_SESSION_CWD: Copilot starts plugin servers in the plugin's
+ * folder and asks for no roots, #87), else the client's first workspace folder (MCP roots). A host
+ * variable left unexpanded counts as unset.
  */
 async function workspaceRoot(tool) {
   var fromEnv = String(process.env.PASTESHIELD_WORKSPACE_ROOT || '');
   if (fromEnv.indexOf('${') !== -1) fromEnv = '';
   var root = path.resolve(fromEnv || process.cwd());
   var usable = path.dirname(root) !== root && (fromEnv || realOrSelf(root) !== realOrSelf(PACKAGE_ROOT));
+  var hostDir = String(process.env.COPILOT_SESSION_CWD || '');
+  if (!usable && !fromEnv && path.isAbsolute(hostDir) && path.dirname(path.resolve(hostDir)) !== path.resolve(hostDir) &&
+      realOrSelf(hostDir) !== realOrSelf(PACKAGE_ROOT)) {
+    return path.resolve(hostDir);
+  }
   if (!usable && !fromEnv && client.roots) {
     if (!client.rootDirs) client.rootDirs = await requestClientRoots();
     var first = client.rootDirs && client.rootDirs.length ? path.resolve(client.rootDirs[0]) : '';
@@ -307,8 +314,7 @@ async function handleToolCall(params) {
           skipped: walk.skipped,
           findingsCount: findings.length,
           proActive: auditVault.isPro(),
-          findings: findings.slice(0, 100),
-          proUpgradeNote: 'Get PasteShield VS Code / Open VSX extension or Pro custom corporate domain rules at https://963239327.github.io/craftleaf-studio/extensions/pasteshield/'
+          findings: findings.slice(0, 100)
         }, null, 2)
       }]
     };

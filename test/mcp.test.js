@@ -20,6 +20,7 @@ var VERSION = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'package.json'), 'utf
 
 delete process.env.PASTESHIELD_LICENSE; // the developer's own key must never change test results
 process.env.PASTESHIELD_WORKSPACE_ROOT = SCRATCH; // restore_snippet writes its files here
+delete process.env.COPILOT_SESSION_CWD; // set when the tests run inside a Copilot CLI session
 
 /** Splits stdout into JSON-RPC messages, newline-delimited or Content-Length framed (byte lengths). */
 function parseMessages(text) {
@@ -305,6 +306,45 @@ test.describe('sanitize_snippet and restore_snippet', function () {
     assert.deepEqual(fs.readdirSync(h.ROOT).filter(function (f) { return /^[a-d]\.txt$/.test(f); }), []);
   });
 
+  test('started in its own folder by Copilot CLI, it uses the session folder ($COPILOT_SESSION_CWD, #87)', async function () {
+    var root = fs.mkdtempSync(path.join(SCRATCH, 'copilot-session-'));
+    fs.writeFileSync(path.join(root, '.env'), 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\n');
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined, COPILOT_SESSION_CWD: root }, async function () {
+      await h.withReplaced(process, 'cwd', function () { return h.ROOT; }, async function () {
+        await session(async function (io) {
+          io.send({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { capabilities: { roots: { listChanged: true } } } });
+          io.call(1, 'restore_snippet', { text: 'k', outputPath: 'k.txt' });
+          io.call(2, 'audit_workspace_secrets', {});
+          var replies = await io.replies(3);
+          assert.equal(toolPayload(replies[1]).writtenTo, 'k.txt');
+          assert.equal(toolPayload(replies[2]).findingsCount, 1);
+          assert.ok(!io.raw().includes('roots/list'), 'the session folder answers before MCP roots');
+        });
+      });
+    });
+    assert.equal(fs.readFileSync(path.join(root, 'k.txt'), 'utf8'), 'k');
+    var refused = [h.ROOT, path.parse(root).root, 'relative/dir', '${COPILOT_SESSION_CWD}'];
+    for (var i = 0; i < refused.length; i++) {
+      await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined, COPILOT_SESSION_CWD: refused[i] }, async function () {
+        await h.withReplaced(process, 'cwd', function () { return h.ROOT; }, async function () {
+          await session(async function (io) {
+            io.call(1, 'restore_snippet', { text: 'x', outputPath: 'x.txt' });
+            assert.match((await io.replies(1))[0].error.message, /needs a workspace root/);
+          });
+        });
+      });
+    }
+    await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: undefined, COPILOT_SESSION_CWD: path.join(root, 'elsewhere') }, async function () {
+      await h.withReplaced(process, 'cwd', function () { return root; }, async function () {
+        await session(async function (io) {
+          io.call(1, 'restore_snippet', { text: 'w', outputPath: 'w.txt' });
+          assert.equal(toolPayload((await io.replies(1))[0]).writtenTo, 'w.txt', 'a usable server folder wins');
+        });
+      });
+    });
+    assert.equal(fs.readFileSync(path.join(root, 'w.txt'), 'utf8'), 'w');
+  });
+
   test('a host variable left unexpanded in PASTESHIELD_WORKSPACE_ROOT counts as unset', async function () {
     var root = fs.mkdtempSync(path.join(SCRATCH, 'unexpanded-'));
     await h.withEnv({ PASTESHIELD_WORKSPACE_ROOT: '${workspaceFolder}' }, async function () {
@@ -394,7 +434,8 @@ test.describe('audit_workspace_secrets', function () {
         placeholder: '<OPENAI_KEY_1>'
       }]);
       assert.equal(audit.findingsCount, 1);
-      assert.match(audit.proUpgradeNote, /extensions\/pasteshield\//);
+      assert.equal('proUpgradeNote' in audit, false, 'tool output carries no upgrade prompt (#86)');
+      assert.doesNotMatch(reply.result.content[0].text, /gumroad|craftleaf-studio|upgrade/i);
       assert.ok(!reply.result.content[0].text.includes(F.OPENAI_KEY), 'raw secrets never leave the server');
     });
   });

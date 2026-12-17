@@ -137,9 +137,9 @@ Run PasteShield as a **zero-dependency local stdio MCP Server** (`sanitize_snipp
   }
 }
 ```
-`restore_snippet` takes `text` and an `outputPath` and writes the restored code to that file inside the workspace root (the server's working directory, or `PASTESHIELD_WORKSPACE_ROOT`). Its result only reports the file and the placeholder count: real secret values never go back to the model, and paths outside the root are refused.
+`restore_snippet` takes `text` and an `outputPath` and writes the restored code to that file inside the workspace root (the server's working directory, or `PASTESHIELD_WORKSPACE_ROOT`; in the Copilot CLI plugin, the session's folder). Its result only reports the file and the placeholder count: real secret values never go back to the model, and paths outside the root are refused.
 
-`audit_workspace_secrets` reads only inside the same root: `targetPath` (relative or absolute) must lie under it, symlinks that lead outside are skipped, and unreadable files or folders are counted in `skipped` instead of failing the audit.
+`audit_workspace_secrets` lists where secrets sit in the workspace, including gitignored and never-committed files such as `.env` that commit and push scanners (GitHub secret scanning, session-end hooks) never see, with masked previews only, so the agent knows which files hold secrets without reading them. It reads only inside the same root: `targetPath` (relative or absolute) must lie under it, symlinks that lead outside are skipped, and unreadable files or folders are counted in `skipped` instead of failing the audit.
 
 Also installable in 1 click from the [**Official Visual Studio Marketplace**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) and [**Verified Open VSX Registry (Cursor / Windsurf / VSCodium)**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer).
 
