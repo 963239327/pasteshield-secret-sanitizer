@@ -14,22 +14,141 @@
     network_error: 'Could not reach api.gumroad.com. A company network may block it. Your key is kept; try again later. Free masking keeps working.',
     no_consent: 'Pro needs your permission to send the licence key to Gumroad for the check.'
   };
+  var SITE_REASONS = {
+    empty: 'Type the address of the AI chat site first.',
+    invalid: 'That is not a web address PasteShield can protect. Use the address in your browser bar, such as https://ai.example.com.',
+    built_in: 'PasteShield already protects this site.',
+    duplicate: 'This site is already in your list.',
+    no_pro: 'Your own AI sites need PasteShield Pro or CraftLeaf All-Access. Activate your licence key above first.',
+    denied: 'The browser did not give PasteShield access to this site, so nothing was added.',
+    failed: 'The browser could not set PasteShield up on this site. Remove it and add it again.'
+  };
 
   function init(env) {
     var doc = env.document;
     var ext = env.ext;
     var core = env.core;
     var Settings = env.settings;
+    var Sites = env.sites;
     var vault = core.createVault();
     var $ = function (id) { return doc.getElementById(id); };
     var keyInput = $('licenseKey');
     var status = $('license-status');
     var error = $('license-error');
     var saved = $('saved');
+    var siteInput = $('siteInput');
+    var siteList = $('siteList');
+    var current = Settings.normalize({});
+    var verified = { key: '', result: null };
 
     function say(okText, errText) {
       status.textContent = okText;
       error.textContent = errText;
+    }
+
+    function saySites(okText, errText) {
+      $('sites-status').textContent = okText;
+      $('sites-error').textContent = errText;
+    }
+
+    /** One row per site; `granted` lists the sites the browser still lets PasteShield into. */
+    function renderSites(granted) {
+      siteList.textContent = '';
+      current.customSites.forEach(function (pattern) {
+        var li = doc.createElement('li');
+        var name = doc.createElement('code');
+        name.textContent = pattern.slice(0, -2);
+        li.appendChild(name);
+        if (granted.indexOf(pattern) === -1) {
+          var off = doc.createElement('span');
+          off.textContent = 'off: no access or no Pro licence';
+          li.appendChild(off);
+        }
+        var remove = doc.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', 'Remove ' + name.textContent);
+        remove.addEventListener('click', function () { removeSite(pattern); });
+        li.appendChild(remove);
+        siteList.appendChild(li);
+      });
+    }
+
+    /** Registers the stored sites again: all of them with a licence key, none without. Resolves to null on failure. */
+    function syncSites() {
+      return Sites.sync(ext, current.licenseKey ? current.customSites : []).catch(function () { return null; }).then(function (granted) {
+        renderSites(granted || []);
+        return granted;
+      });
+    }
+
+    function consentGranted() {
+      if (!ext.runtime.getManifest().browser_specific_settings) return Promise.resolve(true);
+      return ext.permissions.contains({ data_collection: ['authenticationInfo'] });
+    }
+
+    /** The saved key's Pro check, once per page unless Gumroad could not be reached. */
+    function checkPro(key) {
+      if (verified.key === key) return Promise.resolve(verified.result);
+      return consentGranted().then(function (ok) {
+        return ok ? vault.verifyGumroadLicense(key) : { valid: false, reason: 'no_consent' };
+      }).then(function (result) {
+        if (result.reason !== 'network_error') verified = { key: key, result: result };
+        return result;
+      });
+    }
+
+    function addSite() {
+      var site = Sites.parse(siteInput.value);
+      if (site.error) {
+        saySites('', SITE_REASONS[site.error]);
+        return Promise.resolve(false);
+      }
+      if (current.customSites.indexOf(site.pattern) !== -1) {
+        saySites('', SITE_REASONS.duplicate);
+        return Promise.resolve(false);
+      }
+      if (!current.licenseKey) {
+        saySites('', SITE_REASONS.no_pro);
+        return Promise.resolve(false);
+      }
+      // the browser asks only from the click itself, before anything awaits
+      var granted = ext.permissions.request({ origins: [site.pattern] });
+      saySites('Adding ' + site.origin + '…', '');
+      return Promise.all([granted, checkPro(current.licenseKey)]).then(function (r) {
+        // an unreachable Gumroad is not a wrong key (#68): the site is added and its tabs check the key again
+        if (!r[1].valid && r[1].reason !== 'network_error') {
+          return (r[0] ? ext.permissions.remove({ origins: [site.pattern] }) : Promise.resolve()).then(function () {
+            saySites('', SITE_REASONS.no_pro);
+            return false;
+          });
+        }
+        if (!r[0]) {
+          saySites('', SITE_REASONS.denied);
+          return false;
+        }
+        current.customSites = current.customSites.concat(site.pattern);
+        return ext.storage.local.set({ customSites: current.customSites }).then(syncSites).then(function (covered) {
+          if (!covered || covered.indexOf(site.pattern) === -1) {
+            saySites('', SITE_REASONS.failed);
+            return false;
+          }
+          siteInput.value = '';
+          saySites('PasteShield now protects ' + site.origin + '. Reload its open tabs.', '');
+          return true;
+        });
+      });
+    }
+
+    function removeSite(pattern) {
+      current.customSites = current.customSites.filter(function (p) { return p !== pattern; });
+      return ext.storage.local.set({ customSites: current.customSites }).then(syncSites).then(function () {
+        return ext.permissions.remove({ origins: [pattern] });
+      }).then(function () {
+        saySites('Removed ' + pattern.slice(0, -2) + '.', '');
+      }).catch(function () {
+        saySites('', SITE_REASONS.failed);
+      });
     }
 
     function render(s) {
@@ -70,7 +189,9 @@
         return vault.verifyGumroadLicense(key);
       }).then(function (result) {
         if (result.valid) {
-          return ext.storage.local.set({ licenseKey: key }).then(function () {
+          verified = { key: key, result: result };
+          current.licenseKey = key;
+          return ext.storage.local.set({ licenseKey: key }).then(syncSites).then(function () {
             say(result.tier === 'all-access' ? 'CraftLeaf All-Access is active: Pro rules apply in every open AI chat tab.' :
               'PasteShield Pro is active: Pro rules apply in every open AI chat tab.', '');
             return result;
@@ -85,36 +206,43 @@
     function removeKey() {
       keyInput.value = '';
       vault.deactivateLicense();
-      return ext.storage.local.set({ licenseKey: '' }).then(function () { say('Licence key removed.', ''); });
+      current.licenseKey = '';
+      return ext.storage.local.set({ licenseKey: '' }).then(syncSites).then(function () { say('Licence key removed.', ''); });
     }
 
     var form = doc.querySelector('main');
     form.addEventListener('change', function (event) {
-      if (event.target !== keyInput) save();
+      if (event.target !== keyInput && event.target !== siteInput) save();
     });
     $('activate').addEventListener('click', function () { activate(); });
     $('remove').addEventListener('click', function () { removeKey(); });
+    $('addSite').addEventListener('click', function () { addSite(); });
+    siteInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') addSite();
+    });
 
     var ready = ext.storage.local.get(null).then(function (raw) {
       var s = Settings.normalize(raw);
+      current = s;
       render(s);
       if (s.licenseKey) say('A licence key is saved. Click Activate to check it again.', '');
-      return s;
+      return syncSites().then(function () { return s; });
     });
-    return { ready: ready, activate: activate, removeKey: removeKey, save: save, collect: collect };
+    return { ready: ready, activate: activate, removeKey: removeKey, save: save, collect: collect, addSite: addSite, removeSite: removeSite };
   }
 
-  var api = { init: init, REASONS: REASONS };
+  var api = { init: init, REASONS: REASONS, SITE_REASONS: SITE_REASONS };
   root.PasteShieldOptions = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  /* node:coverage ignore next 9 */ // runs only on the extension's options page; the e2e opens it in Chromium
+  /* node:coverage ignore next 10 */ // runs only on the extension's options page; the e2e opens it in Chromium
   } else {
     root.PasteShieldOptions.instance = init({
       document: document,
       ext: typeof browser !== 'undefined' ? browser : chrome,
       core: root.PasteShieldCore,
-      settings: root.PasteShieldSettings
+      settings: root.PasteShieldSettings,
+      sites: root.PasteShieldSites
     });
   }
 })(globalThis);

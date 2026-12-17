@@ -53,9 +53,24 @@
     <p id="license-error" role="alert"></p>
     <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options" target="_blank" rel="noopener">Get PasteShield Pro</a></p>
   </section>
+
+  <section aria-labelledby="sites-title">
+    <h2 id="sites-title">Your AI sites (Pro)</h2>
+    <p class="muted">With Pro, PasteShield also works on AI chats it does not know yet, such as your company's own AI portal or a chat you host yourself. Your browser asks you once for access to each site you add; no other site gets access. Activate your licence key above first.</p>
+    <label for="siteInput">Address of an AI chat site, for example https://ai.example.com</label>
+    <div class="row">
+      <input id="siteInput" type="text" inputmode="url" autocomplete="off" spellcheck="false">
+      <button id="addSite" type="button">Add site</button>
+    </div>
+    <ul id="siteList" aria-label="Your AI sites"></ul>
+    <p id="sites-status" role="status"></p>
+    <p id="sites-error" role="alert"></p>
+    <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options&amp;utm_content=browser_custom_site" target="_blank" rel="noopener">Get PasteShield Pro for your own AI sites</a></p>
+  </section>
 </main>
 <script src="sanitizer-core.js"></script>
 <script src="settings.js"></script>
+<script src="custom-sites.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

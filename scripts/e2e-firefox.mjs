@@ -32,7 +32,9 @@ const EDITORS = {
   'www.perplexity.ai': ['<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" data-editor></div>', true],
   'chat.deepseek.com': ['<textarea id="chat-input" aria-label="Message DeepSeek" data-editor></textarea>', false],
   'grok.com': ['<div class="tiptap ProseMirror" contenteditable="true" data-editor></div>', true],
-  'chat.mistral.ai': ['<div class="ProseMirror" contenteditable="true" data-editor></div>', true]
+  'chat.mistral.ai': ['<div class="ProseMirror" contenteditable="true" data-editor></div>', true],
+  // Pro: an AI site the user adds (#89)
+  'ai.example.test': ['<textarea id="msg" aria-label="Message" data-editor></textarea>', false]
 };
 
 function fixture(host) {
@@ -75,8 +77,17 @@ const { results } = build();
 const ff = results.find((r) => r.target === 'firefox');
 assert.deepEqual(ff.problems, []);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-ff-'));
+// #89: a headless run cannot answer the browser's prompts, so the copy installed here also holds access to the test AI site
+// and the licence-check consent; every other file is the shipped package. Gumroad resolves to this machine (unreachable),
+// so the add and the paste take the fail-open path (#68) and no key leaves the machine.
+const extDir = path.join(tmp, 'ext');
+fs.cpSync(ff.dir, extDir, { recursive: true });
+const testManifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+testManifest.host_permissions.push('https://ai.example.test/*');
+testManifest.browser_specific_settings.gecko.data_collection_permissions.required = ['authenticationInfo'];
+fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify(testManifest, null, 2));
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=chatgpt.com',
-  '-addext', `subjectAltName=${HOSTS.map((h) => `DNS:${h}`).join(',')}`,
+  '-addext', `subjectAltName=${Object.keys(EDITORS).map((h) => `DNS:${h}`).join(',')}`,
   '-keyout', path.join(tmp, 'key.pem'), '-out', path.join(tmp, 'cert.pem')], { stdio: 'ignore' });
 fs.writeFileSync(path.join(tmp, '.env'), ENV);
 fs.writeFileSync(path.join(tmp, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -101,10 +112,11 @@ const driver = await new Builder().forBrowser(Browser.FIREFOX).setFirefoxOptions
 const run = (body, ...args) => driver.executeScript(body, ...args);
 try {
   const version = (await driver.getCapabilities()).getBrowserVersion();
-  const id = await driver.installAddon(ff.zip, true);
+  const id = await driver.installAddon(extDir, true);
   assert.equal(id, GECKO_ID);
   // the settings page opens in the current tab on install; navigating before it lands races into a privileged context
   await driver.wait(async () => /^moz-extension:\/\/[^/]+\/options\.html$/.test(await driver.getCurrentUrl()), 10000, 'settings page did not open on install');
+  const optionsUrl = await driver.getCurrentUrl();
   console.log(`✓ Firefox ${version}: the packed build installs as ${id} and opens its settings`);
   for (const host of HOSTS) {
     await driver.get(`https://${host}:${port}/`);
@@ -181,6 +193,25 @@ try {
     assert.ok(got[0].name === 'id_rsa' && got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: a pasted file is masked`);
     console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files (picked, dropped, pasted) and dropped text masked`);
   }
+
+  // Pro (#89): an added AI site gets both scripts registered (the page-world one too) and a paste there is masked
+  await run('return browser.storage.local.set({ licenseKey: arguments[0] });', 'TESTKEY-1234-ABCD-5678');
+  await driver.get(optionsUrl);
+  await driver.findElement({ css: '#siteInput' }).sendKeys('ai.example.test');
+  await driver.findElement({ css: '#addSite' }).click();
+  await driver.wait(async () => /now protects https:\/\/ai\.example\.test/.test(await run(`return document.querySelector('#sites-status').textContent;`)),
+    10000, 'own site was not added: ' + await run(`return document.querySelector('#sites-error').textContent;`));
+  const registered = await run('return browser.scripting.getRegisteredContentScripts().then((l) => l.map((r) => [r.id, r.matches, r.world]));');
+  assert.deepEqual(registered.sort(), [['pasteshield-custom-sites', ['https://ai.example.test/*'], 'ISOLATED'],
+    ['pasteshield-custom-sites-page', ['https://ai.example.test/*'], 'MAIN']]);
+  await driver.get(`https://ai.example.test:${port}/`);
+  await driver.sleep(800);
+  await run(`const ed = document.querySelector('[data-editor]'); ed.focus();
+    ed.dispatchEvent(new ClipboardEvent('paste', { dataType: 'text/plain', data: arguments[0], bubbles: true, cancelable: true }));`, ENV);
+  await driver.wait(async () => (await run('return document.querySelector("[data-editor]").value;')).includes('<OPENAI_KEY_1>'), 8000, 'own site: paste not masked');
+  assert.ok(!(await run('return document.querySelector("[data-editor]").value;')).includes(SECRET), 'own site: the key never reaches the input');
+  assert.equal(await run('return /\\[native code\\]/.test(String(Clipboard.prototype.writeText));'), false, 'own site: the page-world copy script runs');
+  console.log('✓ Pro own AI site: added in settings, both scripts registered, paste masked there');
   console.log('✓ Firefox e2e passed');
 } finally {
   await driver.quit();

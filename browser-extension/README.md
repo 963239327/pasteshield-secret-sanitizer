@@ -6,7 +6,8 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 - **In replies**, placeholders this tab created show their real value on your screen only: the value is drawn over the placeholder by an overlay the extension owns (a closed shadow root), while the page's own text and elements stay untouched, so the value is never sent back to the site and chat apps keep rendering normally. Placeholders split by syntax highlighting are shown too.
 - **Copy with real values**: copying a reply (or a code block with the chat's own Copy button) puts the real values of this tab's placeholders on your clipboard as plain text, so the code works when you paste it into your editor. The chat page never receives the values: a small script in the page's own world hands the text to PasteShield, which writes the clipboard itself; the page only learns that the copy happened. Placeholders this tab did not create are copied unchanged. Switch it off in the settings.
 - **Drop, attach and paste files**: dropped text is masked like a paste, and a dropped, attached or pasted text file (`.env`, logs, configs, JSON, YAML, source code, and files with no extension such as `credentials`, `id_rsa`, `.npmrc` or a kubeconfig, up to 5 MB) reaches the chat as a copy with placeholders; "Attach original" sends the file as it is. Images, PDFs, archives, other binary files and files over 5 MB go as they are. Where the browser cannot paste a changed file, PasteShield stops the paste and asks you to drop or attach the file instead.
-- **Pro rules** (company domains, custom `LABEL::regex` patterns) unlock with the same Gumroad licence key as the VS Code extension (PasteShield Pro or CraftLeaf All-Access). If Gumroad can't be reached, the next paste waits a few seconds for a new check, and a notice says when your custom rules are off.
+- **Pro rules** (company domains, custom `LABEL::regex` patterns) and **your own AI sites** unlock with the same Gumroad licence key as the VS Code extension (PasteShield Pro or CraftLeaf All-Access). If Gumroad can't be reached, the next paste waits a few seconds for a new check, and a notice says when your custom rules are off.
+- **Your own AI sites (Pro)**: add a company AI portal or self-hosted chat (`ai.example.com`) in the settings. The browser asks for access to that one site; PasteShield then registers the same two scripts there (`scripting.registerContentScripts`) ([#89](https://github.com/963239327/pasteshield-secret-sanitizer/issues/89)). Removing a site, refusing access or removing the licence key unregisters them; without a valid licence a paste on an added site is not masked and a notice says so.
 - The vault lives in each tab's memory and is gone when the tab closes. No analytics, no remote code.
 
 ## Permissions
@@ -15,7 +16,9 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 | --- | --- |
 | Content script on the supported AI chat sites only | Watch pastes into the chat input and show real values in replies. No `<all_urls>`, no `tabs`, no history. |
 | Page-world script on the same sites (`page-clipboard.js`) | Pass the text of the chat's own Copy buttons to PasteShield, so it can copy real values. It holds no engine, no vault and no real value. |
-| `storage` | Your switches, Pro rules and licence key, on this device (`storage.local`). |
+| `storage` | Your switches, Pro rules, your own AI sites and licence key, on this device (`storage.local`). |
+| `scripting` | Pro: register the same two scripts on the AI sites you add yourself. |
+| Optional `https://*/*`, `http://*/*` | Pro: never granted at install; the browser asks for one site's origin when you add it, and you can revoke it at any time. |
 | `https://api.gumroad.com/*` | The optional licence check, made by the background worker only when a key is saved. Firefox asks for consent first (`authenticationInfo`). |
 
 ## Build and test

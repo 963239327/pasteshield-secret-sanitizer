@@ -43,20 +43,32 @@
     return true;
   }
 
-  function register(ext, fetchImpl) {
+  /** The user's own AI sites (#89): registered again when the browser starts, the extension updates or access is removed. */
+  function resyncSites(ext, sites) {
+    return sites.syncStored(ext).catch(function () { return []; });
+  }
+
+  function register(ext, fetchImpl, sites) {
     ext.runtime.onMessage.addListener(function (message, _sender, sendResponse) {
       return handleMessage(ext, fetchImpl, message, sendResponse);
     });
     ext.runtime.onInstalled.addListener(function (details) { onInstalled(ext, details); });
     ext.action.onClicked.addListener(function () { ext.runtime.openOptionsPage(); });
+    var resync = function () { resyncSites(ext, sites); };
+    ext.runtime.onStartup.addListener(resync);
+    ext.runtime.onInstalled.addListener(resync);
+    ext.permissions.onRemoved.addListener(resync);
   }
 
-  var api = { VERIFY_URL: VERIFY_URL, MESSAGE: MESSAGE, handleMessage: handleMessage, onInstalled: onInstalled, register: register };
+  var api = { VERIFY_URL: VERIFY_URL, MESSAGE: MESSAGE, handleMessage: handleMessage, onInstalled: onInstalled, resyncSites: resyncSites,
+    register: register };
   root.PasteShieldBackground = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  /* node:coverage ignore next 3 */ // runs only in the extension's worker; the e2e loads it in Chromium
+  /* node:coverage ignore next 5 */ // runs only in the extension's worker; the e2e loads it in Chromium
   } else {
-    register(typeof browser !== 'undefined' ? browser : chrome, fetch.bind(root));
+    // Chromium's service worker loads the sites helper here; Firefox lists it before this script
+    if (!root.PasteShieldSites) importScripts('custom-sites.js');
+    register(typeof browser !== 'undefined' ? browser : chrome, fetch.bind(root), root.PasteShieldSites);
   }
 })(globalThis);

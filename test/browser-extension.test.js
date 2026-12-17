@@ -17,6 +17,7 @@ var Settings = require('../browser-extension/src/settings.js');
 var Content = require('../browser-extension/src/content.js');
 var Background = require('../browser-extension/src/background.js');
 var Options = require('../browser-extension/src/options.js');
+var Sites = require('../browser-extension/src/custom-sites.js');
 
 var KEYS = gumroad.KEYS;
 var ENV_TEXT = 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nDEBUG=true';
@@ -29,10 +30,15 @@ function fakeExt(initial, opts) {
   opts = opts || {};
   var store = Object.assign({}, initial);
   var changed = [];
+  // host permissions the browser grants (#89); `opts.grantSites: false` makes the user decline
+  var granted = new Set(opts.granted || []);
   var ext = {
     store: store,
     opened: 0,
-    listeners: { message: [], installed: [], clicked: [] },
+    granted: granted,
+    requested: [],
+    registered: [],
+    listeners: { message: [], installed: [], clicked: [], startup: [], removed: [] },
     storage: {
       local: {
         get: function () { return Promise.resolve(Object.assign({}, store)); },
@@ -49,6 +55,7 @@ function fakeExt(initial, opts) {
       openOptionsPage: function () { ext.opened += 1; },
       onMessage: { addListener: function (l) { ext.listeners.message.push(l); } },
       onInstalled: { addListener: function (l) { ext.listeners.installed.push(l); } },
+      onStartup: { addListener: function (l) { ext.listeners.startup.push(l); } },
       sendMessage: opts.sendMessage || function (message) {
         // the content script talks to the real background code, which uses the fake Gumroad API
         return new Promise(function (resolve) {
@@ -58,23 +65,51 @@ function fakeExt(initial, opts) {
     },
     action: { onClicked: { addListener: function (l) { ext.listeners.clicked.push(l); } } },
     permissions: {
-      contains: function () { return Promise.resolve(opts.consent !== false); },
-      request: function () { return Promise.resolve(opts.consent !== false); }
+      contains: function (q) {
+        if (q.origins) return Promise.resolve(q.origins.every(function (o) { return granted.has(o); }));
+        return Promise.resolve(opts.consent !== false);
+      },
+      request: function (q) {
+        if (!q.origins) return Promise.resolve(opts.consent !== false);
+        ext.requested.push(q.origins);
+        if (opts.grantSites === false) return Promise.resolve(false);
+        q.origins.forEach(function (o) { granted.add(o); });
+        return Promise.resolve(true);
+      },
+      remove: function (q) {
+        q.origins.forEach(function (o) { granted.delete(o); });
+        return Promise.resolve(true);
+      },
+      onRemoved: { addListener: function (l) { ext.listeners.removed.push(l); } }
+    },
+    scripting: {
+      getRegisteredContentScripts: function (f) {
+        if (opts.scriptingFails) return Promise.reject(new Error('scripting unavailable'));
+        return Promise.resolve(ext.registered.filter(function (r) { return f.ids.indexOf(r.id) !== -1; }));
+      },
+      unregisterContentScripts: function (f) {
+        ext.registered = ext.registered.filter(function (r) { return f.ids.indexOf(r.id) === -1; });
+        return Promise.resolve();
+      },
+      registerContentScripts: function (list) {
+        ext.registered = ext.registered.concat(list);
+        return Promise.resolve();
+      }
     },
     fireStorage: function (area) { changed.forEach(function (l) { l({}, area); }); }
   };
   return ext;
 }
 
-function page(html) {
-  var win = new Window({ url: 'https://chatgpt.com/' });
+function page(html, url) {
+  var win = new Window({ url: url || 'https://chatgpt.com/' });
   win.document.body.innerHTML = html || '';
   win.document.execCommand = function () { return false; };
   return win;
 }
 
 async function startContent(html, stored, opts) {
-  var win = page(html);
+  var win = page(html, opts && opts.url);
   var ext = fakeExt(stored, opts);
   var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: ext });
   await cs.ready;
@@ -103,6 +138,8 @@ test('settings: normalize fills defaults, keeps typed values and drops junk', fu
   assert.deepEqual(s.companyDomains, ['a.example']);
   assert.deepEqual(s.customPatterns, []);
   assert.equal('other' in s, false);
+  assert.deepEqual(Settings.normalize({ customSites: ['https://ai.example.com/*', 'http://localhost/*', 'https://*/*', 'ai.example.com', 7] }).customSites,
+    ['https://ai.example.com/*', 'http://localhost/*'], 'only exact site patterns are kept (#89)');
   assert.equal(Settings.normalize({ licenseKey: 5 }).licenseKey, '');
   assert.deepEqual(Settings.toSanitizerOptions({ redactEmails: false }), {
     redactEmails: false, redactInternalIps: true, entropyDetection: true, redactPersonalData: true, redactPhones: false,
@@ -523,7 +560,7 @@ async function startOptions(stored, opts) {
   var win = new Window({ url: 'chrome-extension://pasteshield/options.html' });
   win.document.write(OPTIONS_HTML);
   var ext = fakeExt(stored, opts);
-  var ui = Options.init({ document: win.document, ext: ext, core: core, settings: Settings });
+  var ui = Options.init({ document: win.document, ext: ext, core: core, settings: Settings, sites: Sites });
   await ui.ready;
   var $ = function (id) { return win.document.getElementById(id); };
   return { win: win, ext: ext, ui: ui, $: $ };
@@ -620,6 +657,195 @@ test('options: an unreachable Gumroad keeps the key; Firefox asks for consent fi
   });
   assert.equal(odd.$('license-error').textContent, Options.REASONS.invalid);
   await odd.win.happyDOM.close();
+});
+
+test('custom sites: a typed address becomes one exact site pattern (#89)', function () {
+  assert.deepEqual(Sites.parse(' https://AI.Example.com/chat?x=1 '), { origin: 'https://ai.example.com', pattern: 'https://ai.example.com/*' });
+  assert.deepEqual(Sites.parse('ai.example.com'), { origin: 'https://ai.example.com', pattern: 'https://ai.example.com/*' });
+  assert.deepEqual(Sites.parse('http://localhost:3000/'), { origin: 'http://localhost:3000', pattern: 'http://localhost/*' });
+  assert.deepEqual(Sites.parse(''), { error: 'empty' });
+  assert.deepEqual(Sites.parse(null), { error: 'empty' });
+  ['ftp://files.example.com', 'https://', 'https://[::1]/', 'https://*.example.com/', 'http://a b/'].forEach(function (bad) {
+    assert.deepEqual(Sites.parse(bad), { error: 'invalid' }, bad);
+  });
+  assert.deepEqual(Sites.parse('https://claude.ai/new'), { error: 'built_in' });
+});
+
+test('custom sites: sync registers both scripts for granted sites only and replaces older registrations (#89)', async function () {
+  var ext = fakeExt({}, { granted: ['https://a.example/*'] });
+  assert.deepEqual(await Sites.sync(ext, ['https://a.example/*', 'https://b.example/*']), ['https://a.example/*']);
+  assert.deepEqual(ext.registered.map(function (r) { return [r.id, r.matches, r.world, r.persistAcrossSessions]; }), [
+    [Sites.ISOLATED_ID, ['https://a.example/*'], undefined, true],
+    [Sites.PAGE_ID, ['https://a.example/*'], 'MAIN', true]
+  ]);
+  ext.granted.add('https://b.example/*');
+  await Sites.sync(ext, ['https://a.example/*', 'https://b.example/*']);
+  assert.equal(ext.registered.length, 2, 'replaced, not added twice');
+  assert.deepEqual(ext.registered[0].matches, ['https://a.example/*', 'https://b.example/*']);
+  assert.deepEqual(await Sites.sync(ext), []);
+  assert.deepEqual(ext.registered, []);
+
+  var stored = fakeExt({ customSites: ['https://a.example/*', 'junk'], licenseKey: 'K' }, { granted: ['https://a.example/*'] });
+  assert.deepEqual(await Sites.syncStored(stored), ['https://a.example/*']);
+  stored.store.licenseKey = '';
+  assert.deepEqual(await Sites.syncStored(stored), [], 'no licence key, no own sites');
+  assert.deepEqual(await Sites.syncStored(fakeExt({ customSites: 'x', licenseKey: 'K' })), []);
+});
+
+test('background: own AI sites are registered again on start, update and removed access (#89)', async function () {
+  var ext = fakeExt({ customSites: ['https://a.example/*'], licenseKey: 'K' }, { granted: ['https://a.example/*'] });
+  Background.register(ext, gumroad.createFakeGumroad().fetch, Sites);
+  ext.listeners.startup[0]();
+  await wait(0);
+  assert.equal(ext.registered.length, 2);
+  ext.granted.delete('https://a.example/*');
+  ext.listeners.removed[0]({ origins: ['https://a.example/*'] });
+  await wait(0);
+  assert.equal(ext.registered.length, 0);
+  ext.granted.add('https://a.example/*');
+  ext.listeners.installed[1]({ reason: 'update' });
+  await wait(0);
+  assert.equal(ext.registered.length, 2);
+  assert.deepEqual(await Background.resyncSites(fakeExt({ licenseKey: 'K', customSites: ['https://a.example/*'] }, { scriptingFails: true }), Sites), [],
+    'a failing browser API never breaks the worker');
+});
+
+test('options: Pro users add and remove their own AI sites; the browser asks per site (#89)', async function () {
+  var fake = gumroad.createFakeGumroad();
+  await h.withFetch(fake.fetch, async function () {
+    var none = await startOptions({});
+    none.$('siteInput').value = 'ai.example.com';
+    assert.equal(await none.ui.addSite(), false);
+    assert.equal(none.$('sites-error').textContent, Options.SITE_REASONS.no_pro);
+    assert.deepEqual(none.ext.requested, [], 'no permission prompt without a licence key');
+    assert.match(none.win.document.querySelector('a[href*="utm_content=browser_custom_site"]').textContent, /own AI sites/);
+    await none.win.happyDOM.close();
+
+    var o = await startOptions({ licenseKey: KEYS.PRO });
+    [['', 'empty'], ['ftp://x.example', 'invalid'], ['chatgpt.com', 'built_in']].forEach(function (c) {
+      o.$('siteInput').value = c[0];
+      o.$('addSite').click();
+      assert.equal(o.$('sites-error').textContent, Options.SITE_REASONS[c[1]]);
+    });
+    o.$('siteInput').value = 'https://ai.example.com/chat';
+    assert.equal(await o.ui.addSite(), true);
+    assert.deepEqual(o.ext.requested, [['https://ai.example.com/*']]);
+    assert.deepEqual(o.ext.store.customSites, ['https://ai.example.com/*']);
+    assert.deepEqual(o.ext.registered[0].matches, ['https://ai.example.com/*']);
+    assert.equal(o.$('siteInput').value, '');
+    assert.match(o.$('sites-status').textContent, /now protects https:\/\/ai\.example\.com\. Reload its open tabs/);
+    assert.equal(o.$('siteList').querySelector('code').textContent, 'https://ai.example.com');
+    var calls = fake.calls.length;
+    o.$('siteInput').value = 'localhost:8080';
+    o.$('siteInput').dispatchEvent(new o.win.KeyboardEvent('keydown', { key: 'Enter' }));
+    o.$('siteInput').dispatchEvent(new o.win.KeyboardEvent('keydown', { key: 'a' }));
+    o.$('siteInput').dispatchEvent(new o.win.Event('change', { bubbles: true }));
+    await wait(10);
+    assert.deepEqual(o.ext.store.customSites, ['https://ai.example.com/*', 'https://localhost/*']);
+    assert.equal(fake.calls.length, calls, 'the key is checked once per page');
+    assert.equal(o.ext.store.siteInput, undefined, 'typing an address saves nothing');
+    o.$('siteInput').value = 'ai.example.com';
+    assert.equal(await o.ui.addSite(), false);
+    assert.equal(o.$('sites-error').textContent, Options.SITE_REASONS.duplicate);
+
+    o.$('siteList').querySelector('button[aria-label="Remove https://ai.example.com"]').click();
+    await wait(0);
+    assert.deepEqual(o.ext.store.customSites, ['https://localhost/*']);
+    assert.equal(o.ext.granted.has('https://ai.example.com/*'), false, 'access is given back');
+    assert.deepEqual(o.ext.registered[0].matches, ['https://localhost/*']);
+    assert.equal(o.$('sites-status').textContent, 'Removed https://ai.example.com.');
+
+    await o.ui.removeKey();
+    assert.deepEqual(o.ext.registered, [], 'no licence key, nothing registered');
+    assert.match(o.$('siteList').textContent, /off: no access or no Pro licence/);
+    o.$('licenseKey').value = KEYS.PRO;
+    await o.ui.activate();
+    assert.deepEqual(o.ext.registered[0].matches, ['https://localhost/*'], 'activating registers the sites again');
+    await o.win.happyDOM.close();
+  });
+});
+
+test('options: a refused prompt, a refunded key, an unreachable Gumroad and a failing browser API (#89)', async function () {
+  var fake = gumroad.createFakeGumroad();
+  await h.withFetch(fake.fetch, async function () {
+    var denied = await startOptions({ licenseKey: KEYS.PRO }, { grantSites: false });
+    denied.$('siteInput').value = 'ai.example.com';
+    assert.equal(await denied.ui.addSite(), false);
+    assert.equal(denied.$('sites-error').textContent, Options.SITE_REASONS.denied);
+    assert.equal(denied.ext.store.customSites, undefined);
+    await denied.win.happyDOM.close();
+
+    var refunded = await startOptions({ licenseKey: KEYS.REFUNDED });
+    refunded.$('siteInput').value = 'ai.example.com';
+    assert.equal(await refunded.ui.addSite(), false);
+    assert.equal(refunded.$('sites-error').textContent, Options.SITE_REASONS.no_pro);
+    assert.equal(refunded.ext.granted.size, 0, 'the access just granted is given back');
+    await refunded.win.happyDOM.close();
+
+    var refusedRefund = await startOptions({ licenseKey: KEYS.REFUNDED }, { grantSites: false });
+    refusedRefund.$('siteInput').value = 'ai.example.com';
+    assert.equal(await refusedRefund.ui.addSite(), false);
+    assert.equal(refusedRefund.$('sites-error').textContent, Options.SITE_REASONS.no_pro);
+    await refusedRefund.win.happyDOM.close();
+
+    var noConsent = await startOptions({ licenseKey: KEYS.PRO }, { firefox: true, consent: false });
+    noConsent.$('siteInput').value = 'ai.example.com';
+    var before = fake.calls.length;
+    assert.equal(await noConsent.ui.addSite(), false);
+    assert.equal(fake.calls.length, before, 'Firefox without consent sends nothing');
+    await noConsent.win.happyDOM.close();
+    var consent = await startOptions({ licenseKey: KEYS.PRO }, { firefox: true });
+    consent.$('siteInput').value = 'ai.example.com';
+    assert.equal(await consent.ui.addSite(), true);
+    await consent.win.happyDOM.close();
+
+    var broken = await startOptions({ licenseKey: KEYS.PRO, customSites: ['https://old.example/*'] }, { scriptingFails: true });
+    assert.match(broken.$('siteList').textContent, /off: no access/);
+    broken.$('siteInput').value = 'ai.example.com';
+    assert.equal(await broken.ui.addSite(), false);
+    assert.equal(broken.$('sites-error').textContent, Options.SITE_REASONS.failed);
+    await broken.ui.removeSite('https://old.example/*');
+    assert.equal(broken.$('sites-status').textContent, 'Removed https://old.example.');
+    broken.ext.permissions.remove = function () { return Promise.reject(new Error('no')); };
+    await broken.ui.removeSite('https://ai.example.com/*');
+    assert.equal(broken.$('sites-error').textContent, Options.SITE_REASONS.failed);
+    await broken.win.happyDOM.close();
+  });
+  await h.withFetch(function () { return Promise.reject(new Error('offline')); }, async function () {
+    var offline = await startOptions({ licenseKey: KEYS.PRO });
+    offline.$('siteInput').value = 'ai.example.com';
+    assert.equal(await offline.ui.addSite(), true, 'an unreachable Gumroad is not a wrong key (#68)');
+    await offline.win.happyDOM.close();
+  });
+});
+
+test('content: on an own AI site PasteShield masks only with Pro and says so once (#89)', async function () {
+  var site = { url: 'https://ai.example.com/chat' };
+  var stored = { customSites: ['https://ai.example.com/*'] };
+  var t = await startContent('<textarea id="box"></textarea>', stored, site);
+  var box = t.doc.getElementById('box');
+  var e = paste(t.win, box, ENV_TEXT);
+  assert.equal(e.defaultPrevented, false, 'passes through without Pro');
+  await wait(70);
+  assert.equal(t.cs.notice.status.textContent, Settings.describeSiteNeedsPro());
+  t.cs.notice.dismiss.click();
+  paste(t.win, box, ENV_TEXT);
+  assert.equal(t.cs.notice.panel.hidden, true, 'the notice comes once per tab');
+  await done(t);
+
+  await h.withFetch(globalThis.fetch, async function () {
+    var pro = await startContent('<textarea id="box"></textarea>', Object.assign({ licenseKey: KEYS.PRO }, stored), site);
+    var proBox = pro.doc.getElementById('box');
+    assert.equal(paste(pro.win, proBox, ENV_TEXT).defaultPrevented, true);
+    assert.match(proBox.value, /<OPENAI_KEY_1>/);
+    await done(pro);
+  });
+  var offline = await startContent('<textarea id="box"></textarea>', Object.assign({ licenseKey: KEYS.PRO }, stored),
+    { url: site.url, fetch: function () { return Promise.reject(new Error('offline')); } });
+  assert.equal(offline.cs.licenceUnchecked(), true);
+  assert.equal(paste(offline.win, offline.doc.getElementById('box'), ENV_TEXT).defaultPrevented, true, 'fails open while Gumroad is unreachable (#68)');
+  await done(offline);
+  assert.equal(Settings.isCustomSite(Settings.normalize(stored), 'https://chatgpt.com/'), false);
 });
 
 var Page = require('../browser-extension/src/page-clipboard.js');

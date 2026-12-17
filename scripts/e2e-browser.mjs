@@ -134,6 +134,15 @@ async function pasteFromClipboard(p, text) {
 const { results } = build();
 const chromiumBuild = results.find((r) => r.target === 'chromium');
 assert.deepEqual(chromiumBuild.problems, []);
+// Pro's own AI sites (#89): a headless run cannot click the browser's permission prompt, so the copy loaded here also
+// holds access to one test site in its manifest; permissions.request then answers yes without a prompt. Everything else
+// is the shipped package.
+const OWN_SITE = 'https://ai.example.test/';
+const extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-ext-'));
+fs.cpSync(chromiumBuild.dir, extDir, { recursive: true });
+const testManifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+testManifest.host_permissions.push(OWN_SITE + '*');
+fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify(testManifest, null, 2));
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-e2e-'));
 const filesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-files-'));
 fs.writeFileSync(path.join(filesDir, '.env'), ENV);
@@ -151,8 +160,8 @@ try {
       '--headless=new',
       '--mute-audio',
       '--host-resolver-rules=MAP * ~NOTFOUND',
-      `--disable-extensions-except=${chromiumBuild.dir}`,
-      `--load-extension=${chromiumBuild.dir}`
+      `--disable-extensions-except=${extDir}`,
+      `--load-extension=${extDir}`
     ],
     permissions: ['clipboard-read', 'clipboard-write']
   });
@@ -167,6 +176,10 @@ try {
     else route.fulfill({ status: 404, body: '' });
   });
 
+  await context.route(OWN_SITE + '**', (route) => {
+    route.fulfill({ contentType: 'text/html', body: page('Own AI portal fixture', '<textarea id="msg" aria-label="Message" data-editor></textarea>', false) });
+  });
+
   let [sw] = context.serviceWorkers();
   if (!sw) sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
   const extId = new URL(sw.url()).host;
@@ -179,7 +192,8 @@ try {
   assert.ok(options, 'first install opens the settings page');
   await options.getByRole('heading', { name: 'How it works' }).waitFor();
   const snap = await options.locator('main').ariaSnapshot();
-  for (const name of ['Company domains, one per line', 'Gumroad licence key', 'Mask secrets when I paste into an AI chat']) {
+  for (const name of ['Company domains, one per line', 'Gumroad licence key', 'Mask secrets when I paste into an AI chat',
+    'Address of an AI chat site', 'Add site']) {
     assert.ok(snap.includes(name), `options field named: ${name}`);
   }
   console.log('✓ settings page opens on install, every field has a name');
@@ -349,10 +363,32 @@ try {
   console.log('✓ Pro key activates; company domains are masked in the chat');
   await pro.close();
 
+  // Pro (#89): the user adds their own AI site; both content scripts are registered for it and a paste there is masked
+  await options.getByLabel('Address of an AI chat site, for example https://ai.example.com').fill('ai.example.test');
+  await options.getByRole('button', { name: 'Add site' }).click();
+  await options.getByText('PasteShield now protects https://ai.example.test.').waitFor({ timeout: 5000 });
+  const registered = await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts());
+  assert.deepEqual(registered.map((r) => [r.id, r.matches, r.world]).sort(),
+    [['pasteshield-custom-sites', [OWN_SITE + '*'], 'ISOLATED'], ['pasteshield-custom-sites-page', [OWN_SITE + '*'], 'MAIN']]);
+  const own = await context.newPage();
+  own.on('pageerror', (e) => errors.push(`${OWN_SITE}: ${e.message}`));
+  await own.goto(OWN_SITE);
+  await own.waitForTimeout(800);
+  await pasteFromClipboard(own, ENV);
+  await own.waitForFunction(() => document.querySelector('[data-editor]').value.includes('<OPENAI_KEY_1>'), null, { timeout: 5000 });
+  assert.ok(!(await editorText(own)).includes(SECRET), 'own site: the key never reaches the input');
+  assert.equal(await own.evaluate(() => /\[native code\]/.test(String(Clipboard.prototype.writeText))), false, 'own site: the page-world copy script runs');
+  await own.close();
+  await options.getByRole('button', { name: 'Remove key' }).click();
+  await options.getByText('Licence key removed.').waitFor({ timeout: 5000 });
+  assert.deepEqual(await sw.evaluate(() => chrome.scripting.getRegisteredContentScripts()), [], 'no licence key, no own sites');
+  console.log('✓ Pro own AI site: added in settings, registered, paste masked there; removing the key unregisters it');
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('✓ e2e passed');
 } finally {
   if (context) await context.close();
   fs.rmSync(userDataDir, { recursive: true, force: true });
+  fs.rmSync(extDir, { recursive: true, force: true });
   fs.rmSync(filesDir, { recursive: true, force: true });
 }

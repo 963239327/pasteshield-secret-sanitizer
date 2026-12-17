@@ -30,7 +30,7 @@ Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
 
 Paid features (optional)
-Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds two rules: your company domains and your own custom patterns (for example ticket IDs or customer keys). Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. Pro rules are the same as in the PasteShield VS Code extension.
+Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds your company domains, your own custom patterns (for example ticket IDs or customer keys) and your own AI chat sites (a company AI portal or a self-hosted chat): you add a site in the settings and the browser asks for access to that site only. Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. The domain and pattern rules are the same as in the PasteShield VS Code extension.
 
 Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /amo-description -->
@@ -40,7 +40,7 @@ No build step, no minified or remote code: every file in the package is the sour
 
 To test: open https://chatgpt.com/ (or claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
-Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device) and the nine AI chat addresses as content-script matches.
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device), the nine AI chat addresses as content-script matches, and scripting with optional host access for Pro users' own AI sites: nothing is requested at install; the options page requests one origin (permissions.request) when a Pro user adds a site, then registers the same content scripts for it (scripting.registerContentScripts).
 <!-- /amo-reviewer-notes -->
 
 <!-- amo-privacy-policy -->
@@ -93,7 +93,7 @@ Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
 
 Paid features (optional)
-Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds two rules: your company domains and your own custom patterns (for example ticket IDs or customer keys). Enter the licence key in the extension's settings; it is sent to Gumroad (api.gumroad.com) only to check it. Pro rules are the same as in the PasteShield VS Code extension.
+Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds your company domains, your own custom patterns (for example ticket IDs or customer keys) and your own AI chat sites (a company AI portal or a self-hosted chat): you add a site in the settings and the browser asks for access to that site only. Enter the licence key in the extension's settings; it is sent to Gumroad (api.gumroad.com) only to check it. The domain and pattern rules are the same as in the PasteShield VS Code extension.
 
 Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /chrome-description -->
@@ -103,11 +103,15 @@ Masks secrets (API keys, access tokens, passwords, database URLs, private keys) 
 <!-- /cws-edge-single-purpose -->
 
 <!-- cws-edge-storage-justification -->
-Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns) and, if the user enters one, the Pro licence key, in extension storage on this device. Nothing is synced or sent anywhere.
+Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns, the user's own AI sites) and, if the user enters one, the Pro licence key, in extension storage on this device. Nothing is synced or sent anywhere.
 <!-- /cws-edge-storage-justification -->
 
+<!-- cws-edge-scripting-justification -->
+Pro only: registers the extension's own packaged content scripts (content.js, page-clipboard.js; no remote or generated code) on the AI chat sites the user adds in the settings and has granted access to, so pastes there are masked like on the built-in chat sites.
+<!-- /cws-edge-scripting-justification -->
+
 <!-- cws-edge-host-justification -->
-The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste, dropped text and attached text files, and draws real values over placeholders in replies, locally, and copies real values when the user copies a reply. A small script in the page's world (page-clipboard.js) passes the text of the page's own Copy buttons to the content script; it holds no real value. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent.
+The content script runs only on the nine AI chat addresses in the manifest (chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), where it masks secrets in the user's paste, dropped text and attached text files, and draws real values over placeholders in replies, locally, and copies real values when the user copies a reply. A small script in the page's world (page-clipboard.js) passes the text of the page's own Copy buttons to the content script; it holds no real value. api.gumroad.com: the background worker checks an optional Pro licence key the user typed in the settings (POST /v2/licenses/verify); no page text is ever sent. Optional host permissions (https://*/*, http://*/*): never granted at install; when a Pro user adds their own AI chat site (for example a company AI portal) in the settings, the browser asks for access to that one origin and PasteShield runs the same content scripts there. The user can remove the site or revoke access at any time.
 <!-- /cws-edge-host-justification -->
 
 <!-- cws-test-instructions (500 characters max) -->
@@ -119,5 +123,5 @@ No build step, no minified or remote code: every file in the package is the sour
 
 To test: open https://chatgpt.com/ (or claude.ai, gemini.google.com, copilot.microsoft.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
-Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), the nine AI chat addresses as content-script matches, and api.gumroad.com for the licence check.
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), the nine AI chat addresses as content-script matches, api.gumroad.com for the licence check, and scripting with optional host access for Pro users' own AI sites: nothing is requested at install; the settings page requests one origin (permissions.request) when a Pro user adds a site, then registers the same content scripts for it (scripting.registerContentScripts).
 <!-- /edge-certification-notes -->

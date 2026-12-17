@@ -17,8 +17,11 @@
     redactPhones: false,
     licenseKey: '',
     customPatterns: [],
-    companyDomains: []
+    companyDomains: [],
+    customSites: []
   };
+  // the match pattern of one of the user's own AI sites (#89), as custom-sites.js stores it
+  var SITE_PATTERN_RE = /^https?:\/\/[a-z0-9.-]+\/\*$/;
   var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection',
     'redactPersonalData', 'redactPhones'];
 
@@ -37,7 +40,14 @@
     out.licenseKey = typeof src.licenseKey === 'string' ? src.licenseKey.trim() : '';
     out.customPatterns = cleanList(src.customPatterns);
     out.companyDomains = cleanList(src.companyDomains);
+    out.customSites = cleanList(src.customSites).filter(function (p) { return SITE_PATTERN_RE.test(p); });
     return out;
+  }
+
+  /** True on a page of one of the user's own AI sites (#89), where PasteShield works only with Pro. */
+  function isCustomSite(settings, href) {
+    var url = new URL(href);
+    return settings.customSites.indexOf(url.protocol + '//' + url.hostname + '/*') !== -1;
   }
 
   /** Options for SessionVault.sanitize; the core applies custom rules only when its vault holds a verified licence. */
@@ -74,6 +84,11 @@
     return text + ' The AI sees placeholders; replies show the real values only on this screen.';
   }
 
+  /** A paste on one of the user's own AI sites without a valid Pro licence (#89): it went through unchecked. */
+  function describeSiteNeedsPro() {
+    return 'PasteShield is off on this site: your own AI sites need PasteShield Pro. Check your licence key in the PasteShield settings.';
+  }
+
   /** The copy notice (#79): the clipboard got real values, which never left this device. */
   function describeCopy(count) {
     return 'Copied with ' + count + (count === 1 ? ' real value' : ' real values') + ' (PasteShield, this device only).';
@@ -96,6 +111,8 @@
     normalize: normalize,
     toSanitizerOptions: toSanitizerOptions,
     parseLines: parseLines,
+    isCustomSite: isCustomSite,
+    describeSiteNeedsPro: describeSiteNeedsPro,
     describeMasking: describeMasking,
     describeCopy: describeCopy,
     describeFiles: describeFiles,

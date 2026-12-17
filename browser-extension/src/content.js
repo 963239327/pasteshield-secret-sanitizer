@@ -102,6 +102,7 @@
     var noticeTarget = null;
     var verifiedKey = '';
     var licenceUnchecked = false;
+    var siteNoticeShown = false;
     var shown = [];
     var layoutFrame = null;
     var overlay = null;
@@ -226,8 +227,18 @@
       return 'value';
     }
 
+    /** On the user's own AI sites (#89) PasteShield works only with Pro; an unreachable Gumroad decides nothing (#68). */
+    function siteOff() {
+      return Settings.isCustomSite(settings, win.location.href) && !vault.isPro() && !licenceUnchecked;
+    }
+
     function onPaste(event) {
       if (!settings.enabled || redispatching || ownEvents.has(event) || !event.clipboardData) return null;
+      if (siteOff()) {
+        if (!siteNoticeShown) showNotice(Settings.describeSiteNeedsPro(), editableFrom(event.target), null);
+        siteNoticeShown = true;
+        return null;
+      }
       // a file copied in Finder or Explorer and pasted: chats attach it, so it is masked like a drop (#85)
       var files = masksDrops() ? Array.prototype.slice.call(event.clipboardData.files || []) : [];
       if (files.some(textLike)) return pasteFiles(event, files);
@@ -317,7 +328,7 @@
     }
 
     function masksDrops() {
-      return settings.enabled && settings.maskFiles;
+      return settings.enabled && settings.maskFiles && !siteOff();
     }
 
     /** A masked copy of a text file that holds secrets, else null (binary, too large, unreadable or clean). */

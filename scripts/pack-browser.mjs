@@ -14,6 +14,10 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*',
   'https://copilot.microsoft.com/*', 'https://www.perplexity.ai/*', 'https://chat.deepseek.com/*', 'https://grok.com/*', 'https://chat.mistral.ai/*'];
 export const HOST_PERMISSIONS = ['https://api.gumroad.com/*'];
+// asked for one site at a time from the options page, never at install (#89)
+export const OPTIONAL_HOST_PERMISSIONS = ['https://*/*', 'http://*/*'];
+export const PERMISSIONS = ['storage', 'scripting'];
+export const SITES_JS = 'custom-sites.js';
 export const GECKO_ID = 'pasteshield@craftleaf-studio';
 export const TARGETS = ['chromium', 'firefox'];
 export const PAGE_WORLD_JS = 'page-clipboard.js';
@@ -34,7 +38,7 @@ export function manifestFor(base, target, version) {
   const m = JSON.parse(JSON.stringify(base));
   m.version = version;
   if (target === 'firefox') {
-    m.background = { scripts: ['background.js'] };
+    m.background = { scripts: [SITES_JS, 'background.js'] };
     delete m.minimum_chrome_version;
     m.browser_specific_settings = {
       gecko: {
@@ -71,11 +75,15 @@ export function audit(m, target, files, version) {
   if (BRANDS_RE.test(m.name + ' ' + m.description)) fail('name or description names a brand (store keyword-spam rule)');
   const json = JSON.stringify(m);
   if (/<all_urls>|\*:\/\/\*\//.test(json)) fail('broad host access');
+  for (const p of m.permissions || []) if (!PERMISSIONS.includes(p)) fail(`unexpected permission ${p}`);
   for (const h of m.host_permissions || []) if (!HOST_PERMISSIONS.includes(h)) fail(`unexpected host permission ${h}`);
+  for (const h of m.optional_host_permissions || []) if (!OPTIONAL_HOST_PERMISSIONS.includes(h)) fail(`unexpected optional host permission ${h}`);
   for (const cs of m.content_scripts) for (const u of cs.matches) if (!CHAT_MATCHES.includes(u)) fail(`unexpected content script match ${u}`);
   // the page's own world must never load the engine or the vault (#79)
   for (const cs of m.content_scripts) if (cs.world === 'MAIN' && String(cs.js) !== PAGE_WORLD_JS) fail(`only ${PAGE_WORLD_JS} may run in the page world`);
   for (const ref of referencedFiles(m)) if (!files.has(ref)) fail(`missing ${ref}`);
+  // the background worker and the options page load the sites helper themselves (#89)
+  if (!files.has(SITES_JS)) fail(`missing ${SITES_JS}`);
   // Edge Add-ons offers listing languages only from the package's locales (#65)
   if (!m.default_locale || !files.has(`_locales/${m.default_locale}/messages.json`)) fail('default_locale and its _locales messages.json required');
   for (const [name, data] of files) {
