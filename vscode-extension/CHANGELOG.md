@@ -2,6 +2,21 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.16] - 2026-12-17
+
+### Added
+- **Protect GitHub Copilot CLI and Gemini CLI agents**: `pasteshield hook install --copilot|--gemini` masks secrets in what the agent reads and restores them in what it writes; the Copilot agent plugin and the Gemini CLI extension now include these hooks ([#81](https://github.com/963239327/pasteshield-secret-sanitizer/issues/81))
+- **Copy AI replies with your real values** (browser extension): copying a selection or clicking the chat's own Copy button puts the real values on your clipboard instead of placeholders ([#79](https://github.com/963239327/pasteshield-secret-sanitizer/issues/79))
+- **Dropped text and attached files are masked too** (browser extension): text dropped into the chat and `.env`, log and config files you attach or drop reach the AI as masked copies, with **Drop original** / **Attach original** to send them unchanged ([#80](https://github.com/963239327/pasteshield-secret-sanitizer/issues/80))
+
+### Fixed (browser extension)
+- **Files pasted into the chat are masked**: a file copied in Finder or Explorer and pasted with Ctrl/⌘+V no longer reaches the AI unmasked; where the page cannot take a masked copy the paste is stopped with a notice ([#85](https://github.com/963239327/pasteshield-secret-sanitizer/issues/85))
+- **Secret files without a text extension are masked**: `credentials`, `id_rsa`, `.npmrc`, kubeconfig, `Dockerfile` and `*.tfstate` files are now checked like other text files ([#84](https://github.com/963239327/pasteshield-secret-sanitizer/issues/84))
+- **Masked drops work in Firefox**: the page now receives the masked file or text instead of an empty one ([#80](https://github.com/963239327/pasteshield-secret-sanitizer/issues/80))
+
+### Changed
+- Release automation waits longer for npm to serve a new version before publishing the editor extensions ([#78](https://github.com/963239327/pasteshield-secret-sanitizer/issues/78))
+
 ## [1.2.15] - 2026-12-16
 
 ### Added

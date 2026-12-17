@@ -1,6 +1,6 @@
 {
   "name": "pasteshield",
-  "version": "1.2.15",
+  "version": "1.2.16",
   "mcpName": "io.github.963239327/pasteshield-secret-sanitizer",
   "description": "Mask API keys, tokens and .env secrets before Claude Code, Cursor or ChatGPT see them, and restore them in the reply. Local, reversible, zero-dependency: agent hooks, pre-commit gate, CLI and MCP server.",
   "main": "./sanitizer-core.js",
