@@ -9,8 +9,10 @@
  * - Copy (#79): copying or cutting a selection that holds this tab's placeholders puts the real values on the
  *   clipboard as plain text; the chat's own Copy buttons reach us from page-clipboard.js (page world), and this script
  *   writes the clipboard itself, so the real value never enters the page's world.
- * - Drop and attach (#80): dropped text is masked like a paste; dropped or attached text files up to 5 MB reach the
- *   page as masked copies of the same name and type. Images, PDFs and larger files go as they are.
+ * - Drop, attach and paste files (#80, #85): dropped text is masked like a paste; dropped, attached or pasted text files
+ *   up to 5 MB (files without a type, such as credentials or id_rsa, when they read as text: #84) reach the page as
+ *   masked copies of the same name and type. Images, PDFs, other binary and larger files go as they are. A browser
+ *   whose paste events cannot carry files has a pasted text file stopped, never sent unmasked.
  * - The vault lives in this tab's memory only. The single network call is the optional Gumroad licence check,
  *   relayed through the background worker, which holds the only host permission for api.gumroad.com.
  */
@@ -33,11 +35,19 @@
   var FILE_LIMIT = 5 * 1024 * 1024;
   var TEXT_TYPE_RE = /^text\/|^application\/(?:json|xml|x-yaml|yaml|toml|x-sh|javascript|sql|x-ndjson)\b/;
   var TEXT_NAME_RE = new RegExp('^\\.env(?:[.\\w-]*)$|\\.(?:env|log|txt|md|json|jsonl|ya?ml|toml|ini|conf|cfg|properties|' +
-    'xml|csv|sql|sh|bash|zsh|ps1|har|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|cs|php|c|h|cpp|swift|tf|tfvars|pem|key)$', 'i');
+    'xml|csv|sql|sh|bash|zsh|ps1|har|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|cs|php|c|h|cpp|swift|tf|tfvars|pem|key|pub|' +
+    'tfstate|tfstate\\.backup|dockerconfigjson)$|^(?:credentials|config|kubeconfig|dockerfile|id_(?:rsa|ed25519|ecdsa|dsa)|' +
+    '\\.(?:npmrc|pypirc|netrc|git-credentials|pgpass|htpasswd|dockercfg))$', 'i');
+  // browsers give files they cannot name (credentials, id_rsa, …) no type or a generic one: their contents decide (#84)
+  var UNKNOWN_TYPE_RE = /^(?:application\/octet-stream)?$/;
 
-  /** Text files small enough to mask on the page's main thread (#47, #52, #61); the rest go as they are. */
+  function knownText(file) {
+    return TEXT_NAME_RE.test(file.name) || TEXT_TYPE_RE.test(file.type);
+  }
+
+  /** Files small enough to mask on the page's main thread (#47, #52, #61) that are or may be text; the rest go as they are. */
   function textLike(file) {
-    return file.size <= FILE_LIMIT && (TEXT_NAME_RE.test(file.name) || TEXT_TYPE_RE.test(file.type));
+    return file.size <= FILE_LIMIT && (knownText(file) || UNKNOWN_TYPE_RE.test(file.type));
   }
 
   function isFileInput(el) {
@@ -82,6 +92,7 @@
     var vault = core.createVault();
     var settings = Settings.normalize({});
     var ownEvents = new WeakSet();
+    var redispatching = false;
     var lastPaste = null;
     var pending = [];
     var flushTimer = null;
@@ -216,11 +227,14 @@
     }
 
     function onPaste(event) {
-      if (!settings.enabled || ownEvents.has(event)) return;
+      if (!settings.enabled || redispatching || ownEvents.has(event) || !event.clipboardData) return null;
+      // a file copied in Finder or Explorer and pasted: chats attach it, so it is masked like a drop (#85)
+      var files = masksDrops() ? Array.prototype.slice.call(event.clipboardData.files || []) : [];
+      if (files.some(textLike)) return pasteFiles(event, files);
       var target = editableFrom(event.target);
-      if (!target || !event.clipboardData) return;
+      if (!target) return null;
       var text = event.clipboardData.getData('text/plain');
-      if (!text) return;
+      if (!text) return null;
       if (licenceUnchecked && hasProRules()) {
         // the last licence check never reached Gumroad: hold the paste and check again before Pro rules decide (#68)
         event.preventDefault();
@@ -228,9 +242,10 @@
         held = waitAtMost(checkLicence(settings.licenseKey), LICENCE_WAIT_MS).then(function () {
           finishPaste(target, text, null);
         });
-        return;
+        return null;
       }
       finishPaste(target, text, event);
+      return null;
     }
 
     /** Masks and inserts `text`; `event` is null for a held paste, which must be inserted either way. */
@@ -310,6 +325,8 @@
       if (!textLike(file)) return Promise.resolve(null);
       return file.text().then(function (text) {
         if (text.indexOf('\u0000') !== -1) return null;
+        // a file of unknown type that is not valid UTF-8 is binary: a masked copy would corrupt it
+        if (!knownText(file) && text.indexOf('\uFFFD') !== -1) return null;
         var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
         if (!result.changed) return null;
         var copy = new win.File([result.sanitizedText], file.name, { type: file.type, lastModified: file.lastModified });
@@ -334,7 +351,7 @@
           names.push(file.name);
           return masked[i].file;
         });
-        return total ? { data: transferOf(out), total: total, names: names } : null;
+        return total ? { data: transferOf(out), files: out, total: total, names: names } : null;
       });
     }
 
@@ -393,6 +410,60 @@
         }, 'Attach original');
         return true;
       });
+    }
+
+    /** A pasted file (#85): text files are read before the page sees the paste, so it gets our paste instead. */
+    function pasteFiles(event, files) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      var target = event.target;
+      var text = event.clipboardData.getData('text/plain');
+      return maskFiles(files).then(function (masked) {
+        if (!masked) return redispatchPaste(target, files, text) || blockedPaste(target, files);
+        if (!redispatchPaste(target, masked.files, text)) return blockedPaste(target, files);
+        showNotice(Settings.describeFiles(masked.total, masked.names), target, function () {
+          hideNotice();
+          redispatchPaste(target, files, text);
+        }, 'Attach original');
+        return true;
+      }).then(null, function () { return blockedPaste(target, files); });
+    }
+
+    /** Hands the page our own paste with `files`; false when this browser's paste events cannot carry files. */
+    function redispatchPaste(target, files, text) {
+      var data = transferOf(files);
+      var init = { clipboardData: data, bubbles: true, cancelable: true, composed: true };
+      if (text) {
+        data.setData('text/plain', text);
+        init.dataType = 'text/plain';
+        init.data = text;
+      }
+      // Gecko's constructor ignores clipboardData and fills the event's transfer from dataType / data; the files go
+      // in through the page's view of that transfer (wrappedJSObject), or the page would not see them (as pageWin)
+      var copy = new win.ClipboardEvent('paste', init);
+      var own = copy.clipboardData;
+      if (own && own !== data && !own.files.length) {
+        var pageOwn = own.wrappedJSObject || own;
+        try {
+          files.forEach(function (file) { pageOwn.items.add(file); });
+        } catch (_e) { /* a read-only transfer: checked below */ }
+      }
+      if (!own || own.files.length !== files.length) return false;
+      ownEvents.add(copy);
+      // in Firefox the listener may get another wrapper of `copy`: a flag spans the synchronous dispatch
+      redispatching = true;
+      try {
+        target.dispatchEvent(copy);
+      } finally {
+        redispatching = false;
+      }
+      return true;
+    }
+
+    /** The paste is stopped, never sent as it is: this browser cannot hand the page a checked copy (#85). */
+    function blockedPaste(target, files) {
+      showNotice(Settings.describeBlockedPaste(files.filter(textLike).map(function (f) { return f.name; })), target, null);
+      return false;
     }
 
     /** A file input's input/change: text files that hold secrets are swapped for masked copies before the page reads them. */
@@ -718,6 +789,7 @@
       licenceUnchecked: function () { return licenceUnchecked; },
       pasteOriginal: pasteOriginal,
       onPageCopy: onPageCopy,
+      onPaste: onPaste,
       onDrop: onDrop,
       onFileInput: onFileInput,
       typeInto: typeInto,

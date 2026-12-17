@@ -55,6 +55,8 @@ const editorScript = (selfHandled) => `
   const zone = document.querySelector('#dropzone');
   zone.addEventListener('dragover', (e) => e.preventDefault());
   zone.addEventListener('drop', (e) => { e.preventDefault(); keep(e.dataTransfer.files); });
+  // chats attach a file pasted from Finder or Explorer (#85)
+  document.addEventListener('paste', (e) => { if (e.clipboardData.files.length) { e.preventDefault(); keep(e.clipboardData.files); } });
   // the centre of the first placeholder in \`sel\`: what is drawn there
   window.drawnAt = (sel) => {
     const el = document.querySelector(sel); const at = el.textContent.indexOf('<OPENAI_KEY_1>');
@@ -137,6 +139,9 @@ const filesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-files-'));
 fs.writeFileSync(path.join(filesDir, '.env'), ENV);
 fs.writeFileSync(path.join(filesDir, 'deploy.env'), ENV);
 fs.writeFileSync(path.join(filesDir, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+// secret files the browser gives no type (#84)
+fs.writeFileSync(path.join(filesDir, 'credentials'), `[default]\nopenai_api_key = ${SECRET}\n`);
+fs.writeFileSync(path.join(filesDir, 'id_rsa'), ENV);
 const errors = [];
 let context;
 try {
@@ -250,6 +255,23 @@ try {
     await p.waitForFunction(() => window.attached.length === 3, null, { timeout: 5000 });
     picked = (await p.evaluate(() => window.attached[2]))[0];
     assert.ok(picked.name === 'app.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_1>'), `${url}: a dropped file is masked`);
+    // files without a text extension are read when they have no type (#84); a pasted file is masked like a drop (#85)
+    await p.locator('#attach').setInputFiles([path.join(filesDir, 'credentials'), path.join(filesDir, 'id_rsa')]);
+    await p.waitForFunction(() => window.attached.length === 4, null, { timeout: 5000 });
+    picked = (await p.evaluate(() => window.attached[3]));
+    assert.deepEqual(picked.map((f) => [f.name, f.type]), [['credentials', ''], ['id_rsa', '']], `${url}: Chromium gives these files no type`);
+    assert.ok(picked.every((f) => f.text.includes('<OPENAI_KEY_') && !f.text.includes(SECRET)), `${url}: credentials and id_rsa are masked`);
+    await p.getByRole('status').filter({ hasText: 'in credentials, id_rsa' }).waitFor({ timeout: 3000 });
+    await p.evaluate((text) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], '.env', { type: '' }));
+      data.setData('text/plain', '.env');
+      document.querySelector('[data-editor]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, ENV);
+    await p.waitForFunction(() => window.attached.length === 5, null, { timeout: 5000 });
+    picked = (await p.evaluate(() => window.attached[4]))[0];
+    assert.ok(picked.name === '.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_'), `${url}: a pasted file is masked`);
+    await p.getByRole('status').filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
     await p.getByRole('button', { name: 'Dismiss' }).click();
 
     // the host's own uploader, through the browser's file chooser and a desktop drop of a real file (CDP) (#80)

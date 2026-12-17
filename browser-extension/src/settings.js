@@ -80,6 +80,12 @@
       '. The AI gets a copy with placeholders; replies show the real values only on this screen.';
   }
 
+  /** A pasted file this browser cannot hand on as a checked copy (#85): the paste was stopped, never sent unmasked. */
+  function describeBlockedPaste(names) {
+    return 'PasteShield stopped the paste of ' + names.join(', ') + ': this browser cannot paste a checked copy of a file. ' +
+      'Drop or attach it instead, and the AI gets a copy with placeholders.';
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
     normalize: normalize,
@@ -87,7 +93,8 @@
     parseLines: parseLines,
     describeMasking: describeMasking,
     describeCopy: describeCopy,
-    describeFiles: describeFiles
+    describeFiles: describeFiles,
+    describeBlockedPaste: describeBlockedPaste
   };
   root.PasteShieldSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

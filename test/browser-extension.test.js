@@ -1006,3 +1006,129 @@ test('content: a file input hands the page masked copies; "Attach original" give
   assert.deepEqual(heard, ['change 1'], 'switched off');
   await done(t);
 });
+
+test('content: secret files with no text type or extension are read and masked; binary ones go as they are (#84)', async function () {
+  var t = await startContent('<input id="up" type="file" multiple>');
+  var up = t.doc.getElementById('up');
+  var got = [];
+  up.addEventListener('change', function () { got.push(Array.prototype.slice.call(up.files)); });
+  var aws = new t.win.File(['[default]\naws_access_key_id = ' + F.AWS_ACCESS_KEY + '\n'], 'credentials', { type: '' });
+  var rsa = new t.win.File([F.PEM + '\n'], 'id_rsa', { type: 'application/octet-stream' });
+  var npmrc = new t.win.File(['//registry.npmjs.org/:_authToken=' + F.NPM_TOKEN + '\n'], '.npmrc', { type: 'application/x-unknown' });
+  var nul = new t.win.File(['\u0000' + F.OPENAI_KEY], 'core', { type: '' });
+  var latin = new t.win.File([new Uint8Array([0xff, 0xfe, 0x41]), F.OPENAI_KEY], 'blob', { type: '' });
+  up.files = transfer(t.win, [aws, rsa, npmrc, nul, latin]).files;
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  await wait(20);
+  assert.equal(got.length, 1);
+  var now = await texts(got[0]);
+  assert.match(now[0], /aws_access_key_id = <AWS_ACCESS_KEY_1>/);
+  assert.equal(now.slice(0, 3).join('').indexOf('TESTONLY'), -1, 'credentials, id_rsa and .npmrc are masked');
+  assert.deepEqual([got[0][3], got[0][4]], [nul, latin], 'binary files of unknown type go as they are');
+  await wait(60);
+  assert.match(t.cs.notice.status.textContent, /in credentials, id_rsa, \.npmrc\./);
+  await done(t);
+});
+
+/** A paste of files copied in Finder or Explorer: the browser's clipboardData holds the files and maybe their names. */
+function pasteFile(win, target, files, text) {
+  var e = new win.ClipboardEvent('paste', { clipboardData: transfer(win, files, text), bubbles: true, cancelable: true });
+  target.dispatchEvent(e);
+  return e;
+}
+
+test('content: a pasted text file reaches the page masked, with "Attach original"; images go as they are (#85)', async function () {
+  var t = await startContent('<div id="ed" contenteditable="true"></div><p id="out">x</p>');
+  var ed = t.doc.getElementById('ed');
+  var got = [];
+  ed.addEventListener('paste', function (ev) {
+    got.push([Array.prototype.slice.call(ev.clipboardData.files), ev.clipboardData.getData('text/plain')]);
+    ev.preventDefault();
+  });
+  var env = new t.win.File([ENV_TEXT], '.env', { type: '' });
+  var e = pasteFile(t.win, ed, [env], '.env');
+  assert.equal(e.defaultPrevented, true);
+  assert.equal(got.length, 0, 'the page waits for the masked copy');
+  await wait(20);
+  assert.equal(got.length, 1, 'the page gets one paste, ours');
+  assert.equal(got[0][1], '.env', 'the pasted text comes along');
+  assert.match((await texts(got[0][0]))[0], /^OPENAI_API_KEY=<OPENAI_KEY_1>\nDEBUG=true$/);
+  await wait(60);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield masked 1 secret in \.env\./);
+  assert.equal(t.cs.notice.original.textContent, 'Attach original');
+  t.cs.notice.original.click();
+  assert.equal(got[1][0][0], env, '"Attach original" pastes the original file');
+
+  got.length = 0;
+  var clean = new t.win.File(['hello'], 'notes.txt', { type: '' });
+  pasteFile(t.win, t.doc.getElementById('out'), [clean]);
+  await wait(20);
+  assert.equal(got.length, 0, 'not in the editor');
+  pasteFile(t.win, ed, [clean]);
+  await wait(20);
+  assert.deepEqual([got[0][0][0], got[0][1]], [clean, ''], 'clean: the original file, pasted by us');
+  var png = new t.win.File(['\x89PNG'], 'shot.png', { type: 'image/png' });
+  assert.equal(pasteFile(t.win, ed, [png]).defaultPrevented, true, 'an image: the page handles the paste itself');
+  assert.equal(got[1][0][0], png);
+  assert.equal(t.cs.onPaste({ target: t.doc.getElementById('out'), clipboardData: { files: null, getData: function () { return ''; } } }), null, 'no files');
+  await t.cs.applySettings({ maskFiles: false });
+  got.length = 0;
+  pasteFile(t.win, ed, [env]);
+  assert.equal(got[0][0][0], env, 'switched off: the page gets the file at once');
+  await done(t);
+});
+
+test('content: in Firefox a pasted file goes in through the page\'s view of the event; else the paste is stopped (#85)', async function () {
+  var win = page('<textarea id="box"></textarea>');
+  // Gecko's constructor drops clipboardData: the event gets an empty transfer of its own, whose items the page sees only
+  // when added through wrappedJSObject; `mode` picks a transfer the page can read, a read-only one or a failing build
+  var Native = win.ClipboardEvent;
+  var mode = 'waived';
+  var added = 0;
+  win.ClipboardEvent = class extends Native {
+    constructor(type, init) {
+      if (mode === 'throw') throw new Error('Permission denied');
+      super(type, Object.assign({}, init, { clipboardData: undefined }));
+      var own = new win.DataTransfer();
+      var add = own.items.add.bind(own.items);
+      own.items.add = function () { added += 1; throw new Error('read-only'); };
+      if (mode === 'waived') own.wrappedJSObject = { items: { add: add } };
+      Object.defineProperty(this, 'clipboardData', { value: own });
+    }
+  };
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  await cs.ready;
+  var t = { win: win, doc: win.document, cs: cs };
+  var box = t.doc.getElementById('box');
+  var heard = [];
+  box.addEventListener('paste', function (ev) { heard.push(ev.clipboardData.files[0]); });
+  var pasteEnv = function () {
+    var e = new Native('paste', { clipboardData: transfer(win, [new win.File([ENV_TEXT], '.env', { type: '' })]), bubbles: true, cancelable: true });
+    box.dispatchEvent(e);
+    return e;
+  };
+  pasteEnv();
+  await wait(40);
+  assert.equal(heard.length, 1);
+  assert.match(await heard[0].text(), /<OPENAI_KEY_1>/, 'the page reads the masked copy');
+
+  mode = 'read-only';
+  heard.length = 0;
+  assert.equal(pasteEnv().defaultPrevented, true);
+  await wait(80);
+  assert.equal(heard.length, 0, 'the page never gets the file');
+  assert.equal(added, 1);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield stopped the paste of \.env: this browser cannot paste a checked copy/);
+  assert.equal(t.cs.notice.original.hidden, true);
+  box.dispatchEvent(new Native('paste', { clipboardData: transfer(win, [new win.File(['hello'], 'a.txt', { type: '' })]), bubbles: true, cancelable: true }));
+  await wait(20);
+  assert.equal(heard.length, 0, 'a clean file is stopped too: it cannot be handed on either');
+
+  mode = 'throw';
+  t.cs.notice.dismiss.click();
+  pasteEnv();
+  await wait(80);
+  assert.equal(heard.length, 0, 'an error stops the paste too');
+  assert.match(t.cs.notice.status.textContent, /^PasteShield stopped the paste of \.env/);
+  await done(t);
+});

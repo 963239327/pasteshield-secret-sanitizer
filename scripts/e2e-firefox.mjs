@@ -4,7 +4,7 @@
  * Firefox through selenium-webdriver (geckodriver comes from Selenium Manager) and checks, on local fixtures served on
  * each chat site's real host name (network.dns.forceResolve sends every host to 127.0.0.1, so nothing leaves the
  * machine), that a paste is masked, a reply shows the real value without the page holding it, the page's Copy button
- * copies the real value (#79), "Paste original" puts the values back and picked or dropped .env files reach the page masked (#80). The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
+ * copies the real value (#79), "Paste original" puts the values back and picked, dropped or pasted .env files reach the page masked (#80, #85). The paste is a page-made ClipboardEvent: it runs the same listener as a real Cmd/Ctrl+V.
  *
  * Firefox: FIREFOX_BIN, else the newest under ~/.cache/redacstep-firefox (npx @puppeteer/browsers install firefox@stable
  * --path ~/.cache/redacstep-firefox). Run it through the shared heavy lock: ~/.cache/oog-wt/heavy.sh npm run e2e:firefox
@@ -48,6 +48,7 @@ function fixture(host) {
   const zone = document.querySelector('#dropzone');
   zone.addEventListener('dragover', (e) => e.preventDefault());
   zone.addEventListener('drop', (e) => { e.preventDefault(); keep(e.dataTransfer.files); });
+  document.addEventListener('paste', (e) => { if (e.clipboardData.files.length) { e.preventDefault(); keep(e.clipboardData.files); } });
   ed.addEventListener('drop', (e) => { e.preventDefault(); window.droppedText = e.dataTransfer.getData('text/plain'); });
   // the chat's own Copy button (#79); the page records what PasteShield tells it
   window.copyAnswers = [];
@@ -172,7 +173,13 @@ try {
       document.querySelector('[data-editor]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
     const droppedText = await run('return window.droppedText;');
     assert.ok(droppedText.includes('<OPENAI_KEY_1>') && !droppedText.includes(SECRET), `${host}: dropped text reaches the editor masked: ${JSON.stringify(droppedText)}`);
-    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files and dropped text masked`);
+    // a pasted file (#85): Gecko builds a script-made paste from dataType / data, so the page adds the file to the event's own transfer
+    await run(`const ev = new ClipboardEvent('paste', { dataType: 'text/plain', data: 'id_rsa', bubbles: true, cancelable: true });
+      ev.clipboardData.items.add(new File([arguments[0]], 'id_rsa', { type: '' }));
+      document.querySelector('[data-editor]').dispatchEvent(ev);`, ENV);
+    got = await attached(4);
+    assert.ok(got[0].name === 'id_rsa' && got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: a pasted file is masked`);
+    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files (picked, dropped, pasted) and dropped text masked`);
   }
   console.log('✓ Firefox e2e passed');
 } finally {
