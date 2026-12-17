@@ -59,7 +59,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 16);
+  assert.equal(app.context.subscriptions.length, 17);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -290,7 +290,7 @@ test('store listing images are PNG/GIF/JPG files in this repository, linked by h
 });
 
 test('sanitize clipboard: works without an editor, and restore brings the original back (#17)', async function () {
-  var app = await start({ config: { showNotificationSummary: true } });
+  var app = await start({ config: { showNotificationSummary: true } }, { globalState: { 'pasteshield.browserOffer': 0 } });
   await app.vscode.run('pasteshield.sanitizeClipboard');
   assert.match(app.vscode.shown.warning.pop(), /clipboard has no text/);
 
@@ -315,7 +315,7 @@ test('sanitize clipboard: works without an editor, and restore brings the origin
 
 test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
   var app = await start({ pasteApi: true });
-  assert.equal(app.context.subscriptions.length, 17);
+  assert.equal(app.context.subscriptions.length, 18);
   var reg = app.vscode.pasteProviders[0];
   assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
   assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
@@ -536,6 +536,100 @@ test('rating ask: skipped in a session that showed the Pro milestone; paste & un
   await paste.vscode.run('pasteshield.pasteAndRestoreClipboard');
   assert.equal(ratingAsks(paste).length, 1);
   assert.equal(paste.context.store.get(RATING_KEY), 0);
+});
+
+var BROWSER_KEY = 'pasteshield.browserOffer';
+var EDGE = 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc';
+var XSELL = '?utm_source=pasteshield&utm_medium=vscode&utm_campaign=browser-xsell&utm_content=';
+
+function browserOffers(app) {
+  return app.vscode.shown.info.filter(function (m) { return /in your browser\.$/.test(m); });
+}
+
+async function sanitizeClipboard(app, text) {
+  app.vscode.clipboard.text = text;
+  await app.vscode.run('pasteshield.sanitizeClipboard');
+}
+
+test('browser offer (#88): once after a clipboard sanitize that masked something; Get it opens the store', async function () {
+  var app = await start(undefined, { globalState: NO_OFFER });
+  app.vscode.answers.info.push(undefined);
+  await sanitizeClipboard(app, 'nothing secret here');
+  assert.deepEqual(browserOffers(app), []);
+  app.vscode.answers.info.push(undefined, 'Get it for Edge');
+  await sanitizeClipboard(app, SECRET_TEXT);
+  assert.deepEqual(browserOffers(app), ['PasteShield can do this automatically when you paste into ChatGPT, Claude, Gemini and other AI chats in your browser.']);
+  assert.deepEqual(app.vscode.shown.external, [EDGE + XSELL + 'notice']);
+  assert.equal(app.context.store.get(BROWSER_KEY), 0);
+  await sanitizeClipboard(app, SECRET_TEXT);
+  assert.equal(browserOffers(app).length, 1);
+});
+
+test('browser offer (#88): Not now asks once more after 10 more sanitizes; Don\'t show again ends it', async function () {
+  var app = await start(undefined, { globalState: NO_OFFER });
+  await sanitizeClipboard(app, SECRET_TEXT);
+  assert.equal(app.context.store.get(BROWSER_KEY), 11);
+  var fresh = await start(undefined, { globalState: Object.assign({ [BROWSER_KEY]: 11, [BROWSER_KEY + 'Uses']: 9 }, NO_OFFER) });
+  await sanitizeClipboard(fresh, SECRET_TEXT);
+  assert.deepEqual(browserOffers(fresh), []);
+  fresh.vscode.answers.info.push(undefined, 'Not now');
+  await sanitizeClipboard(fresh, SECRET_TEXT);
+  assert.equal(browserOffers(fresh).length, 1);
+  assert.equal(fresh.context.store.get(BROWSER_KEY), 0);
+
+  var never = await start(undefined, { globalState: NO_OFFER });
+  never.vscode.answers.info.push(undefined, "Don't show again");
+  await sanitizeClipboard(never, SECRET_TEXT);
+  assert.equal(never.context.store.get(BROWSER_KEY), 0);
+  assert.deepEqual(never.vscode.shown.external, []);
+});
+
+test('browser offer (#88): never in a session that showed the Pro milestone or the rating ask, and vice versa', async function () {
+  var milestone = await start(undefined, { globalState: Object.assign({ [COUNT_KEY]: 9 }, NO_OFFER) });
+  await sanitizeClipboard(milestone, SECRET_TEXT);
+  assert.equal(milestone.context.store.get(MILESTONE_KEY), 10);
+  assert.deepEqual(browserOffers(milestone), []);
+  assert.equal(milestone.context.store.get(BROWSER_KEY), undefined);
+
+  var rated = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 2 }, NO_OFFER) });
+  var token = await vaultSecret(rated);
+  answerRating(rated, 'Never');
+  await restoreClipboard(rated, token);
+  assert.equal(ratingAsks(rated).length, 1);
+  await sanitizeClipboard(rated, SECRET_TEXT);
+  assert.deepEqual(browserOffers(rated), []);
+
+  var offered = await start(undefined, { globalState: Object.assign({ [COUNT_KEY]: 8, [RESTORES_KEY]: 2 }, NO_OFFER) });
+  await sanitizeClipboard(offered, SECRET_TEXT);
+  assert.equal(browserOffers(offered).length, 1);
+  await sanitizeClipboard(offered, FIVE_SECRETS);
+  assert.equal(offered.context.store.get(MILESTONE_KEY), undefined);
+  var offeredToken = await vaultSecret(offered);
+  await restoreClipboard(offered, offeredToken);
+  assert.deepEqual(ratingAsks(offered), []);
+});
+
+test('get the browser extension (#88): the walkthrough and the palette open the picked store with their own tag', async function () {
+  var app = await start();
+  app.vscode.answers.pick.push(function (items) { return items[0]; }, undefined);
+  await app.vscode.run('pasteshield.getBrowserExtension', 'walkthrough');
+  await app.vscode.run('pasteshield.getBrowserExtension');
+  assert.deepEqual(app.vscode.shown.picks[0].items.map(function (i) { return i.label; }), ['Edge']);
+  assert.deepEqual(app.vscode.shown.external, [EDGE + XSELL + 'walkthrough']);
+  app.vscode.answers.pick.push(function (items) { return items[0]; });
+  await app.vscode.run('pasteshield.getBrowserExtension');
+  assert.equal(app.vscode.shown.external[1], EDGE + XSELL + 'command');
+});
+
+test('the editor links the browser listings the READMEs link (#88)', function () {
+  var src = fs.readFileSync(path.join(h.ROOT, 'vscode-extension/extension.js'), 'utf8');
+  var stores = src.match(/https:\/\/(?:microsoftedge\.microsoft\.com\/addons\/detail|addons\.mozilla\.org\/[\w-]+\/firefox\/addon|chromewebstore\.google\.com\/detail)\/[\w-]+/g);
+  ['README.md', 'vscode-extension/README.md'].forEach(function (file) {
+    var readme = fs.readFileSync(path.join(h.ROOT, file), 'utf8');
+    var line = readme.split('\n').filter(function (l) { return /PasteShield for AI chat pages|Install from Microsoft Edge Add-ons/.test(l); }).join('\n');
+    var linked = line.match(/https:\/\/(?:microsoftedge\.microsoft\.com\/addons\/detail|addons\.mozilla\.org\/[\w-]+\/firefox\/addon|chromewebstore\.google\.com\/detail)\/[\w-]+/g);
+    assert.deepEqual(linked, stores, file);
+  });
 });
 
 test('paste & auto-unmask: needs an editor and clipboard text, restores known placeholders', async function () {

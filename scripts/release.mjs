@@ -23,7 +23,8 @@ export const VSCE = '@vscode/vsce@4.1.1';
 export const MCPB_NAME = 'pasteshield-secret-sanitizer.mcpb';
 export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'bin/pasteshield-mcp.js', 'bin/pasteshield-cli.js'];
 export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js',
-  'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md'];
+  'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md',
+  'walkthrough/browser.md'];
 const SEMVER = '(\\d+\\.\\d+\\.\\d+)';
 
 export const vsixName = (version) => `pasteshield-ai-secret-sanitizer-${version}.vsix`;

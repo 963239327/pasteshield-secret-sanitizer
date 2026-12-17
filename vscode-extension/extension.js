@@ -30,6 +30,16 @@ var SAMPLE_ENV = [
 ].join('\n') + '\n';
 var MARKETPLACE_RATING_URL = 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer&ssr=false#review-details';
 var OPEN_VSX_RATING_URL = 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer/reviews';
+// Browser extension listings that are public; the READMEs link the same ones (test). Add a store once it is live (#88).
+var BROWSER_STORES = [
+  { name: 'Edge', url: 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc' }
+];
+var GLOBAL_BROWSER_OFFER_KEY = 'pasteshield.browserOffer';
+var BROWSER_OFFER_LATER_GAP = 10;
+
+function browserStoreUrl(store, utmContent) {
+  return store.url + '?utm_source=pasteshield&utm_medium=vscode&utm_campaign=browser-xsell&utm_content=' + utmContent;
+}
 
 function loadWorkspacePolicy() {
   try {
@@ -219,7 +229,11 @@ function activate(context) {
   // the setting is turned off. SecretStorage is only touched once the user has turned the setting on.
   var savedVaultSize = 0;
   var persistOfferShown = false;
-  var milestoneShownThisSession = false;
+  // Kinds of prompt (milestone, rating, browser) shown this session: a session shows one kind at most.
+  var promptsShown = {};
+  function otherPromptShown(kind) {
+    return Object.keys(promptsShown).some(function (k) { return k !== kind; });
+  }
   var persistedVaultLoaded = false;
 
   function warnVaultNotSaved() {
@@ -297,7 +311,7 @@ function activate(context) {
     var nextTotal = prevTotal + redactedNow;
     await context.globalState.update(GLOBAL_PROTECTED_COUNT_KEY, nextTotal);
     updateStatusBar();
-    if (vault.isPro() || context.globalState.get(GLOBAL_LICENSE_KEY, '')) return false;
+    if (otherPromptShown('milestone') || vault.isPro() || context.globalState.get(GLOBAL_LICENSE_KEY, '')) return false;
 
     var lastMilestone = Number(context.globalState.get(GLOBAL_MILESTONE_SHOWN_KEY, 0)) || 0;
     var targetMilestone = 0;
@@ -309,7 +323,7 @@ function activate(context) {
     if (!targetMilestone) return false;
 
     await context.globalState.update(GLOBAL_MILESTONE_SHOWN_KEY, targetMilestone);
-    milestoneShownThisSession = true;
+    promptsShown.milestone = true;
     var pick = await vscode.window.showInformationMessage(
       'PasteShield has protected ' + nextTotal + ' secrets locally! Need Multi-File AI Context Packs, Git Diff Leak Scans, or Custom Company Regex Rules? Unlock PasteShield Pro ($9 one-time, zero subscription).',
       'Get Pro Key ($9)',
@@ -331,8 +345,9 @@ function activate(context) {
     var restores = (Number(context.globalState.get(GLOBAL_RESTORE_COUNT_KEY, 0)) || 0) + 1;
     await context.globalState.update(GLOBAL_RESTORE_COUNT_KEY, restores);
     var askAt = Number(context.globalState.get(GLOBAL_RATING_ASK_AT_KEY, RATING_FIRST_ASK));
-    if (!askAt || restores < askAt || milestoneShownThisSession) return;
+    if (!askAt || restores < askAt || otherPromptShown('rating')) return;
     if (!vscode.workspace.getConfiguration('pasteshield').get('ratingPrompt', true)) return;
+    promptsShown.rating = true;
     var total = Number(context.globalState.get(GLOBAL_PROTECTED_COUNT_KEY, 0));
     var pick = await vscode.window.showInformationMessage(
       'PasteShield has protected ' + total + ' secrets for you. A rating helps other developers find it.',
@@ -348,6 +363,33 @@ function activate(context) {
       await vscode.env.openExternal(vscode.Uri.parse(fromMarketplace ? MARKETPLACE_RATING_URL : OPEN_VSX_RATING_URL));
     }
   }
+
+  // After Sanitize Clipboard masks something, tell the user once that the browser extension does it on paste (#88).
+  // Not now (or closing the note) asks once more after 10 more clipboard sanitizes. State stays in globalState.
+  async function maybeOfferBrowserExtension() {
+    var state = context.globalState.get(GLOBAL_BROWSER_OFFER_KEY);
+    var uses = (Number(context.globalState.get(GLOBAL_BROWSER_OFFER_KEY + 'Uses', 0)) || 0) + 1;
+    await context.globalState.update(GLOBAL_BROWSER_OFFER_KEY + 'Uses', uses);
+    var askAt = state === undefined ? 1 : Number(state);
+    if (!askAt || uses < askAt || otherPromptShown('browser')) return;
+    promptsShown.browser = true;
+    var buttons = BROWSER_STORES.map(function (store) { return 'Get it for ' + store.name; });
+    var pick = await vscode.window.showInformationMessage.apply(vscode.window, [
+      'PasteShield can do this automatically when you paste into ChatGPT, Claude, Gemini and other AI chats in your browser.'
+    ].concat(buttons, ['Not now', "Don't show again"]));
+    var later = buttons.indexOf(pick) === -1 && pick !== "Don't show again" && state === undefined;
+    await context.globalState.update(GLOBAL_BROWSER_OFFER_KEY, later ? uses + BROWSER_OFFER_LATER_GAP : 0);
+    var store = BROWSER_STORES[buttons.indexOf(pick)];
+    if (store) await vscode.env.openExternal(vscode.Uri.parse(browserStoreUrl(store, 'notice')));
+  }
+
+  var getBrowserExtensionCmd = vscode.commands.registerCommand('pasteshield.getBrowserExtension', async function (utmContent) {
+    var source = typeof utmContent === 'string' ? utmContent : 'command';
+    var picked = await vscode.window.showQuickPick(BROWSER_STORES.map(function (store) {
+      return { label: store.name, description: 'Masks secrets as you paste into AI chats', store: store };
+    }), { placeHolder: 'Get PasteShield for your browser' });
+    if (picked) await vscode.env.openExternal(vscode.Uri.parse(browserStoreUrl(picked.store, source)));
+  });
 
   updateStatusBar();
   context.subscriptions.push(statusBarItem);
@@ -391,7 +433,7 @@ function activate(context) {
       if (act === 'Activate Pro ($9)') {
         await promptProUpgrade('Custom Regex & Company Domain Rules', 'pro_gate_rules');
       }
-      return;
+      return res;
     }
 
     var milestoneShown = await recordValueMilestone(res.totalRedactions);
@@ -407,6 +449,7 @@ function activate(context) {
         vscode.window.showInformationMessage('PasteShield: ' + cleanLabel + ' (no secrets detected).');
       }
     }
+    return res;
   }
 
   // 1b. Sanitize Clipboard for AI: text copied from a terminal, browser or log, no editor needed (#17)
@@ -416,7 +459,8 @@ function activate(context) {
       vscode.window.showWarningMessage('PasteShield: The clipboard has no text to sanitize. Copy the text first, then run this command.');
       return;
     }
-    await copySanitized(clipText, 'Sanitized the clipboard', 'Checked the clipboard');
+    var res = await copySanitized(clipText, 'Sanitized the clipboard', 'Checked the clipboard');
+    if (res.totalRedactions > 0) await maybeOfferBrowserExtension();
   });
 
   // 1c. "Paste sanitized" among the editor's paste options, where the paste API exists (VS Code 1.97+).
@@ -1109,7 +1153,8 @@ function activate(context) {
     exportContextPackCmd,
     scanSecretLeaksCmd,
     clearVaultCmd,
-    showMenuCmd
+    showMenuCmd,
+    getBrowserExtensionCmd
   );
 }
 

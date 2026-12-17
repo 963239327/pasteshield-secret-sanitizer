@@ -140,6 +140,11 @@
         "category": "PasteShield"
       },
       {
+        "command": "pasteshield.getBrowserExtension",
+        "title": "PasteShield: Protect AI Chats in Your Browser",
+        "category": "PasteShield"
+      },
+      {
         "command": "pasteshield.openSample",
         "title": "PasteShield: Open a Sample .env with Fake Secrets",
         "category": "PasteShield"
@@ -179,6 +184,13 @@
             "media": { "markdown": "walkthrough/chat.md" },
             "when": "pasteshield.chatParticipant",
             "completionEvents": ["onCommand:workbench.action.chat.open"]
+          },
+          {
+            "id": "browser",
+            "title": "Protect AI chats in your browser",
+            "description": "The PasteShield browser extension masks secrets as you paste into ChatGPT, Claude, Gemini and other AI chats, and shows the real values in replies on your screen only. Free, local, no account.\n[Get the browser extension](command:pasteshield.getBrowserExtension?%22walkthrough%22)",
+            "media": { "markdown": "walkthrough/browser.md" },
+            "completionEvents": ["onCommand:pasteshield.getBrowserExtension"]
           }
         ]
       }
