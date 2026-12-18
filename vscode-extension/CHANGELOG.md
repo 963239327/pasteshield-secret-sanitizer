@@ -2,6 +2,17 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.17] - 2026-12-18
+
+### Added
+- **Card numbers, IBANs and US SSNs are masked by default**, phone numbers on request: settings `redactPersonalData` / `redactPhones`, CLI `--no-personal-data` / `--phones`, MCP arguments, browser extension options and `.pasteshield.json` ([#90](https://github.com/963239327/pasteshield-secret-sanitizer/issues/90))
+- **Pro: protect your own AI sites** (browser extension): add a company AI portal or a self-hosted chat in the settings; the browser asks for access to that site only ([#89](https://github.com/963239327/pasteshield-secret-sanitizer/issues/89))
+- **Protect AI chats in your browser too**: the editor offers the browser extension once after Sanitize Clipboard, in Get Started and with the command **PasteShield: Protect AI Chats in Your Browser** ([#88](https://github.com/963239327/pasteshield-secret-sanitizer/issues/88))
+
+### Fixed
+- **Copilot CLI plugin**: `restore_snippet` and `audit_workspace_secrets` now work in the session folder instead of failing with "needs a workspace root" ([#87](https://github.com/963239327/pasteshield-secret-sanitizer/issues/87))
+- **MCP audit results carry no upgrade note**, so agents get only the findings ([#86](https://github.com/963239327/pasteshield-secret-sanitizer/issues/86))
+
 ## [1.2.16] - 2026-12-17
 
 ### Added
