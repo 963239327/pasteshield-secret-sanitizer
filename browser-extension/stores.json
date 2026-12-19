@@ -1,9 +1,9 @@
 {
   "firefox": {
     "sent": {
-      "version": "1.2.17",
-      "sha256": "48f0cbf7c39ac82df11fa1be6d45aab14eb25a5abda7ee7d3b09f3957deb042f",
-      "date": "2026-12-18"
+      "version": "1.2.18",
+      "sha256": "eac9132bee3a51a642b51a41d5760f4962fe1f8729014f35a2e389632f8a4eae",
+      "date": "2026-12-19"
     }
   },
   "edge": {
