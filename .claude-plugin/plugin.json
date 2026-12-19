@@ -1,6 +1,6 @@
 {
   "name": "pasteshield",
-  "version": "1.2.17",
+  "version": "1.2.18",
   "description": "Masks API keys, .env secrets and tokens in what Claude Code reads and restores them in the files it writes. Local, reversible, zero dependencies.",
   "author": {
     "name": "CraftLeaf Studio",

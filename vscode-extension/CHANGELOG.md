@@ -2,6 +2,17 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.18] - 2026-12-19
+
+### Added
+- **Protect OpenAI Codex CLI agents**: `pasteshield hook install --codex` masks secrets in what Codex reads (shell, patch and MCP output), restores them in the patches it writes and blocks prompts that contain secrets; the Codex plugin bundle includes these hooks ([#93](https://github.com/963239327/pasteshield-secret-sanitizer/issues/93))
+- **Protect OpenCode agents**: `pasteshield hook install --opencode` adds a plugin that masks prompts, tool output and the history sent to the model, and restores real values in the files it writes ([#94](https://github.com/963239327/pasteshield-secret-sanitizer/issues/94))
+- **Typed secrets are masked when you send** (browser extension): a key typed, dictated or autocompleted into the chat box is masked on Enter or Send; send again, or choose **Keep original** to send it as typed. Setting: "Check typed text when I send it", on by default ([#95](https://github.com/963239327/pasteshield-secret-sanitizer/issues/95))
+
+### Fixed
+- **Card numbers, IBANs and SSNs in CSV rows are masked**: a value followed by a comma no longer reaches the AI unmasked ([#96](https://github.com/963239327/pasteshield-secret-sanitizer/issues/96))
+- **The paste notice no longer covers the chat's Send button** (browser extension): it sits above the message box and its Send button, so the first click after a masked paste sends ([#97](https://github.com/963239327/pasteshield-secret-sanitizer/issues/97))
+
 ## [1.2.17] - 2026-12-18
 
 ### Added
