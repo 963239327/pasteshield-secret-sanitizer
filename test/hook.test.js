@@ -377,6 +377,104 @@ test.describe('OpenAI Codex CLI events (#93)', function () {
   });
 });
 
+test.describe('OpenCode plugin (#94)', function () {
+  var opencode = require('../bin/pasteshield-opencode');
+  var nodePath = require('node:path');
+
+  function plugin(dir, restoreShell) {
+    return opencode.createHooks(Core, { fs: fs, path: nodePath, agentDir: dir, restoreShell: restoreShell });
+  }
+
+  test('prompts and tool output are masked, file edits get the real values back, and the vault outlives a restart', async function () {
+    var dir = tmp('opencode');
+    var p = plugin(dir);
+    var parts = [{ type: 'text', text: 'deploy with ' + GITHUB }, { type: 'file', url: 'file:///x' }, null];
+    await p['chat.message']({ sessionID: 'oc-1' }, { parts: parts });
+    assert.equal(parts[0].text, 'deploy with <GITHUB_TOKEN_1>');
+    await p['chat.message']({ sessionID: 'oc-1' }, {});
+
+    var out = { title: 'cat', output: ENV_FILE, metadata: {} };
+    await p['tool.execute.after']({ tool: 'bash', sessionID: 'oc-1' }, out);
+    assert.equal(out.output, 'OPENAI_API_KEY=<OPENAI_KEY_2>\nNOTE=<OPENAI_KEY_1> is a literal\n\n\n' +
+      '[PasteShield masked 1 secret in this output. Use the <NAME_N> placeholders as they are: file edits get the real values back automatically.]');
+    var two = { output: OPENAI + ' ' + 'sk-proj-EXAMPLE000000000000000000000002' };
+    await p['tool.execute.after']({ tool: 'read', sessionID: 'oc-1' }, two);
+    assert.match(two.output, /masked 2 secrets/);
+    var clean = { output: 'nothing here' };
+    await p['tool.execute.after']({ tool: 'read', sessionID: 'oc-1' }, clean);
+    assert.equal(clean.output, 'nothing here');
+    var notText = { output: { raw: OPENAI } };
+    await p['tool.execute.after']({ tool: 'mcp', sessionID: 'oc-1' }, notText);
+    assert.deepEqual(notText.output, { raw: OPENAI });
+
+    // A new plugin instance (OpenCode restarted) reads the same 0600 vault.
+    assert.equal(fs.statSync(path.join(dir, 'oc-1.json')).mode & 0o777, 0o600);
+    var again = plugin(dir);
+    var args = { filePath: '/repo/<OPENAI_KEY_2>.env', content: 'k=<OPENAI_KEY_2>', lines: ['<GITHUB_TOKEN_1>', 3] };
+    await again['tool.execute.before']({ tool: 'write', sessionID: 'oc-1' }, { args: args });
+    assert.deepEqual(args, { filePath: '/repo/<OPENAI_KEY_2>.env', content: 'k=' + OPENAI, lines: [GITHUB, 3] });
+    var shell = { command: 'echo <OPENAI_KEY_2>' };
+    await again['tool.execute.before']({ tool: 'bash', sessionID: 'oc-1' }, { args: shell });
+    assert.equal(shell.command, 'echo <OPENAI_KEY_2>');
+    await plugin(dir, true)['tool.execute.before']({ tool: 'bash', sessionID: 'oc-1' }, { args: shell });
+    assert.equal(shell.command, 'echo ' + OPENAI);
+    await again['tool.execute.before']({ tool: 'edit', sessionID: 'oc-1' }, { args: null });
+  });
+
+  test('the history sent to the model is masked again, tool inputs included; deleting the session drops its vault', async function () {
+    var dir = tmp('opencode-history');
+    var p = plugin(dir);
+    var messages = [
+      { info: { sessionID: 'oc-2' }, parts: [
+        { type: 'text', text: 'key ' + GITHUB },
+        { type: 'tool', tool: 'write', state: { status: 'completed', input: { filePath: '/a', content: GITHUB }, output: 'wrote ' + GITHUB } },
+        { type: 'tool', tool: 'bash', state: { status: 'error', error: 'x' } },
+        { type: 'tool', tool: 'bash' },
+        null
+      ] },
+      { parts: [{ type: 'text', text: 'no session <GITHUB_TOKEN_1> ' + OPENAI }] },
+      { info: { sessionID: 'oc-2' } }
+    ];
+    await p['experimental.chat.messages.transform']({}, { messages: messages });
+    await p['experimental.chat.messages.transform']({}, {});
+    assert.equal(messages[0].parts[0].text, 'key <GITHUB_TOKEN_1>');
+    assert.deepEqual(messages[0].parts[1].state.input, { filePath: '/a', content: '<GITHUB_TOKEN_1>' });
+    assert.equal(messages[0].parts[1].state.output, 'wrote <GITHUB_TOKEN_1>');
+    assert.equal(messages[1].parts[0].text, 'no session <GITHUB_TOKEN_1> <OPENAI_KEY_1>');
+    assert.ok(fs.existsSync(path.join(dir, 'default.json')));
+
+    await p.event({ event: { type: 'session.updated', properties: { info: { id: 'oc-2' } } } });
+    await p.event({});
+    assert.ok(fs.existsSync(path.join(dir, 'oc-2.json')));
+    await p.event({ event: { type: 'session.deleted', properties: { info: { id: 'oc-2' } } } });
+    assert.ok(!fs.existsSync(path.join(dir, 'oc-2.json')));
+    var args = { content: '<GITHUB_TOKEN_1>' };
+    await p['tool.execute.before']({ tool: 'write', sessionID: 'oc-2' }, { args: args });
+    assert.equal(args.content, '<GITHUB_TOKEN_1>', 'nothing left to restore');
+  });
+
+  test('the bundle OpenCode loads is one ES module with the plugin as its only export', async function () {
+    var dir = tmp('opencode-bundle');
+    var read = function (f) { return fs.readFileSync(path.join(h.ROOT, f), 'utf8'); };
+    var file = path.join(dir, 'pasteshield.mjs');
+    fs.writeFileSync(file, opencode.bundle(read('sanitizer-core.js'), read('bin/pasteshield-opencode.js'), true));
+    assert.equal(fs.readFileSync(file, 'utf8').indexOf(opencode.HEADER), 0);
+    var mod = await import(require('node:url').pathToFileURL(file).href);
+    assert.deepEqual(Object.keys(mod), ['PasteShield']);
+    var agent = path.join(dir, 'agent');
+    await h.withEnv({ PASTESHIELD_AGENT_DIR: agent }, async function () {
+      var hooks = await mod.PasteShield({});
+      var out = { output: 'k=' + OPENAI };
+      await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'b' }, out);
+      assert.match(out.output, /^k=<OPENAI_KEY_1>/);
+      var args = { command: 'echo <OPENAI_KEY_1>' };
+      await hooks['tool.execute.before']({ tool: 'bash', sessionID: 'b' }, { args: args });
+      assert.equal(args.command, 'echo ' + OPENAI);
+    });
+    assert.ok(fs.existsSync(path.join(agent, 'b.json')));
+  });
+});
+
 test.describe('helpers', function () {
   test('vault file names are safe and per session', function () {
     return h.withEnv({ PASTESHIELD_AGENT_DIR: undefined, HOME: SCRATCH }, function () {
@@ -558,6 +656,28 @@ test.describe('pasteshield hook (command)', function () {
         assert.equal(fs.readFileSync(path.join(codexHome, 'hooks.json'), 'utf8'), mine, 'byte-identical after uninstall');
         await run(['hook', 'install', '--codex', '--project']);
         assert.ok(fs.existsSync(path.join(process.cwd(), '.codex', 'hooks.json')));
+
+        // OpenCode: one bundled plugin file in its plugins folder, removed again; a file that is not ours is left alone (#94)
+        var ocFile = path.join(home, '.config', 'opencode', 'plugins', 'pasteshield.js');
+        r = await h.withEnv({ XDG_CONFIG_HOME: undefined }, function () { return run(['hook', 'install', '--opencode']); });
+        assert.match(r.stdout, /Installed the OpenCode plugin in .*pasteshield\.js; restart OpenCode/);
+        assert.equal(fs.readFileSync(ocFile, 'utf8').indexOf('// PasteShield for OpenCode'), 0);
+        assert.match(fs.readFileSync(ocFile, 'utf8'), /restoreShell: false/);
+        r = await h.withEnv({ XDG_CONFIG_HOME: undefined }, function () { return run(['hook', 'uninstall', '--opencode']); });
+        assert.match(r.stdout, /Removed the OpenCode plugin from/);
+        assert.deepEqual(fs.readdirSync(path.dirname(ocFile)), []);
+        var xdg = path.join(home, 'xdg');
+        await h.withEnv({ XDG_CONFIG_HOME: xdg }, function () { return run(['hook', 'install', '--opencode', '--restore-shell']); });
+        assert.match(fs.readFileSync(path.join(xdg, 'opencode', 'plugins', 'pasteshield.js'), 'utf8'), /restoreShell: true/);
+        var ocProject = path.join(process.cwd(), '.opencode', 'plugins', 'pasteshield.js');
+        h.writeTree(process.cwd(), { '.opencode/plugins/pasteshield.js': 'export const Mine = async () => ({});\n' });
+        r = await run(['hook', 'install', '--opencode', '--project']);
+        assert.equal(r.result, 1);
+        assert.match(r.stderr, /Left .*pasteshield\.js unchanged: it is not the PasteShield plugin/);
+        assert.equal(fs.readFileSync(ocProject, 'utf8'), 'export const Mine = async () => ({});\n');
+        r = await run(['hook', 'opencode'], '{}');
+        assert.equal(r.result, 1);
+        assert.match(r.stderr, /OpenCode runs PasteShield as a plugin/);
       });
     });
   });
@@ -568,7 +688,7 @@ test.describe('pasteshield hook (command)', function () {
     return h.withReplaced(process, 'cwd', function () { return project; }, async function () {
       var r = await run(['hook', 'install']);
       assert.equal(r.result, 1);
-      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude`, `--cursor`, `--copilot`, `--gemini` or `--codex`/);
+      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude`, `--cursor`, `--copilot`, `--gemini`, `--codex` or `--opencode`/);
       r = await run(['hook', 'install', '--claude', '--project']);
       assert.equal(r.result, 1);
       assert.match(r.stderr, /Left .*settings\.json unchanged: it is not valid JSON/);

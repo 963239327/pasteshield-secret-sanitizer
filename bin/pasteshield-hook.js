@@ -29,8 +29,9 @@ var os = require('os');
 var path = require('path');
 var PasteShieldCore = require('../sanitizer-core');
 var cli = require('./pasteshield-cli');
+var opencode = require('./pasteshield-opencode');
 
-var HOSTS = ['claude', 'cursor', 'copilot', 'gemini', 'codex'];
+var HOSTS = ['claude', 'cursor', 'copilot', 'gemini', 'codex', 'opencode'];
 var OWN_COMMAND_RE = /\bpasteshield(?:@\S+)? hook (?:claude|cursor|copilot|gemini|codex)\b/;
 // Strings under these keys are paths, names or enums: masking them would break the tool's output shape.
 var KEEP_KEYS = { file_path: true, filePath: true, notebook_path: true, path: true, filenames: true, type: true };
@@ -478,6 +479,7 @@ function configPath(host, project) {
   if (host === 'claude') return path.join(root, '.claude', 'settings.json');
   if (host === 'gemini') return path.join(root, '.gemini', 'settings.json');
   if (host === 'copilot') return project ? path.join(root, '.github', 'hooks', 'pasteshield.json') : path.join(copilotHome(), 'hooks', 'pasteshield.json');
+  if (host === 'opencode') return path.join(project ? path.join(root, '.opencode') : path.join(process.env.XDG_CONFIG_HOME || path.join(root, '.config'), 'opencode'), 'plugins', 'pasteshield.js');
   if (host === 'codex') return project ? path.join(root, '.codex', 'hooks.json') : path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'hooks.json');
   return path.join(root, '.cursor', 'hooks.json');
 }
@@ -620,9 +622,10 @@ function updateConfig(config, host, entries) {
 
 function runInstall(flags) {
   if (HOSTS.indexOf(flags.host) === -1) {
-    process.stderr.write('[PasteShield] Choose the agent: `pasteshield hook ' + flags.action + ' --claude`, `--cursor`, `--copilot`, `--gemini` or `--codex` [--project].\n');
+    process.stderr.write('[PasteShield] Choose the agent: `pasteshield hook ' + flags.action + ' --claude`, `--cursor`, `--copilot`, `--gemini`, `--codex` or `--opencode` [--project].\n');
     return 1;
   }
+  if (flags.host === 'opencode') return installOpenCode(flags);
   var file = configPath(flags.host, flags.project);
   var config;
   try {
@@ -651,9 +654,32 @@ function runInstall(flags) {
   return 0;
 }
 
+/** OpenCode loads plugins, not hook commands: install writes the bundled plugin file, uninstall removes it if it is ours. */
+function installOpenCode(flags) {
+  var file = configPath('opencode', flags.project);
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').indexOf(opencode.HEADER) !== 0) {
+    process.stderr.write('[PasteShield] Left ' + file + ' unchanged: it is not the PasteShield plugin.\n');
+    return 1;
+  }
+  if (flags.action === 'install') {
+    var source = function (name) { return fs.readFileSync(path.join(__dirname, name), 'utf8'); };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, opencode.bundle(source('../sanitizer-core.js'), source('pasteshield-opencode.js'), flags.restoreShell), 'utf8');
+    process.stdout.write('[PasteShield] Installed the OpenCode plugin in ' + file + '; restart OpenCode to load it.\n');
+  } else {
+    fs.rmSync(file, { force: true });
+    process.stdout.write('[PasteShield] Removed the OpenCode plugin from ' + file + '\n');
+  }
+  return 0;
+}
+
 function runHook(opts) {
   var flags = hookFlags(opts.positionals);
   if (flags.action) return runInstall(flags);
+  if (flags.host === 'opencode') {
+    process.stderr.write('[PasteShield] OpenCode runs PasteShield as a plugin: `pasteshield hook install --opencode` [--project].\n');
+    return 1;
+  }
   var event;
   try {
     event = JSON.parse(cli.readStdinSync());

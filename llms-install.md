@@ -26,7 +26,7 @@ PasteShield is a local stdio MCP server with no dependencies, no API key and no 
 
 ## Agent hooks (optional)
 
-To mask what Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI or OpenAI Codex CLI read on their own, run `npx -y pasteshield hook install --claude` (or `--cursor`, `--copilot`, `--gemini`, `--codex`). Codex also needs the hooks trusted once in its `/hooks` view.
+To mask what Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI, OpenAI Codex CLI or OpenCode read on their own, run `npx -y pasteshield hook install --claude` (or `--cursor`, `--copilot`, `--gemini`, `--codex`, `--opencode`). Codex also needs the hooks trusted once in its `/hooks` view; OpenCode loads its plugin after a restart.
 
 ## Quick check
 
