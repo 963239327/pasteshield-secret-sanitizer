@@ -308,6 +308,75 @@ test.describe('Gemini CLI events (#81)', function () {
   });
 });
 
+test.describe('OpenAI Codex CLI events (#93)', function () {
+  function codex(name, fields, opts) {
+    return hook.handleHookEvent(Object.assign({ session_id: 'cdx-1', turn_id: 't1', cwd: '/repo', hook_event_name: name, model: 'gpt-5' }, fields),
+      Object.assign({ host: 'codex' }, opts));
+  }
+
+  test('PostToolUse replaces output with secrets by a block carrying the masked copy; clean output passes', function () {
+    return withAgentDir(function () {
+      var out = codex('PostToolUse', { tool_name: 'Bash', tool_use_id: 'c1', tool_input: { command: 'cat .env' }, tool_response: ENV_FILE });
+      assert.equal(out.decision, 'block');
+      assert.match(out.reason, /^OPENAI_API_KEY=<OPENAI_KEY_2>\nNOTE=<OPENAI_KEY_1> is a literal\n\n\n\[PasteShield masked 1 secret \(OPENAI_KEY\) in this Bash output\./);
+      assert.equal(out.reason.indexOf(OPENAI), -1);
+      assert.equal(out.systemMessage, 'PasteShield masked 1 secret (OPENAI_KEY) in Bash output.');
+      var mcp = codex('PostToolUse', { tool_name: 'mcp__fs__read', tool_response: { content: [{ type: 'text', text: 'k=' + OPENAI }] } });
+      assert.match(mcp.reason, /^\{"content":\[\{"type":"text","text":"k=<OPENAI_KEY_2>"\}\]\}/);
+      var patch = codex('PostToolUse', { tool_name: 'apply_patch', tool_response: 'Success. k=' + OPENAI });
+      assert.match(patch.reason, /\n\n\[The apply_patch call succeeded\. PasteShield masked/);
+      assert.equal(codex('PostToolUse', { tool_name: 'Bash', tool_response: 'ok' }), null);
+      assert.equal(codex('PostToolUse', { tool_name: 'Bash' }), null);
+    });
+  });
+
+  test('PreToolUse restores apply_patch through updatedInput with allow; Bash only with --restore-shell', function () {
+    return withAgentDir(function () {
+      codex('PostToolUse', { tool_name: 'Bash', tool_response: 'k=' + OPENAI });
+      var patchText = '*** Begin Patch\n*** Add File: .env\n+OPENAI_API_KEY=<OPENAI_KEY_1>\n*** End Patch';
+      var out = codex('PreToolUse', { tool_name: 'apply_patch', tool_use_id: 'c2', tool_input: { command: patchText } });
+      assert.deepEqual(out, { hookSpecificOutput: {
+        hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { command: patchText.replace('<OPENAI_KEY_1>', OPENAI) }
+      } });
+      var shell = { tool_name: 'Bash', tool_input: { command: 'echo <OPENAI_KEY_1>' } };
+      assert.equal(codex('PreToolUse', shell), null);
+      assert.equal(codex('PreToolUse', shell, { restoreShell: true }).hookSpecificOutput.updatedInput.command, 'echo ' + OPENAI);
+      assert.equal(codex('PreToolUse', { tool_name: 'mcp__fs__write', tool_input: { text: '<OPENAI_KEY_1>' } }), null);
+      assert.equal(codex('PreToolUse', { tool_name: 'apply_patch', tool_input: { command: 'no placeholders' } }), null);
+      // An unknown placeholder is named for the model, never invented, and the call runs unchanged.
+      assert.deepEqual(codex('PreToolUse', { tool_name: 'apply_patch', tool_input: { command: '+x=<OPENAI_KEY_9>' } }), { hookSpecificOutput: {
+        hookEventName: 'PreToolUse', additionalContext: 'PasteShield has no saved value for <OPENAI_KEY_9> in this session; they are written as they are.'
+      } });
+    });
+  });
+
+  test('UserPromptSubmit stops a prompt with a secret with a masked copy; SessionEnd deletes the vault', function () {
+    return withAgentDir(function (dir) {
+      var out = codex('UserPromptSubmit', { prompt: 'deploy with ' + GITHUB });
+      assert.equal(out.decision, 'block');
+      assert.match(out.reason, /stopped this prompt[\s\S]*\n\ndeploy with <GITHUB_[A-Z_]+_1>$/);
+      assert.equal(out.reason.indexOf(GITHUB), -1);
+      assert.equal(codex('UserPromptSubmit', { prompt: 'hi' }), null);
+      assert.ok(fs.existsSync(path.join(dir, 'cdx-1.json')));
+      assert.equal(codex('SessionEnd', { reason: 'other' }), null);
+      assert.ok(!fs.existsSync(path.join(dir, 'cdx-1.json')));
+      assert.equal(codex('Stop', {}), null);
+    });
+  });
+
+  test('codexEntries use matcher groups: patches restored, shell, patch and MCP output masked, SessionEnd within 3 s', function () {
+    var e = hook.codexEntries('pasteshield hook codex', {});
+    assert.deepEqual(Object.keys(e), ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SessionEnd']);
+    assert.deepEqual(e.UserPromptSubmit, { hooks: [{ type: 'command', command: 'pasteshield hook codex', timeout: 30 }] });
+    assert.equal(e.PreToolUse.matcher, 'apply_patch');
+    assert.equal(e.SessionEnd.hooks[0].timeout, 3);
+    ['Bash', 'apply_patch', 'mcp__github__get_file'].forEach(function (name) {
+      assert.match(name, new RegExp('^(?:' + e.PostToolUse.matcher + ')$'));
+    });
+    assert.equal(hook.codexEntries('x', { restoreShell: true }).PreToolUse.matcher, 'apply_patch|Bash');
+  });
+});
+
 test.describe('helpers', function () {
   test('vault file names are safe and per session', function () {
     return h.withEnv({ PASTESHIELD_AGENT_DIR: undefined, HOME: SCRATCH }, function () {
@@ -467,6 +536,28 @@ test.describe('pasteshield hook (command)', function () {
         assert.equal(gem.hooks.AfterTool[0].hooks[0].command, PINNED + ' hook gemini --restore-shell');
         await run(['hook', 'uninstall', '--gemini']);
         assert.deepEqual(JSON.parse(fs.readFileSync(geminiFile, 'utf8')), { theme: 'Dracula' });
+
+        // Codex CLI: $CODEX_HOME/hooks.json (default ~/.codex), created and removed again; a user file keeps its own hooks (#93)
+        var codexFile = path.join(home, '.codex', 'hooks.json');
+        r = await h.withEnv({ CODEX_HOME: undefined }, function () { return run(['hook', 'install', '--codex']); });
+        assert.match(r.stdout, /open \/hooks in Codex and trust the PasteShield entries/);
+        var cdx = JSON.parse(fs.readFileSync(codexFile, 'utf8'));
+        assert.deepEqual(Object.keys(cdx), ['hooks']);
+        assert.deepEqual(cdx.hooks.PostToolUse, [{ matcher: 'Bash|apply_patch|mcp__.*', hooks: [{ type: 'command', command: PINNED + ' hook codex', timeout: 30 }] }]);
+        r = await h.withEnv({ CODEX_HOME: undefined }, function () { return run(['hook', 'uninstall', '--codex']); });
+        assert.doesNotMatch(r.stdout, /trust/);
+        assert.ok(!fs.existsSync(codexFile));
+        var codexHome = path.join(home, 'codex-home');
+        var mine = JSON.stringify({ description: 'mine', hooks: { Stop: [{ hooks: [{ type: 'command', command: './stop.sh' }] }] } }, null, 2) + '\n';
+        h.writeTree(codexHome, { 'hooks.json': mine });
+        await h.withEnv({ CODEX_HOME: codexHome }, function () { return run(['hook', 'install', '--codex', '--restore-shell']); });
+        var merged = JSON.parse(fs.readFileSync(path.join(codexHome, 'hooks.json'), 'utf8'));
+        assert.equal(merged.hooks.PreToolUse[0].matcher, 'apply_patch|Bash');
+        assert.equal(merged.hooks.Stop.length, 1);
+        await h.withEnv({ CODEX_HOME: codexHome }, function () { return run(['hook', 'uninstall', '--codex']); });
+        assert.equal(fs.readFileSync(path.join(codexHome, 'hooks.json'), 'utf8'), mine, 'byte-identical after uninstall');
+        await run(['hook', 'install', '--codex', '--project']);
+        assert.ok(fs.existsSync(path.join(process.cwd(), '.codex', 'hooks.json')));
       });
     });
   });
@@ -477,7 +568,7 @@ test.describe('pasteshield hook (command)', function () {
     return h.withReplaced(process, 'cwd', function () { return project; }, async function () {
       var r = await run(['hook', 'install']);
       assert.equal(r.result, 1);
-      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude`, `--cursor`, `--copilot` or `--gemini`/);
+      assert.match(r.stderr, /Choose the agent: `pasteshield hook install --claude`, `--cursor`, `--copilot`, `--gemini` or `--codex`/);
       r = await run(['hook', 'install', '--claude', '--project']);
       assert.equal(r.result, 1);
       assert.match(r.stderr, /Left .*settings\.json unchanged: it is not valid JSON/);
@@ -581,6 +672,23 @@ test.describe('Agent plugin manifests (#73 Gemini CLI, #74 Agent Plugins, #75 Cu
     assert.equal(e.command, 'node "${PLUGIN_ROOT}/bin/pasteshield-cli.js" hook copilot postToolUse');
     var flags = hook.hookFlags(e.command.split(' ').slice(2));
     assert.deepEqual([flags.host, flags.event], ['copilot', 'postToolUse']);
+  });
+
+  test('Codex: plugin.json points Codex at the hooks hook install --codex writes, not the Gemini hooks/hooks.json (#93)', function () {
+    var file = readJson('plugin.json').extensions['com.openai'].hooks;
+    assert.match(file, /^\.\//);
+    assert.deepEqual(readJson(file), hook.pluginCodexHooks());
+    assert.deepEqual(Object.keys(hook.pluginCodexHooks().hooks), Object.keys(hook.codexEntries('x', {})));
+    var command = hook.pluginCodexHooks().hooks.PostToolUse[0].hooks[0].command;
+    var res = require('node:child_process').spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8',
+      env: Object.assign({}, process.env, { PLUGIN_ROOT: h.ROOT, PASTESHIELD_AGENT_DIR: tmp('codex-plugin-agent') }),
+      input: JSON.stringify({ session_id: 'cdx-p', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response: 'TOKEN=' + GITHUB })
+    });
+    assert.equal(res.status, 0, res.stderr);
+    var out = JSON.parse(res.stdout);
+    assert.equal(out.decision, 'block');
+    assert.match(out.reason, /^TOKEN=<GITHUB_TOKEN_1>/);
   });
 
   test('Cursor: the plugin points at its own hooks and MCP files, and every path it names exists', function () {

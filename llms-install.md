@@ -24,6 +24,10 @@ PasteShield is a local stdio MCP server with no dependencies, no API key and no 
 2. No environment variables are required. Optional: set `PASTESHIELD_WORKSPACE_ROOT` to the project folder; `restore_snippet` and `audit_workspace_secrets` only read and write inside it (default: the server's working directory).
 3. Save the file; the client starts the server. Check that it lists three tools: `sanitize_snippet`, `restore_snippet` and `audit_workspace_secrets`.
 
+## Agent hooks (optional)
+
+To mask what Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI or OpenAI Codex CLI read on their own, run `npx -y pasteshield hook install --claude` (or `--cursor`, `--copilot`, `--gemini`, `--codex`). Codex also needs the hooks trusted once in its `/hooks` view.
+
 ## Quick check
 
 Call `sanitize_snippet` with `text` set to `OPENAI_API_KEY=sk-proj-` followed by 40 random letters. The result shows `<OPENAI_KEY_1>` in place of the key.

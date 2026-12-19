@@ -1,13 +1,14 @@
 'use strict';
 /**
- * PasteShield agent hooks for Claude Code and Cursor (#64), GitHub Copilot CLI and Gemini CLI (#81).
+ * PasteShield agent hooks for Claude Code and Cursor (#64), GitHub Copilot CLI and Gemini CLI (#81), OpenAI Codex CLI (#93).
  *
  *   pasteshield hook claude [--restore-shell]   handle one Claude Code hook event (JSON on stdin)
  *   pasteshield hook cursor                     handle one Cursor hook event (JSON on stdin)
  *   pasteshield hook copilot <event> [--restore-shell]   one Copilot CLI event (its payloads do not name the event)
  *   pasteshield hook gemini [--restore-shell]   handle one Gemini CLI hook event (JSON on stdin)
- *   pasteshield hook install   --claude|--cursor|--copilot|--gemini [--project] [--restore-shell]
- *   pasteshield hook uninstall --claude|--cursor|--copilot|--gemini [--project]
+ *   pasteshield hook codex [--restore-shell]    handle one Codex CLI hook event (JSON on stdin)
+ *   pasteshield hook install   --claude|--cursor|--copilot|--gemini|--codex [--project] [--restore-shell]
+ *   pasteshield hook uninstall --claude|--cursor|--copilot|--gemini|--codex [--project]
  *
  * Claude Code: tool output is masked before the model sees it (PostToolUse → updatedToolOutput), placeholders
  * in file edits get their real values back before the edit runs (PreToolUse → updatedInput), prompts with
@@ -18,7 +19,9 @@
  * the prompt the model receives is masked (userPromptTransformed → modifiedTransformedPrompt) and sessionEnd deletes
  * the vault. Gemini CLI: tool output is masked (AfterTool → deny with the masked output as its replacement), writes
  * and replacements restored (BeforeTool → hookSpecificOutput.tool_input), prompts with secrets stopped with a masked
- * copy (BeforeAgent) and SessionEnd deletes the vault.
+ * copy (BeforeAgent) and SessionEnd deletes the vault. Codex CLI: tool output is masked (PostToolUse → block with the
+ * masked output as its replacement), patches restored (PreToolUse → allow with updatedInput), prompts with secrets
+ * stopped with a masked copy (UserPromptSubmit) and SessionEnd deletes the vault.
  */
 
 var fs = require('fs');
@@ -27,8 +30,8 @@ var path = require('path');
 var PasteShieldCore = require('../sanitizer-core');
 var cli = require('./pasteshield-cli');
 
-var HOSTS = ['claude', 'cursor', 'copilot', 'gemini'];
-var OWN_COMMAND_RE = /\bpasteshield(?:@\S+)? hook (?:claude|cursor|copilot|gemini)\b/;
+var HOSTS = ['claude', 'cursor', 'copilot', 'gemini', 'codex'];
+var OWN_COMMAND_RE = /\bpasteshield(?:@\S+)? hook (?:claude|cursor|copilot|gemini|codex)\b/;
 // Strings under these keys are paths, names or enums: masking them would break the tool's output shape.
 var KEEP_KEYS = { file_path: true, filePath: true, notebook_path: true, path: true, filenames: true, type: true };
 var WRITE_TOOLS = { Edit: true, MultiEdit: true, Write: true, NotebookEdit: true };
@@ -39,6 +42,8 @@ var COPILOT_WRITE_TOOLS = { create: true, edit: true, str_replace_editor: true, 
 var COPILOT_SHELL_TOOLS = { bash: true, powershell: true };
 var GEMINI_WRITE_TOOLS = { write_file: true, replace: true };
 var GEMINI_MASK_MATCHER = 'read_file|read_many_files|write_file|replace|run_shell_command|grep|grep_search|search_file_content|glob|web_fetch|mcp_.*';
+// Codex reports file edits as apply_patch (its matcher also accepts Edit|Write); `exec_command` matches as Bash.
+var CODEX_MASK_MATCHER = 'Bash|apply_patch|mcp__.*';
 var VAULT_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 var LOCK_STALE_MS = 4000;
 var LOCK_WAIT_MS = 8000;
@@ -342,6 +347,49 @@ function handleGemini(event, opts) {
   return null;
 }
 
+/** Codex CLI: a PostToolUse block replaces the tool result with its reason, so the model sees only the masked copy. */
+function codexPostToolUse(event, opts) {
+  var response = event.tool_response;
+  if (response === undefined || response === null) return null;
+  var masked = maskInSession(event.session_id, response, opts);
+  if (!masked.count) return null;
+  var text = typeof masked.value === 'string' ? masked.value : JSON.stringify(masked.value);
+  var done = event.tool_name === 'apply_patch' ? 'The apply_patch call succeeded. ' : '';
+  return {
+    decision: 'block',
+    reason: text + '\n\n[' + done + maskNote(masked, 'this ' + event.tool_name + ' output') + ']',
+    systemMessage: 'PasteShield masked ' + describe(masked.count, masked.categories) + ' in ' + event.tool_name + ' output.'
+  };
+}
+
+/** Bash and apply_patch carry their text in tool_input.command; Codex takes a rewrite only with permissionDecision allow. */
+function codexPreToolUse(event, opts) {
+  var name = event.tool_name;
+  if (name !== 'apply_patch' && !(name === 'Bash' && opts.restoreShell)) return null;
+  var r = restoreInput(event.session_id, event.tool_input);
+  if (!r) return null;
+  var out = { hookEventName: 'PreToolUse' };
+  if (r.value) {
+    out.permissionDecision = 'allow';
+    out.updatedInput = r.value;
+  }
+  if (r.note) out.additionalContext = r.note;
+  return { hookSpecificOutput: out };
+}
+
+function handleCodex(event, opts) {
+  var name = event.hook_event_name;
+  if (name === 'PostToolUse') return codexPostToolUse(event, opts);
+  if (name === 'PreToolUse') return codexPreToolUse(event, opts);
+  // Codex documents no prompt rewrite: like Claude Code, the prompt is stopped with a masked copy to resend.
+  if (name === 'UserPromptSubmit') {
+    var stopped = geminiBeforeAgent(event, opts);
+    return stopped && Object.assign(stopped, { decision: 'block' });
+  }
+  if (name === 'SessionEnd') return claudeSessionEnd(event);
+  return null;
+}
+
 function maskOnce(text, opts) {
   var vault = PasteShieldCore.createVault();
   return maskValue(vault, String(text || ''), opts);
@@ -393,6 +441,7 @@ function isCursorEvent(event) {
 function handleHookEvent(event, opts) {
   if (opts.host === 'copilot') return handleCopilot(event, opts);
   if (opts.host === 'gemini') return handleGemini(event, opts);
+  if (opts.host === 'codex') return handleCodex(event, opts);
   var fromCursor = isCursorEvent(event);
   var host = opts.host || (fromCursor ? 'cursor' : 'claude');
   if ((host === 'cursor') !== fromCursor) return passThrough(event);
@@ -429,6 +478,7 @@ function configPath(host, project) {
   if (host === 'claude') return path.join(root, '.claude', 'settings.json');
   if (host === 'gemini') return path.join(root, '.gemini', 'settings.json');
   if (host === 'copilot') return project ? path.join(root, '.github', 'hooks', 'pasteshield.json') : path.join(copilotHome(), 'hooks', 'pasteshield.json');
+  if (host === 'codex') return project ? path.join(root, '.codex', 'hooks.json') : path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'hooks.json');
   return path.join(root, '.cursor', 'hooks.json');
 }
 
@@ -501,7 +551,18 @@ function geminiEntries(command, flags) {
   };
 }
 
-var ENTRIES = { claude: claudeEntries, cursor: cursorEntries, copilot: copilotEntries, gemini: geminiEntries };
+/** Codex hooks.json uses Claude Code's matcher groups; SessionEnd may take at most 3 seconds. */
+function codexEntries(command, flags) {
+  var hook = function (timeout) { return [{ type: 'command', command: command, timeout: timeout }]; };
+  return {
+    UserPromptSubmit: { hooks: hook(30) },
+    PreToolUse: { matcher: 'apply_patch' + (flags.restoreShell ? '|Bash' : ''), hooks: hook(30) },
+    PostToolUse: { matcher: CODEX_MASK_MATCHER, hooks: hook(30) },
+    SessionEnd: { hooks: hook(3) }
+  };
+}
+
+var ENTRIES = { claude: claudeEntries, cursor: cursorEntries, copilot: copilotEntries, gemini: geminiEntries, codex: codexEntries };
 
 /** The Cursor plugin's .cursor-plugin/hooks.json: the events `hook install --cursor` writes, run from the plugin. */
 function pluginCursorHooks() {
@@ -522,6 +583,14 @@ function pluginGeminiHooks() {
 /** The Copilot agent plugin's com.github.copilot/hooks/hooks.json, where Copilot CLI reads an Agent Plugins 1.0 plugin's hooks. */
 function pluginCopilotHooks() {
   return Object.assign({ version: 1 }, asPluginHooks(copilotEntries('node "${PLUGIN_ROOT}/bin/pasteshield-cli.js" hook copilot', {})));
+}
+
+/**
+ * Codex reads a plugin's hooks from plugin.json extensions["com.openai"].hooks (else hooks/hooks.json, the Gemini file):
+ * com.openai/hooks/hooks.json, run from the plugin's own CLI.
+ */
+function pluginCodexHooks() {
+  return asPluginHooks(codexEntries('node "${PLUGIN_ROOT}/bin/pasteshield-cli.js" hook codex', {}));
 }
 
 function asPluginHooks(entries) {
@@ -551,7 +620,7 @@ function updateConfig(config, host, entries) {
 
 function runInstall(flags) {
   if (HOSTS.indexOf(flags.host) === -1) {
-    process.stderr.write('[PasteShield] Choose the agent: `pasteshield hook ' + flags.action + ' --claude`, `--cursor`, `--copilot` or `--gemini` [--project].\n');
+    process.stderr.write('[PasteShield] Choose the agent: `pasteshield hook ' + flags.action + ' --claude`, `--cursor`, `--copilot`, `--gemini` or `--codex` [--project].\n');
     return 1;
   }
   var file = configPath(flags.host, flags.project);
@@ -568,13 +637,17 @@ function runInstall(flags) {
     entries = ENTRIES[flags.host](command, flags);
   }
   var updated = updateConfig(config, flags.host, entries);
-  if (flags.host === 'copilot' && !updated.hooks && Object.keys(updated).join() === 'version') {
+  var emptied = flags.host === 'copilot' ? Object.keys(updated).join() === 'version' : flags.host === 'codex' && !Object.keys(updated).length;
+  if (!updated.hooks && emptied) {
     fs.rmSync(file, { force: true });
   } else {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(updated, null, 2) + '\n', 'utf8');
   }
   process.stdout.write('[PasteShield] ' + (entries ? 'Installed the agent hooks in ' : 'Removed the agent hooks from ') + file + '\n');
+  if (entries && flags.host === 'codex') {
+    process.stdout.write('[PasteShield] Codex runs new hooks only after you trust them: open /hooks in Codex and trust the PasteShield entries.\n');
+  }
   return 0;
 }
 
@@ -610,7 +683,9 @@ module.exports = {
   pluginCursorHooks: pluginCursorHooks,
   pluginCopilotHooks: pluginCopilotHooks,
   pluginGeminiHooks: pluginGeminiHooks,
+  pluginCodexHooks: pluginCodexHooks,
   copilotEntries: copilotEntries,
   geminiEntries: geminiEntries,
+  codexEntries: codexEntries,
   CLAUDE_MASK_MATCHER: CLAUDE_MASK_MATCHER
 };

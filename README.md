@@ -78,9 +78,9 @@ export const checkoutEnv = {
 
 ---
 
-## Protect AI Coding Agents (Claude Code · Cursor)
+## Protect AI Coding Agents (Claude Code · Cursor · Codex)
 
-Agents read `.env` files, logs and configs on their own: nothing is pasted, so no editor command sees it. `pasteshield hook` runs inside the agent's own hooks in Claude Code, Cursor, GitHub Copilot CLI and Gemini CLI:
+Agents read `.env` files, logs and configs on their own: nothing is pasted, so no editor command sees it. `pasteshield hook` runs inside the agent's own hooks in Claude Code, Cursor, GitHub Copilot CLI, Gemini CLI and OpenAI Codex CLI:
 
 ```bash
 npm install -g pasteshield            # recommended: hooks run on every tool call, and a global install starts fastest
@@ -88,10 +88,13 @@ pasteshield hook install --claude     # ~/.claude/settings.json  (--project: .cl
 pasteshield hook install --cursor     # ~/.cursor/hooks.json     (--project: .cursor/hooks.json)
 pasteshield hook install --copilot    # ~/.copilot/hooks/pasteshield.json  (--project: .github/hooks/pasteshield.json)
 pasteshield hook install --gemini     # ~/.gemini/settings.json  (--project: .gemini/settings.json)
+pasteshield hook install --codex      # ~/.codex/hooks.json ($CODEX_HOME)  (--project: .codex/hooks.json); then trust them in Codex's /hooks
 pasteshield hook uninstall --claude   # removes only PasteShield's entries
 ```
 
 **Claude Code plugin** (no npm install; needs Node.js on your `PATH`): run `/plugin marketplace add 963239327/pasteshield-secret-sanitizer`, then `/plugin install pasteshield@pasteshield`. It adds the same Claude Code hooks; use either the plugin or `hook install --claude`, not both.
+
+**Codex plugin**: run `codex plugin marketplace add 963239327/pasteshield-secret-sanitizer`, then `codex plugin add pasteshield@pasteshield`. It adds the same hooks as `hook install --codex` plus the MCP server; trust them in `/hooks`, and use either the plugin or `hook install --codex`, not both.
 
 **GitHub Copilot CLI plugin** (needs Node.js on your `PATH`): `copilot plugin install 963239327/pasteshield-secret-sanitizer` adds the MCP server and the same Copilot CLI hooks (`com.github.copilot/hooks/hooks.json`), run from the plugin's own copy of PasteShield; use either the plugin or `hook install --copilot`, not both.
 
@@ -103,6 +106,7 @@ pasteshield hook uninstall --claude   # removes only PasteShield's entries
 - **Cursor denies the agent's reads of files with secrets**, naming the file and the kinds of secret, never the values (Cursor hooks cannot replace a built-in tool's output). Cursor also runs Claude Code's hooks; PasteShield's Claude entries step aside there, so nothing is blocked twice.
 - **GitHub Copilot CLI**: tool results (view, bash, grep, web_fetch, MCP) reach the model with placeholders, create/edit/apply_patch get the real values back, and the prompt the model receives is masked before it leaves your machine. Shell commands are restored only with `--restore-shell`.
 - **Gemini CLI**: the output of read_file, run_shell_command, grep, glob, web_fetch, MCP tools and the file writes that echo their content is replaced by its masked copy (you see a "PasteShield masked …" line), write_file and replace get the real values back, and prompts with secrets are stopped with a masked copy. The Gemini extension ships these hooks (`hooks/hooks.json`), so installing it is enough.
+- **OpenAI Codex CLI**: the output of shell commands, `apply_patch` and MCP tools is replaced by its masked copy (you see a "PasteShield masked …" line), `apply_patch` gets the real values back before it writes, and prompts with secrets are stopped with a masked copy. Codex runs new or changed hooks only after you trust them: open `/hooks` in Codex once after installing. Shell commands are restored only with `--restore-shell`; hosted tools such as web search do not pass through hooks.
 - **Local and temporary**: the session's placeholder map lives in `~/.pasteshield/agent/<session>.json` (owner-only) and is deleted when the agent session ends; maps older than 7 days are removed. Your `.pasteshield.json` settings for emails, private IPs and entropy apply.
 - **Safe to rerun**: install merges into your settings and keeps your other hooks. `--project` pins the installing release (`npx --yes pasteshield@<version>`) so the whole team runs the same one; a user-level install uses the global `pasteshield` when it is on your `PATH`.
 
