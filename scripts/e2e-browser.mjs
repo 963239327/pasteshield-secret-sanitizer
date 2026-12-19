@@ -19,6 +19,9 @@ import { build } from './pack-browser.mjs';
 const SECRET = 'sk-proj-' + 'Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3';
 const DB = 'postgres://admin:' + 'S3cretPassw0rd' + '@db.internal.example:5432/app';
 const ENV = `OPENAI_API_KEY=${SECRET}\nDATABASE_URL=${DB}\nDEBUG=true\n`;
+// public test card numbers and SSNs in CSV fields (#96)
+const CSV = 'name,card,exp,cvc,ssn\nJane Doe,4111111111111111,12/26,123,123-45-6789\nJohn Roe,5555555555554444,01/27,456,219-09-9999\n';
+const csvMasked = (text) => text.includes('<CARD_NUMBER_2>') && text.includes('<SSN_2>') && !/4111111111111111|5555555555554444|123-45-6789/.test(text);
 
 const editorScript = (selfHandled) => `
   const editor = document.querySelector('[data-editor]');
@@ -161,6 +164,7 @@ fs.writeFileSync(path.join(filesDir, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e,
 // secret files the browser gives no type (#84)
 fs.writeFileSync(path.join(filesDir, 'credentials'), `[default]\nopenai_api_key = ${SECRET}\n`);
 fs.writeFileSync(path.join(filesDir, 'id_rsa'), ENV);
+fs.writeFileSync(path.join(filesDir, 'customers.csv'), CSV);
 const errors = [];
 let context;
 try {
@@ -280,12 +284,13 @@ try {
     picked = (await p.evaluate(() => window.attached[2]))[0];
     assert.ok(picked.name === 'app.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_1>'), `${url}: a dropped file is masked`);
     // files without a text extension are read when they have no type (#84); a pasted file is masked like a drop (#85)
-    await p.locator('#attach').setInputFiles([path.join(filesDir, 'credentials'), path.join(filesDir, 'id_rsa')]);
+    await p.locator('#attach').setInputFiles(['credentials', 'id_rsa', 'customers.csv'].map((f) => path.join(filesDir, f)));
     await p.waitForFunction(() => window.attached.length === 4, null, { timeout: 5000 });
     picked = (await p.evaluate(() => window.attached[3]));
-    assert.deepEqual(picked.map((f) => [f.name, f.type]), [['credentials', ''], ['id_rsa', '']], `${url}: Chromium gives these files no type`);
-    assert.ok(picked.every((f) => f.text.includes('<OPENAI_KEY_') && !f.text.includes(SECRET)), `${url}: credentials and id_rsa are masked`);
-    await p.getByRole('status').filter({ hasText: 'in credentials, id_rsa' }).waitFor({ timeout: 3000 });
+    assert.deepEqual(picked.slice(0, 2).map((f) => [f.name, f.type]), [['credentials', ''], ['id_rsa', '']], `${url}: Chromium gives these files no type`);
+    assert.ok(picked.slice(0, 2).every((f) => f.text.includes('<OPENAI_KEY_') && !f.text.includes(SECRET)), `${url}: credentials and id_rsa are masked`);
+    assert.ok(picked[2].name === 'customers.csv' && csvMasked(picked[2].text), `${url}: cards and SSNs in an attached CSV are masked`);
+    await p.getByRole('status').filter({ hasText: 'in credentials, id_rsa, customers.csv' }).waitFor({ timeout: 3000 });
     await p.evaluate((text) => {
       const data = new DataTransfer();
       data.items.add(new File([text], '.env', { type: '' }));

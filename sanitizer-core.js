@@ -153,10 +153,11 @@
   }
 
   // A match must not continue a longer word, number, path or version on either side.
+  // A comma after it ends a CSV field (#96): a 13-19 digit run or an IBAN cannot be part of a thousands group.
   function standsAlone(whole, offset, length) {
     var before = whole.charAt(offset - 1);
     var after = whole.slice(offset + length, offset + length + 2);
-    return !/[\w.\/+-]/.test(before) && !/^(?:\w|[.,\/-]\w)/.test(after);
+    return !/[\w.\/+-]/.test(before) && !/^(?:\w|[.\/-]\w)/.test(after);
   }
 
   function normalizeLicenseKey(raw) {

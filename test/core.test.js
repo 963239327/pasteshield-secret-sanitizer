@@ -1708,6 +1708,17 @@ test.describe('personal data (#90)', function () {
       .forEach(function (text) { assert.equal(clean(text, {}).sanitizedText, text, text); });
   });
 
+  test('masks cards, IBANs and SSNs in CSV fields followed by a comma (#96)', function () {
+    var csv = 'name,card,exp,cvc,ssn\nJane Doe,4111111111111111,12/26,123,123-45-6789\nJohn Roe,5555555555554444,01/27,456,219-09-9999';
+    var res = clean(csv, {});
+    assert.equal(res.sanitizedText, 'name,card,exp,cvc,ssn\nJane Doe,<CARD_NUMBER_1>,12/26,123,<SSN_1>\nJohn Roe,<CARD_NUMBER_2>,01/27,456,<SSN_2>');
+    assert.equal(clean('ssn,123-45-6789,dob', {}).sanitizedText, 'ssn,<SSN_1>,dob');
+    assert.equal(clean('iban,DE89370400440532013000,EUR', {}).sanitizedText, 'iban,<IBAN_1>,EUR');
+    assert.equal(clean('card,4111 1111 1111 1111,x', {}).sanitizedText, 'card,<CARD_NUMBER_1>,x');
+    ['total 1,234,567 and 12,345,678,901,234,567', 'v1.2.17,4111111111111111.5,x', '4111111111111111-1,a']
+      .forEach(function (text) { assert.equal(clean(text, {}).sanitizedText, text, text); });
+  });
+
   test('can be turned off', function () {
     var text = '4111111111111111 DE89370400440532013000 078-05-1120';
     assert.equal(clean(text, { redactPersonalData: false }).sanitizedText, text);
