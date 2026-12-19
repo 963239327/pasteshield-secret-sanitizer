@@ -411,6 +411,70 @@ test('content: the notice stays while focused or hovered and gives focus back (#
   await done(t);
 });
 
+test('content: the notice sits above the composer and its Send button, else below, else at the top (#97)', async function () {
+  var t = await startContent('<textarea id="box"></textarea><button id="send" aria-label="Send">S</button>' +
+    '<button id="far" type="submit">Go</button><button id="gone" type="submit">Hidden</button><textarea id="other"></textarea>' +
+    '<p id="reply"></p>');
+  var rect = function (el, top, left, width, height) {
+    el.getBoundingClientRect = function () {
+      return { top: top, left: left, width: width, height: height, bottom: top + height, right: left + width };
+    };
+  };
+  var $ = function (id) { return t.doc.getElementById(id); };
+  var n = t.cs.notice;
+  var place = function () { return [n.panel.style.top, n.panel.style.bottom, n.panel.style.left, n.panel.style.right].join('|'); };
+  rect(n.panel, 0, 0, 420, 130);
+  // happy-dom lays nothing out: with no input on screen the notice keeps the top right
+  paste(t.win, $('box'), ENV_TEXT);
+  assert.equal(place(), '|||');
+  // composer at the bottom right: just above it and the nearest Send button, from their left edge
+  rect($('box'), 700, 300, 600, 40);
+  rect($('send'), 705, 910, 30, 30);
+  rect($('far'), 10, 10, 30, 30);
+  rect($('gone'), -40, 10, 30, 30);
+  paste(t.win, $('box'), ENV_TEXT);
+  assert.equal(place(), 'auto|84px|300px|auto');
+  await wait(70);
+  assert.equal(place(), 'auto|84px|300px|auto', 'placed again once the text is in');
+  // a Send button to the left and above the composer; a composer at the top: below both, kept inside the window
+  rect($('box'), 30, -20, 600, 40);
+  rect($('send'), 20, 700, 30, 30);
+  rect($('far'), 900, 10, 30, 30);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  assert.equal(place(), '86px||16px|auto');
+  rect($('box'), 30, 900, 600, 40);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  assert.equal(place(), '86px||588px|auto', 'never past the right edge');
+  // a composer filling the window: the top
+  rect($('box'), 20, 300, 600, 720);
+  rect($('send'), -100, 0, 0, 0);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  assert.equal(place(), '||300px|auto');
+  // a hidden notice is left alone on resize
+  n.dismiss.click();
+  rect($('box'), 700, 300, 600, 40);
+  t.win.dispatchEvent(new t.win.Event('resize'));
+  assert.equal(place(), '||300px|auto');
+  // a target off screen falls back to the composer the user last focused; a copy notice has no target (#79)
+  rect($('other'), 900, 0, 100, 20);
+  paste(t.win, $('other'), ENV_TEXT);
+  assert.equal(place(), '|||', 'a target below the window');
+  $('box').focus();
+  t.doc.getElementById('reply').textContent = 'Use <OPENAI_KEY_1>.';
+  selectContents(t.win, t.doc.getElementById('reply'));
+  copyEvent(t.win, t.doc.getElementById('reply'));
+  assert.equal(place(), 'auto|84px|300px|auto', 'the copy notice goes above the composer');
+  [[0, 0, 0, 20], [0, 0, 100, 0], [-50, 0, 100, 40]].forEach(function (r) {
+    rect($('box'), r[0], r[1], r[2], r[3]);
+    copyEvent(t.win, t.doc.getElementById('reply'));
+    assert.equal(place(), '|||', 'a composer without a box or above the window: ' + r);
+  });
+  $('box').remove();
+  copyEvent(t.win, t.doc.getElementById('reply'));
+  assert.equal(place(), '|||', 'a composer gone from the page');
+  await done(t);
+});
+
 test('content: a licence check that never reached Gumroad is tried again; Pro rules never go off silently (#68)', async function () {
   await h.withFetch(globalThis.fetch, async function () {
     var net = { up: false, hang: false };

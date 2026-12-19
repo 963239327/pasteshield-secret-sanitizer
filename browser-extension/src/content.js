@@ -31,6 +31,7 @@
   var COPY_EVENT = 'pasteshield:copy';
   var DONE_EVENT = 'pasteshield:copied';
   var NOTICE_MS = 15000;
+  var NOTICE_GAP = 16;
   // buttons that send a chat message (#95): submit buttons and the 9 chat sites' labelled Send buttons
   var SEND_SELECTOR = 'button[type="submit"],button[aria-label*="send" i],button[data-testid*="send" i],' +
     '[role="button"][aria-label*="send" i]';
@@ -132,7 +133,7 @@
       var shadow = host.attachShadow({ mode: 'open' });
       var style = doc.createElement('style');
       style.textContent =
-        '.panel{position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:min(420px,calc(100vw - 32px));' +
+        '.panel{position:fixed;top:16px;right:16px;z-index:2147483647;max-width:min(420px,calc(100vw - 32px));' +
         'box-sizing:border-box;padding:12px 14px;border-radius:10px;background:#0f172a;color:#f8fafc;' +
         'font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)}' +
         '.panel[hidden]{display:none}.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}' +
@@ -183,9 +184,56 @@
       notice.original.hidden = !restore;
       notice.panel.hidden = false;
       notice.status.textContent = '';
+      placeNotice();
       // a live region announces a change, not text that arrives with it
-      timers.setTimeout(function () { notice.status.textContent = text; }, 50);
+      timers.setTimeout(function () {
+        notice.status.textContent = text;
+        placeNotice();
+      }, 50);
       scheduleHide();
+    }
+
+    /** The on-screen box of `el`, or null when it is gone, has no size or lies outside the window. */
+    function visibleRect(el) {
+      if (!el || !el.isConnected) return null;
+      var r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.bottom <= 0 || r.top >= win.innerHeight) return null;
+      return r;
+    }
+
+    // Chat sites put the composer and its Send button at the bottom right, where a fixed notice would swallow the next
+    // click (#97): the notice goes just above the input the user pasted into and its nearest Send button, else below
+    // them, else at the top; with no input on screen it stays at the top right.
+    function placeNotice() {
+      var style = notice.panel.style;
+      style.top = style.bottom = style.left = style.right = '';
+      var area = visibleRect(noticeTarget) || visibleRect(lastComposer);
+      if (!area) return;
+      var top = area.top;
+      var bottom = area.bottom;
+      var left = area.left;
+      var near = null;
+      Array.prototype.forEach.call(doc.querySelectorAll(SEND_SELECTOR), function (button) {
+        var r = visibleRect(button);
+        if (!r) return;
+        var gap = Math.max(0, r.top - area.bottom, area.top - r.bottom) + Math.max(0, r.left - area.right, area.left - r.right);
+        if (!near || gap < near.gap) near = { gap: gap, rect: r };
+      });
+      if (near) {
+        top = Math.min(top, near.rect.top);
+        bottom = Math.max(bottom, near.rect.bottom);
+        left = Math.min(left, near.rect.left);
+      }
+      var box = notice.panel.getBoundingClientRect();
+      var height = win.innerHeight;
+      style.left = Math.max(NOTICE_GAP, Math.min(left, win.innerWidth - box.width - NOTICE_GAP)) + 'px';
+      style.right = 'auto';
+      if (top >= box.height + 2 * NOTICE_GAP) {
+        style.top = 'auto';
+        style.bottom = (height - top + NOTICE_GAP) + 'px';
+      } else if (height - bottom >= box.height + 2 * NOTICE_GAP) {
+        style.top = (bottom + NOTICE_GAP) + 'px';
+      }
     }
 
     function scheduleHide() {
@@ -855,6 +903,7 @@
     win.addEventListener('online', onOnline);
     win.addEventListener('keydown', onKeyDown, true);
     win.addEventListener('focusin', onFocusIn, true);
+    win.addEventListener('resize', function () { if (!notice.panel.hidden) placeNotice(); });
     win.addEventListener('click', onSendClick, true);
     win.addEventListener('submit', onSubmit, true);
     win.addEventListener('scroll', scheduleLayout, true);

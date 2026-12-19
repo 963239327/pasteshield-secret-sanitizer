@@ -133,6 +133,17 @@ const FIXTURES = {
   'https://chat.mistral.ai/chat': page('Le Chat fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Ask Le Chat" data-editor></div>', true)
 };
 
+// a ChatGPT-like layout (#97): 260 px sidebar, 768 px composer centred at the bottom, Send at its bottom right
+const LAYOUT_URL = 'https://chatgpt.com/c/layout';
+const LAYOUT = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ChatGPT layout fixture</title><style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif}nav{position:fixed;left:0;top:0;bottom:0;width:260px;background:#f4f4f5}
+main{position:fixed;left:260px;right:0;top:0;bottom:0}form{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);
+width:min(768px,calc(100% - 32px));box-sizing:border-box;border:1px solid #d4d4d8;border-radius:24px;padding:12px 56px 12px 16px}
+#prompt-textarea{min-height:24px;max-height:200px;overflow:auto}#send{position:absolute;right:12px;bottom:12px;width:36px;height:36px}
+@media (max-width:767px){nav{display:none}main{left:0}}</style></head>
+<body><nav>History</nav><main><form><div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>
+<button id="send" type="button" aria-label="Send message">↑</button></form></main></body></html>`;
+
 const editorText = (p) => p.evaluate(() => {
   const el = document.querySelector('[data-editor]');
   return el.tagName === 'TEXTAREA' ? el.value : el.innerText;
@@ -186,7 +197,7 @@ try {
   });
   await context.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com|www\.perplexity\.ai|chat\.deepseek\.com|grok\.com|chat\.mistral\.ai)\//, (route) => {
     const url = route.request().url();
-    if (FIXTURES[url]) route.fulfill({ contentType: 'text/html', body: FIXTURES[url] });
+    if (FIXTURES[url] || url === LAYOUT_URL) route.fulfill({ contentType: 'text/html', body: FIXTURES[url] || LAYOUT });
     else route.fulfill({ status: 404, body: '' });
   });
 
@@ -398,6 +409,30 @@ try {
     console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, files masked${host ? ` (also by the ${host} uploader: chooser and desktop drop)` : ''}, Paste original restores, typed keys masked at send`);
     await p.close();
   }
+
+  // the notice never covers the composer or its Send button, at laptop and phone sizes (#97)
+  for (const [width, height] of [[1280, 800], [1440, 900], [390, 844], [844, 390]]) {
+    const p = await context.newPage();
+    await p.setViewportSize({ width, height });
+    await p.goto(LAYOUT_URL);
+    await p.waitForTimeout(300);
+    await pasteFromClipboard(p, ENV);
+    await p.getByRole('status').filter({ hasText: 'PasteShield masked' }).waitFor({ timeout: 3000 });
+    await p.waitForTimeout(100);
+    const at = await p.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect();
+      const send = box(document.querySelector('#send'));
+      const hit = document.elementFromPoint(send.left + send.width / 2, send.top + send.height / 2);
+      const panel = box(document.querySelector('pasteshield-notice').shadowRoot.querySelector('.panel'));
+      const form = box(document.querySelector('form'));
+      const overlap = panel.left < form.right && form.left < panel.right && panel.top < form.bottom && form.top < panel.bottom;
+      const inside = panel.left >= 0 && panel.top >= 0 && panel.right <= innerWidth && panel.bottom <= innerHeight;
+      return { hit: hit && hit.id, overlap, inside };
+    });
+    assert.deepEqual(at, { hit: 'send', overlap: false, inside: true }, `${width}x${height}: the notice leaves the composer and Send free`);
+    await p.close();
+  }
+  console.log('✓ the notice sits above the composer at 1280x800, 1440x900, 390x844 and 844x390 (#97)');
 
   // Pro: a verified key applies company domains (the content script relays the check through the worker)
   await options.getByLabel('Company domains, one per line').fill('corp.example');
