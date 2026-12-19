@@ -10,6 +10,7 @@
     revealReplies: true,
     restoreCopies: true,
     maskFiles: true,
+    checkTyped: true,
     redactEmails: true,
     redactInternalIps: true,
     entropyDetection: true,
@@ -22,7 +23,7 @@
   };
   // the match pattern of one of the user's own AI sites (#89), as custom-sites.js stores it
   var SITE_PATTERN_RE = /^https?:\/\/[a-z0-9.-]+\/\*$/;
-  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection',
+  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'checkTyped', 'redactEmails', 'redactInternalIps', 'entropyDetection',
     'redactPersonalData', 'redactPhones'];
 
   function cleanList(value) {
@@ -84,6 +85,20 @@
     return text + ' The AI sees placeholders; replies show the real values only on this screen.';
   }
 
+  /** Typed text stopped at send (#95): `how` is how the user sends again ('enter' or 'click'). */
+  function describeSendMasking(result, how) {
+    var total = result.totalRedactions;
+    return 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' (' +
+      Object.keys(result.countsByCategory).join(', ') + ') before sending. ' +
+      (how === 'enter' ? 'Press Enter' : 'Click Send') + ' again to send the masked text.';
+  }
+
+  /** "Keep original" after a stopped send (#95): the next send goes out exactly as typed. */
+  function describeSendOriginal(how) {
+    return 'Your original text is back. ' + (how === 'enter' ? 'Press Enter' : 'Click Send') +
+      ' to send it as it is, secrets included.';
+  }
+
   /** A paste on one of the user's own AI sites without a valid Pro licence (#89): it went through unchecked. */
   function describeSiteNeedsPro() {
     return 'PasteShield is off on this site: your own AI sites need PasteShield Pro. Check your licence key in the PasteShield settings.';
@@ -115,6 +130,8 @@
     describeSiteNeedsPro: describeSiteNeedsPro,
     describeMasking: describeMasking,
     describeCopy: describeCopy,
+    describeSendMasking: describeSendMasking,
+    describeSendOriginal: describeSendOriginal,
     describeFiles: describeFiles,
     describeBlockedPaste: describeBlockedPaste
   };

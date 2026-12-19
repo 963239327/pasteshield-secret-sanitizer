@@ -1359,3 +1359,126 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
   assert.match(t.cs.notice.status.textContent, /^PasteShield stopped the paste of \.env/);
   await done(t);
 });
+
+function press(win, target, init) {
+  var e = new win.KeyboardEvent('keydown', Object.assign({ key: 'Enter', bubbles: true, cancelable: true }, init));
+  target.dispatchEvent(e);
+  return e;
+}
+
+test('settings: typed text is checked at send by default; the send notices say how to send (#95)', function () {
+  assert.equal(Settings.DEFAULTS.checkTyped, true);
+  assert.equal(Settings.normalize({ checkTyped: false }).checkTyped, false);
+  var one = { totalRedactions: 1, countsByCategory: { OPENAI_KEY: 1 } };
+  assert.equal(Settings.describeSendMasking(one, 'enter'),
+    'PasteShield masked 1 secret (OPENAI_KEY) before sending. Press Enter again to send the masked text.');
+  assert.match(Settings.describeSendMasking({ totalRedactions: 2, countsByCategory: { A: 1, B: 1 } }, 'click'),
+    /masked 2 secrets \(A, B\) before sending\. Click Send again/);
+  assert.match(Settings.describeSendOriginal('enter'), /Press Enter to send it as it is/);
+  assert.match(Settings.describeSendOriginal('click'), /Click Send to send it as it is/);
+});
+
+test('content: Enter with a typed secret is stopped once and the composer gets the masked text (#95)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>');
+  var box = t.doc.getElementById('box');
+  var sent = [];
+  box.addEventListener('keydown', function (e) { if (e.key === 'Enter') sent.push(box.value); });
+  box.value = 'my key ' + F.OPENAI_KEY;
+  var e = press(t.win, box);
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual(sent, [], 'the page never saw that Enter');
+  assert.equal(box.value, 'my key <OPENAI_KEY_1>');
+  await wait(70);
+  assert.match(t.cs.notice.status.textContent, /masked 1 secret \(OPENAI_KEY\) before sending\. Press Enter again/);
+  assert.equal(t.cs.notice.original.textContent, 'Keep original');
+  assert.equal(press(t.win, box).defaultPrevented, false, 'masked text is not stopped again');
+  assert.deepEqual(sent, ['my key <OPENAI_KEY_1>']);
+
+  box.value = F.OPENAI_KEY;
+  assert.equal(press(t.win, box, { shiftKey: true }).defaultPrevented, false, 'Shift+Enter is a new line');
+  assert.equal(press(t.win, box, { altKey: true }).defaultPrevented, false);
+  assert.equal(press(t.win, box, { isComposing: true }).defaultPrevented, false, 'IME composition');
+  assert.equal(press(t.win, box, { keyCode: 229 }).defaultPrevented, false, 'IME commit');
+  assert.equal(press(t.win, box, { key: 'a' }).defaultPrevented, false);
+  assert.equal(box.value, F.OPENAI_KEY);
+  box.value = '';
+  assert.equal(press(t.win, box).defaultPrevented, false, 'nothing typed');
+  assert.equal(press(t.win, t.doc.body).defaultPrevented, false, 'not in a composer');
+  await done(t);
+});
+
+test('content: "Keep original" puts the typed secret back and the next send goes as typed (#95)', async function () {
+  var t = await startContent('<div id="ed" contenteditable="true"><p id="p">token</p></div>');
+  var ed = t.doc.getElementById('ed');
+  var p = t.doc.getElementById('p');
+  p.textContent = 'token ' + F.GITHUB_PAT;
+  var pasted = [];
+  ed.addEventListener('paste', function (ev) { pasted.push(ev.clipboardData.getData('text/plain')); });
+  assert.equal(press(t.win, p).defaultPrevented, true, 'a key in a nested paragraph stops the whole editor');
+  assert.equal(pasted.length, 1, 'the editor got the masked text through its paste handling');
+  assert.equal(ed.innerText.indexOf(F.GITHUB_PAT), -1);
+  assert.match(ed.innerText, /^token <GITHUB_TOKEN_1>$/);
+  t.cs.notice.original.click();
+  assert.ok(ed.innerText.includes(F.GITHUB_PAT));
+  await wait(70);
+  assert.match(t.cs.notice.status.textContent, /original text is back\. Press Enter to send it as it is/);
+  assert.equal(t.cs.notice.original.hidden, true);
+  assert.equal(press(t.win, ed).defaultPrevented, false, 'sent as typed');
+  assert.equal(press(t.win, ed).defaultPrevented, true, 'only that one send');
+  await done(t);
+});
+
+test('content: a Send button click or form submit with a typed secret is stopped once (#95)', async function () {
+  var t = await startContent('<form id="f"><textarea id="box"></textarea><button id="go" type="submit">Go</button></form>' +
+    '<input id="q"><button id="send" aria-label="Send prompt"><svg id="icon"></svg></button><button id="other">Copy</button>');
+  var box = t.doc.getElementById('box');
+  var send = t.doc.getElementById('send');
+  var clicks = 0;
+  send.addEventListener('click', function () { clicks += 1; });
+  assert.equal(t.doc.dispatchEvent(new t.win.MouseEvent('click', { bubbles: true, cancelable: true })), true, 'no element');
+  send.click();
+  assert.equal(clicks, 1, 'nothing typed anywhere yet');
+  box.value = F.AWS_ACCESS_KEY;
+  box.focus();
+  t.doc.getElementById('other').click();
+  var click = new t.win.MouseEvent('click', { bubbles: true, cancelable: true });
+  t.doc.getElementById('icon').dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true);
+  assert.equal(clicks, 1, 'the page never saw that click');
+  assert.equal(box.value, '<AWS_ACCESS_KEY_1>');
+  await wait(70);
+  assert.match(t.cs.notice.status.textContent, /Click Send again/);
+  send.click();
+  assert.equal(clicks, 2);
+
+  box.value = F.AWS_ACCESS_KEY;
+  var submit = new t.win.Event('submit', { bubbles: true, cancelable: true });
+  t.doc.getElementById('f').dispatchEvent(submit);
+  assert.equal(submit.defaultPrevented, true);
+  t.doc.getElementById('q').focus();
+  t.doc.getElementById('q').value = F.AWS_ACCESS_KEY;
+  var outside = new t.win.Event('submit', { bubbles: true, cancelable: true });
+  t.doc.getElementById('f').dispatchEvent(outside);
+  assert.equal(outside.defaultPrevented, false, 'the form does not hold the composer');
+  t.doc.body.focus();
+  t.doc.getElementById('q').remove();
+  send.click();
+  assert.equal(clicks, 3, 'the composer is gone');
+  await done(t);
+});
+
+test('content: the send check is off with its switch, with PasteShield off, and on own sites without Pro (#95)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>', { checkTyped: false });
+  var box = t.doc.getElementById('box');
+  box.value = F.OPENAI_KEY;
+  assert.equal(press(t.win, box).defaultPrevented, false);
+  await t.ext.storage.local.set({ checkTyped: true, enabled: false });
+  await wait(0);
+  assert.equal(press(t.win, box).defaultPrevented, false);
+  await done(t);
+  var s = await startContent('<textarea id="box"></textarea>', { customSites: ['https://ai.example.com/*'] },
+    { url: 'https://ai.example.com/chat' });
+  s.doc.getElementById('box').value = F.OPENAI_KEY;
+  assert.equal(press(s.win, s.doc.getElementById('box')).defaultPrevented, false);
+  await done(s);
+});

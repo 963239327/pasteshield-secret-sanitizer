@@ -24,9 +24,19 @@ const editorScript = (selfHandled) => `
   const editor = document.querySelector('[data-editor]');
   ${selfHandled ? `editor.addEventListener('paste', (e) => {
     e.preventDefault();
+    // like ProseMirror and Lexical, a paste replaces the selection
+    const sel = getSelection(); if (sel.rangeCount && !sel.isCollapsed) sel.deleteFromDocument();
     const text = e.clipboardData.getData('text/plain');
     for (const line of text.split('\\n')) { const p = document.createElement('p'); p.textContent = line; editor.appendChild(p); }
   });` : ''}
+  // the chat sends on Enter (Shift+Enter is a new line) and on its Send button (#95)
+  window.sent = [];
+  const send = () => {
+    window.sent.push(editor.tagName === 'TEXTAREA' ? editor.value : editor.innerText);
+    if (editor.tagName === 'TEXTAREA') editor.value = ''; else editor.textContent = '';
+  };
+  editor.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  document.querySelector('#send').addEventListener('click', send);
   window.addReply = (text) => {
     const div = document.createElement('div'); div.className = 'reply'; document.querySelector('#replies').appendChild(div);
     // streamed in pieces, like a chat reply
@@ -106,7 +116,7 @@ const UPLOADERS = {
 };
 
 const page = (title, editorHtml, selfHandled, uploader) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
-<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editorHtml}${uploader ? UPLOADERS[uploader][0] : ''}</main><script>${editorScript(selfHandled)}${uploader ? UPLOADERS[uploader][1] : ''}</script></body></html>`;
+<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editorHtml}<button id="send" type="button" aria-label="Send message">↑</button>${uploader ? UPLOADERS[uploader][0] : ''}</main><script>${editorScript(selfHandled)}${uploader ? UPLOADERS[uploader][1] : ''}</script></body></html>`;
 
 const FIXTURES = {
   'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true, 'chatgpt'),
@@ -344,7 +354,43 @@ try {
     }, SECRET, { timeout: 5000 });
     const original = await editorText(p);
     assert.ok(original.includes(DB) && !/<[A-Z_]+_\d+>/.test(original), `${url}: Paste original restores every value`);
-    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, files masked${host ? ` (also by the ${host} uploader: chooser and desktop drop)` : ''}, Paste original restores`);
+
+    // typed text is checked when it is sent (#95): Enter or Send with a typed key is stopped once and masked
+    const clearEditor = () => p.evaluate(() => {
+      const el = document.querySelector('[data-editor]');
+      if (el.tagName === 'TEXTAREA') el.value = ''; else el.textContent = '';
+    });
+    const sentList = () => p.evaluate(() => window.sent);
+    await clearEditor();
+    await p.locator('[data-editor]').click();
+    await p.keyboard.type('my key ' + SECRET);
+    await p.keyboard.press('Enter');
+    assert.deepEqual(await sentList(), [], `${url}: Enter with a typed key is stopped`);
+    const typed = await editorText(p);
+    assert.ok(/^my key <OPENAI_KEY_1>\s*$/.test(typed), `${url}: the composer holds the masked text only: ${JSON.stringify(typed)}`);
+    await p.getByRole('status').filter({ hasText: 'before sending. Press Enter again' }).waitFor({ timeout: 3000 });
+    await p.keyboard.press('Enter');
+    let sent = await sentList();
+    assert.ok(sent.length === 1 && sent[0].includes('<OPENAI_KEY_1>') && !sent[0].includes(SECRET), `${url}: the next Enter sends the masked text`);
+    await p.keyboard.type('line ' + SECRET);
+    await p.keyboard.press('Shift+Enter');
+    assert.ok((await editorText(p)).includes(SECRET) && (await sentList()).length === 1, `${url}: Shift+Enter is a new line, not a send`);
+    await p.locator('#send').click();
+    assert.equal((await sentList()).length, 1, `${url}: the Send button with a typed key is stopped`);
+    assert.ok(!(await editorText(p)).includes(SECRET), `${url}: Send masks the composer`);
+    await p.getByRole('status').filter({ hasText: 'Click Send again' }).waitFor({ timeout: 3000 });
+    await p.locator('#send').click();
+    sent = await sentList();
+    assert.ok(sent.length === 2 && !sent[1].includes(SECRET), `${url}: the next click sends the masked text`);
+    await p.locator('[data-editor]').click();
+    await p.keyboard.type('raw ' + SECRET);
+    await p.keyboard.press('Enter');
+    await p.getByRole('button', { name: 'Keep original' }).click();
+    await p.getByRole('status').filter({ hasText: 'original text is back' }).waitFor({ timeout: 3000 });
+    await p.keyboard.press('Enter');
+    sent = await sentList();
+    assert.ok(sent.length === 3 && sent[2].includes(SECRET), `${url}: Keep original sends the text as typed`);
+    console.log(`✓ ${url}: masked on paste, revealed locally, copied with real values, files masked${host ? ` (also by the ${host} uploader: chooser and desktop drop)` : ''}, Paste original restores, typed keys masked at send`);
     await p.close();
   }
 

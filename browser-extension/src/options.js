@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'redactEmails', 'redactInternalIps', 'entropyDetection',
+  var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'checkTyped', 'redactEmails', 'redactInternalIps', 'entropyDetection',
     'redactPersonalData', 'redactPhones'];
   var REASONS = {
     empty: 'Paste your licence key first.',

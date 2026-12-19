@@ -31,6 +31,9 @@
   var COPY_EVENT = 'pasteshield:copy';
   var DONE_EVENT = 'pasteshield:copied';
   var NOTICE_MS = 15000;
+  // buttons that send a chat message (#95): submit buttons and the 9 chat sites' labelled Send buttons
+  var SEND_SELECTOR = 'button[type="submit"],button[aria-label*="send" i],button[data-testid*="send" i],' +
+    '[role="button"][aria-label*="send" i]';
   var LICENCE_WAIT_MS = 4000;
   var FILE_LIMIT = 5 * 1024 * 1024;
   var TEXT_TYPE_RE = /^text\/|^application\/(?:json|xml|x-yaml|yaml|toml|x-sh|javascript|sql|x-ndjson)\b/;
@@ -57,6 +60,17 @@
   function isTextField(el) {
     if (el.tagName === 'TEXTAREA') return true;
     return el.tagName === 'INPUT' && /^(?:text|search|url|email|)$/i.test(el.getAttribute('type') || '');
+  }
+
+  /** The whole editor `target` is in: the text field, or the outermost contenteditable (#95). */
+  function composerFrom(target) {
+    var el = editableFrom(target);
+    while (el && !isTextField(el) && el.parentElement && el.parentElement.isContentEditable) el = el.parentElement;
+    return el;
+  }
+
+  function sameText(a, b) {
+    return a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
   }
 
   function parseDetail(detail) {
@@ -108,6 +122,8 @@
     var overlay = null;
     var held = null;
     var restoreAction = null;
+    var lastComposer = null;
+    var sendAsIs = null;
     var notice = buildNotice();
 
     function buildNotice() {
@@ -275,6 +291,68 @@
       insertText(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
       showNotice(Settings.describeMasking(result, { licenceUnchecked: gated }), target, pasteOriginal);
+    }
+
+    function composerText(el) {
+      return isTextField(el) ? el.value : el.innerText;
+    }
+
+    function selectAll(el) {
+      el.focus();
+      if (isTextField(el)) return el.select();
+      var range = doc.createRange();
+      range.selectNodeContents(el);
+      var sel = win.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return undefined;
+    }
+
+    /**
+     * Typed text is checked when it is sent (#95): a send with secrets is stopped, the composer gets the masked text
+     * and the next send goes out. `how` names that next send in the notice ('enter' or 'click').
+     */
+    function guardSend(event, composer, how) {
+      if (!settings.enabled || !settings.checkTyped || !composer || siteOff()) return;
+      var text = composerText(composer);
+      if (!text) return;
+      if (sendAsIs !== null && sameText(text, sendAsIs)) {
+        sendAsIs = null;
+        return;
+      }
+      var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
+      if (!result.changed) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      selectAll(composer);
+      insertText(composer, result.sanitizedText);
+      lastPaste = { target: composer, placeholders: result.placeholdersUsed.slice() };
+      showNotice(Settings.describeSendMasking(result, how), composer, function () {
+        pasteOriginal();
+        sendAsIs = composerText(composer);
+        showNotice(Settings.describeSendOriginal(how), composer, null);
+      }, 'Keep original');
+    }
+
+    function onKeyDown(event) {
+      // Shift+Enter is a new line; Enter that ends an IME composition (keyCode 229) picks a word
+      if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+      guardSend(event, composerFrom(event.target), 'enter');
+    }
+
+    function onFocusIn(event) {
+      var composer = composerFrom(event.target);
+      if (composer) lastComposer = composer;
+    }
+
+    function onSendClick(event) {
+      var button = event.target.closest ? event.target.closest(SEND_SELECTOR) : null;
+      if (!button || !lastComposer || !lastComposer.isConnected) return;
+      guardSend(event, lastComposer, 'click');
+    }
+
+    function onSubmit(event) {
+      if (lastComposer && event.target.contains(lastComposer)) guardSend(event, lastComposer, 'click');
     }
 
     function copyRestores() {
@@ -775,6 +853,10 @@
     win.addEventListener('input', onFileInput, true);
     win.addEventListener('change', onFileInput, true);
     win.addEventListener('online', onOnline);
+    win.addEventListener('keydown', onKeyDown, true);
+    win.addEventListener('focusin', onFocusIn, true);
+    win.addEventListener('click', onSendClick, true);
+    win.addEventListener('submit', onSubmit, true);
     win.addEventListener('scroll', scheduleLayout, true);
     win.addEventListener('resize', scheduleLayout);
     var observer = new win.MutationObserver(onMutations);
@@ -815,6 +897,10 @@
         win.removeEventListener('input', onFileInput, true);
         win.removeEventListener('change', onFileInput, true);
         win.removeEventListener('online', onOnline);
+        win.removeEventListener('keydown', onKeyDown, true);
+        win.removeEventListener('focusin', onFocusIn, true);
+        win.removeEventListener('click', onSendClick, true);
+        win.removeEventListener('submit', onSubmit, true);
         win.removeEventListener('scroll', scheduleLayout, true);
         win.removeEventListener('resize', scheduleLayout);
         observer.disconnect();
