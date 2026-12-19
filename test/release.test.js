@@ -253,6 +253,7 @@ test('the Gumroad Pro page copy sells the licence for every surface, the browser
     assert.match(page[field], /browser/i, field + ' must mention the browser extension');
   });
   ['VS Code', 'Cursor', 'CLI', 'MCP'].forEach(function (surface) { assert.ok(page.description.includes(surface), surface); });
+  assert.match(page.description, /your own AI chat sites/, 'the browser Pro paragraph names own AI sites (#89)');
   var edge = fs.readFileSync(path.join(h.ROOT, 'README.md'), 'utf8').match(/https:\/\/microsoftedge\.microsoft\.com\/addons\/detail\/\w+/)[0];
   assert.ok(page.description.includes(edge), 'links the Edge listing the README links');
   var options = fs.readFileSync(path.join(h.ROOT, 'browser-extension/src/options.html'), 'utf8');
