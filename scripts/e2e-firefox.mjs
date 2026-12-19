@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
-import { Browser, Builder } from 'selenium-webdriver';
+import { Browser, Builder, Key } from 'selenium-webdriver';
 import firefox from 'selenium-webdriver/firefox.js';
 import { build, GECKO_ID } from './pack-browser.mjs';
 
@@ -58,8 +58,17 @@ function fixture(host) {
   document.querySelector('#copy-reply').addEventListener('click', () => {
     window.copyResult = navigator.clipboard.writeText(document.querySelector('#reply').textContent).then(() => 'ok', (e) => 'error ' + e.message);
   });
+  // the chat sends on Enter; Shift+Enter is a new line (#95)
+  window.sent = [];
+  ed.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault(); window.sent.push(ed.tagName === 'TEXTAREA' ? ed.value : ed.innerText);
+    if (ed.tagName === 'TEXTAREA') ed.value = ''; else ed.textContent = '';
+  });
   ${selfHandled ? `ed.addEventListener('paste', (e) => {
     e.preventDefault();
+    // like ProseMirror and Lexical, a paste replaces the selection
+    const sel = getSelection(); if (sel.rangeCount && !sel.isCollapsed) sel.deleteFromDocument();
     for (const line of e.clipboardData.getData('text/plain').split('\\n')) { const p = document.createElement('p'); p.textContent = line; ed.appendChild(p); }
   });` : ''}
 </script></body></html>`;
@@ -196,7 +205,18 @@ try {
       document.querySelector('[data-editor]').dispatchEvent(ev);`, ENV);
     got = await attached(4);
     assert.ok(got[0].name === 'id_rsa' && got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: a pasted file is masked`);
-    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files (picked, dropped, pasted) and dropped text masked`);
+    // a key typed by hand is masked when Enter sends it (#95): real key presses through WebDriver
+    await run(`const ed = document.querySelector('[data-editor]'); if (ed.tagName === 'TEXTAREA') ed.value = ''; else ed.textContent = '';`);
+    const box = await driver.findElement({ css: '[data-editor]' });
+    await box.click();
+    await box.sendKeys('my key ' + SECRET, Key.ENTER);
+    assert.deepEqual(await run('return window.sent;'), [], `${host}: Enter with a typed key is stopped`);
+    const typed = await text();
+    assert.ok(/^my key <OPENAI_KEY_1>\s*$/.test(typed), `${host}: the composer holds the masked text only: ${JSON.stringify(typed)}`);
+    await box.sendKeys(Key.ENTER);
+    const sent = await run('return window.sent;');
+    assert.ok(sent.length === 1 && sent[0].includes('<OPENAI_KEY_1>') && !sent[0].includes(SECRET), `${host}: the next Enter sends the masked text`);
+    console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files (picked, dropped, pasted) and dropped text masked, typed key masked at send`);
   }
 
   // Pro (#89): the AI site the user added gets both scripts (the page-world one too) and a paste there is masked
