@@ -39,6 +39,9 @@ export const BROWSER_ZIP_URL = `${REPO_URL}/releases/latest/download/${BROWSER_Z
 /** Every place that names the release version: a file and a regex whose first group is the version. */
 export const VERSION_SITES = [
   { file: 'package.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
+  // committed lockfile (awesome-codex-plugins, #100): its own version and the root package entry, not dependencies
+  { file: 'package-lock.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
+  { file: 'package-lock.json', re: new RegExp(`^    "": \\{\\n      "name": "pasteshield",\\n      "version": "${SEMVER}"`, 'm') },
   { file: 'sanitizer-core.js', re: new RegExp(`VERSION: '${SEMVER}'`) },
   { file: 'bin/pasteshield-cli.js', re: new RegExp(`pasteshield-ai-secret-sanitizer-${SEMVER}\\.vsix`) },
   // download links name the tag, never releases/latest, so a shipped link keeps working (#31)

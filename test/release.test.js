@@ -17,7 +17,7 @@ var load = function () { return import('../scripts/release.mjs'); };
 /** A copy of every file the release script reads or writes. */
 function copyRepo(name) {
   var dir = path.join(SCRATCH, name);
-  ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js',
+  ['package.json', 'package-lock.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js',
     'mcpb/manifest.json', 'browser-extension/manifest.json', '.claude-plugin/plugin.json', 'gemini-extension.json', 'plugin.json', '.cursor-plugin/plugin.json',
     'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -87,6 +87,9 @@ test('bump writes the new version everywhere and adds one CHANGELOG stub', async
   ['.claude-plugin/plugin.json', 'gemini-extension.json', 'plugin.json', '.cursor-plugin/plugin.json'].forEach(function (f) {
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).version, '7.8.9', f);
   });
+  var lock = JSON.parse(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'));
+  assert.deepEqual([lock.version, lock.packages[''].version], ['7.8.9', '7.8.9']);
+  assert.notEqual(lock.packages['node_modules/happy-dom'].version, '7.8.9');
 
   r.bumpVersion('7.8.9', dir, '2030-01-03');
   assert.equal(fs.readFileSync(path.join(dir, 'vscode-extension/CHANGELOG.md'), 'utf8'), changelog);
