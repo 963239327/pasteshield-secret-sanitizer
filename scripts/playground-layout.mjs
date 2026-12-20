@@ -5,7 +5,9 @@
 // least 24×24 px, be the element hit at its centre and keep its label on one line. No visible element may
 // run past the right edge of the screen unless it sits in a sideways scroller (#30). The 中文 / EN toggle is
 // tapped and must switch the page to Chinese and set <html lang>, and back (#29); in both languages every text
-// field needs an accessible name that is not its placeholder (#29).
+// field needs an accessible name that is not its placeholder (#29). The browser extension section must give a Chrome,
+// an Edge and a Firefox visitor exactly one primary button, theirs and first; store links must keep the visitor's
+// utm_campaign, and every link in the section must answer 200 (#98).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -69,6 +71,12 @@ function measure(vw) {
   return out;
 }
 
+const USER_AGENTS = {
+  chrome: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  edge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+  firefox: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0'
+};
+const links = new Set();
 const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 const failures = [];
 try {
@@ -104,12 +112,45 @@ try {
     if (back !== 'en') failures.push(`${width}×${height}: <html lang="${back}"> after switching back to English`);
     await context.close();
   }
+  const PH = 'pasteshield-ph';
+  for (const [name, ua] of Object.entries(USER_AGENTS)) {
+    const context = await browser.newContext({ userAgent: ua, viewport: { width: 1280, height: 800 } });
+    await context.route(/umami|google-analytics|googletagmanager|gameanalytics|\/api\/send/, (route) => route.abort());
+    const page = await context.newPage();
+    const tagged = new URL(url);
+    tagged.searchParams.set('utm_source', 'producthunt');
+    tagged.searchParams.set('utm_campaign', PH);
+    await page.goto(tagged.href, { waitUntil: 'load' });
+    const s = await page.evaluate(() => {
+      const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const buttons = [...document.querySelectorAll('#browserExtCta a[data-browser]')];
+      return {
+        primary: buttons.filter((b) => b.classList.contains('btn-primary') && visible(b)).map((b) => b.dataset.browser),
+        first: buttons.length ? buttons[0].parentElement.firstElementChild.dataset.browser : null,
+        stores: [...document.querySelectorAll('a[data-store-link]')].map((a) => a.href),
+        links: [...document.querySelectorAll('#browser-extension a[href^="http"]')].map((a) => a.href)
+      };
+    });
+    if (s.primary.length !== 1 || s.primary[0] !== name || s.first !== name) {
+      failures.push(`${name}: browser extension primary button(s) [${s.primary}] (first: ${s.first}), expected only ${name}, first`);
+    }
+    for (const href of s.stores) if (new URL(href).searchParams.get('utm_campaign') !== PH) failures.push(`${name}: store link drops utm_campaign: ${href}`);
+    if (!s.stores.length) failures.push(`${name}: no store link carries data-store-link`);
+    s.links.forEach((href) => links.add(href));
+    await context.close();
+  }
 } finally {
   await browser.close();
+}
+
+for (const href of links) {
+  const res = await fetch(href, { redirect: 'follow', headers: { 'user-agent': USER_AGENTS.chrome } }).catch((e) => ({ status: e.message }));
+  if (res.status !== 200) failures.push(`browser extension section: ${href} answers ${res.status}`);
+  if (res.body) await res.body.cancel();
 }
 
 if (failures.length) {
   console.error(`❌ playground layout: ${failures.length} problem(s) on ${url}\n  ` + failures.join('\n  '));
   process.exit(1);
 }
-console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese (${url})`);
+console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese; the browser extension section gives Chrome, Edge and Firefox one primary button each and its ${links.size} links answer 200 (${url})`);
