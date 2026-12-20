@@ -9,9 +9,9 @@
   "edge": {
     "product": "0c6160c1-28b2-4875-bcbf-1e82cf383850",
     "sent": {
-      "version": "1.2.17",
-      "sha256": "459055e8bed3e6b3eda3314ea63bf330648fa4575118c19d9737478faac34916",
-      "date": "2026-12-18"
+      "version": "1.2.18",
+      "sha256": "1eaf9e30d7eadaec08e1e0e6e9fa0019f74848c2d513ab18ebc087962f9d7f27",
+      "date": "2026-12-20"
     }
   },
   "chrome": {
