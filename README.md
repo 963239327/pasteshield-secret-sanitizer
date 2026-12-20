@@ -118,6 +118,8 @@ pasteshield hook uninstall --claude   # removes only PasteShield's entries
 
 [**Install from Microsoft Edge Add-ons →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · Firefox and Chrome listings are on the way.
 
+**Chrome, Brave or another Chromium browser today:** download [`pasteshield-browser-extension-chromium.zip`](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-browser-extension-chromium.zip) (the same package the browser stores get) and unzip it; open `chrome://extensions`, turn on **Developer mode**; click **Load unpacked** and pick the unzipped folder. [Watch releases](https://github.com/963239327/pasteshield-secret-sanitizer/releases) to hear when it reaches the Chrome Web Store.
+
 Paste code, logs or a `.env` file into ChatGPT, Claude, Gemini, Microsoft Copilot, Perplexity, DeepSeek, Grok or Mistral Le Chat in the browser: PasteShield masks the keys, tokens and passwords before the page sees them (`<OPENAI_KEY_1>`), shows what it masked with a one-click **Paste original**, and draws the real values over the placeholders in the reply on your screen only. A key typed by hand is masked when you press Enter or click Send. The page keeps the placeholder and nothing is typed back into it. The placeholder list lives in the tab's memory, with no telemetry; the same Pro key adds your company domains and custom patterns, and your own AI sites (a company AI portal or self-hosted chat). Details: [`browser-extension/`](browser-extension/).
 
 ---

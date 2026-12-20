@@ -23,6 +23,7 @@ function copyRepo(name) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.copyFileSync(path.join(h.ROOT, f), path.join(dir, f));
   });
+  fs.cpSync(path.join(h.ROOT, 'browser-extension'), path.join(dir, 'browser-extension'), { recursive: true });
   return dir;
 }
 
@@ -153,6 +154,27 @@ test('build writes the bundle, server.json and release notes, and packages the e
   assert.deepEqual(seen.args.slice(0, 4), ['-y', r.VSCE, 'package', '--no-dependencies']);
   assert.deepEqual(seen.files, r.VSIX_FILES.concat('sanitizer-core.js').sort());
   assert.throws(function () { r.buildVsix(dir, version, res.dist, function () { return { status: 1 }; }); }, /vsce package failed/);
+});
+
+test('build attaches the audited Chromium store package under a version-free name, and the release ships it (#98)', async function () {
+  var r = await load();
+  var pack = await import('../scripts/pack-browser.mjs');
+  var dir = copyRepo('browser-zip');
+  var version = require('../package.json').version;
+  var res = r.build({ root: dir, tag: 'v' + version, vsix: false });
+  var bytes = fs.readFileSync(path.join(res.dist, r.BROWSER_ZIP));
+  assert.ok(bytes.equals(pack.zipFiles(pack.packageFiles(dir, 'chromium', version).files)), 'the zip the stores get');
+  assert.ok(bytes.equals(fs.readFileSync(path.join(res.dist, 'pasteshield-browser-' + version + '-chromium.zip'))), 'release:stores still finds its zips');
+
+  var content = path.join(dir, 'browser-extension/src/content.js');
+  fs.appendFileSync(content, '\ndocument.body.innerHTML = "";\n');
+  assert.throws(function () { r.build({ root: dir, tag: 'v' + version, vsix: false }); }, /browser extension audit failed:\n {2}.*innerHTML/);
+
+  var wf = fs.readFileSync(path.join(h.ROOT, '.github/workflows/publish-extensions.yml'), 'utf8');
+  var create = wf.slice(wf.indexOf('gh release create'), wf.indexOf('--title'));
+  assert.ok(create.includes('"dist/' + r.BROWSER_ZIP + '"'), 'gh release create attaches ' + r.BROWSER_ZIP);
+  assert.equal(r.BROWSER_ZIP_URL, 'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/' + r.BROWSER_ZIP);
+  assert.ok(fs.readFileSync(path.join(h.ROOT, 'README.md'), 'utf8').includes('(' + r.BROWSER_ZIP_URL + ')'), 'README links the latest zip');
 });
 
 test('the command line: check passes, a bad command prints usage', async function () {

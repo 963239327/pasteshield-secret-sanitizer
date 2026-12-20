@@ -9,6 +9,8 @@
 //        dist/pasteshield-secret-sanitizer.mcpb          (GitHub Release, MCP registry)
 //        dist/server.json                                (MCP registry, with the .mcpb SHA-256)
 //        dist/release-notes.md                           (the CHANGELOG entry)
+//        dist/pasteshield-browser-extension-chromium.zip (GitHub Release: the browser extension to load unpacked, #98)
+//        dist/pasteshield-browser-<v>-{chromium,firefox}.zip and dist/browser/ (as npm run pack:browser)
 //
 // The .mcpb is an uncompressed zip with fixed timestamps, so the same sources always give the same SHA-256.
 import { spawnSync } from 'node:child_process';
@@ -16,11 +18,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build as packBrowser } from './pack-browser.mjs';
 
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO_URL = 'https://github.com/963239327/pasteshield-secret-sanitizer';
 export const VSCE = '@vscode/vsce@4.1.1';
 export const MCPB_NAME = 'pasteshield-secret-sanitizer.mcpb';
+// The Chromium store package under a version-free name, so releases/latest/download/ links never move (#98)
+export const BROWSER_ZIP = 'pasteshield-browser-extension-chromium.zip';
 export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'bin/pasteshield-mcp.js', 'bin/pasteshield-cli.js'];
 export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js',
   'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md',
@@ -29,6 +34,7 @@ const SEMVER = '(\\d+\\.\\d+\\.\\d+)';
 
 export const vsixName = (version) => `pasteshield-ai-secret-sanitizer-${version}.vsix`;
 export const mcpbUrl = (version) => `${REPO_URL}/releases/download/v${version}/${MCPB_NAME}`;
+export const BROWSER_ZIP_URL = `${REPO_URL}/releases/latest/download/${BROWSER_ZIP}`;
 
 /** Every place that names the release version: a file and a regex whose first group is the version. */
 export const VERSION_SITES = [
@@ -222,6 +228,10 @@ export function build({ root = ROOT, tag, vsix = true } = {}) {
   fs.writeFileSync(path.join(dist, MCPB_NAME), mcpb);
   fs.writeFileSync(path.join(dist, 'server.json'), serverJson(root, version, sha256(mcpb)));
   fs.writeFileSync(path.join(dist, 'release-notes.md'), releaseNotes(version, root));
+  const browser = packBrowser(root, dist).results;
+  const audit = browser.flatMap((r) => r.problems);
+  if (audit.length) throw new Error('browser extension audit failed:\n  ' + audit.join('\n  '));
+  fs.copyFileSync(browser.find((r) => r.target === 'chromium').zip, path.join(dist, BROWSER_ZIP));
   if (vsix) buildVsix(root, version, dist);
   return { version, dist, mcpbSha256: sha256(mcpb) };
 }
