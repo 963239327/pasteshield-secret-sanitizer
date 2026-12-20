@@ -260,6 +260,8 @@ All CraftLeaf tools run **100% client-side in your browser or local IDE** with z
 
 ## Development
 
+How PasteShield is listed and published (MCP registries, plugin marketplaces, npm trusted publishing) and the traps behind each step: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
 Zero dependencies: the tests use Node's built-in test runner (Node 22+) and never touch the network (the Gumroad license API is faked).
 
 ```bash
