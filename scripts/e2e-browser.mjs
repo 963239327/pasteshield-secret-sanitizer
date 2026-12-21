@@ -382,6 +382,12 @@ try {
     }, SECRET, { timeout: 5000 });
     const original = await editorText(p);
     assert.ok(original.includes(DB) && !/<[A-Z_]+_\d+>/.test(original), `${url}: Paste original restores every value`);
+    // Paste original is the user's choice: the next send goes out as it is (#103)
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(200);
+    const keptSend = await p.evaluate(() => window.sent.splice(0));
+    assert.ok(keptSend.length === 1 && keptSend[0].includes(SECRET), `${url}: Enter after Paste original sends the original`);
+    assert.equal(await p.getByRole('status').filter({ hasText: 'before sending' }).count(), 0, `${url}: no second stop after Paste original`);
 
     // typed text is checked when it is sent (#95): Enter or Send with a typed key is stopped once and masked
     const clearEditor = () => p.evaluate(() => {

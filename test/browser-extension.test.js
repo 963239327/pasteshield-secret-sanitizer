@@ -1173,6 +1173,8 @@ test('content: dropped text is masked like a paste, with "Drop original" (#80)',
   t.cs.notice.original.click();
   assert.ok(box.value.includes(F.OPENAI_KEY), '"Drop original" puts the real value back');
   assert.equal(t.cs.notice.panel.hidden, true);
+  assert.equal(press(t.win, box).defaultPrevented, false, 'the next send keeps the dropped original (#103)');
+  await wait(0);
 
   var ed = t.doc.getElementById('ed');
   var seen = [];
@@ -1489,7 +1491,38 @@ test('content: "Keep original" puts the typed secret back and the next send goes
   assert.match(t.cs.notice.status.textContent, /original text is back\. Press Enter to send it as it is/);
   assert.equal(t.cs.notice.original.hidden, true);
   assert.equal(press(t.win, ed).defaultPrevented, false, 'sent as typed');
+  var submit = new t.win.Event('submit', { bubbles: true, cancelable: true });
+  ed.dispatchEvent(submit);
+  assert.equal(submit.defaultPrevented, false, 'the same send\'s form submit keeps the choice too');
+  await wait(0);
   assert.equal(press(t.win, ed).defaultPrevented, true, 'only that one send');
+  await done(t);
+});
+
+test('content: after "Paste original" the next send goes as it is, a key added later is still masked (#103)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>');
+  var box = t.doc.getElementById('box');
+  paste(t.win, box, 'key ' + F.OPENAI_KEY);
+  t.cs.notice.original.click();
+  box.value += ' please fix';
+  assert.equal(press(t.win, box).defaultPrevented, false, 'the user chose the original, also after typing more');
+  assert.equal(box.value, 'key ' + F.OPENAI_KEY + ' please fix');
+  await wait(0);
+
+  box.value = 'key ' + F.OPENAI_KEY;
+  assert.equal(press(t.win, box).defaultPrevented, true, 'that send is over: the same key typed again is checked');
+  box.value = 'fix';
+  paste(t.win, box, ' and ' + F.AWS_ACCESS_KEY);
+  t.cs.notice.original.click();
+  box.value += ' ' + F.GITHUB_PAT;
+  assert.equal(press(t.win, box).defaultPrevented, true, 'a new key typed after it is checked');
+  assert.equal(box.value, 'fix and ' + F.AWS_ACCESS_KEY + ' <GITHUB_TOKEN_1>',
+    'only the new key is masked, the kept ones stay');
+  await wait(70);
+  assert.match(t.cs.notice.status.textContent, /masked 1 secret \(GITHUB_TOKEN\) before sending/);
+  assert.equal(press(t.win, box).defaultPrevented, false, 'then it goes out');
+  await wait(0);
+  assert.equal(press(t.win, box).defaultPrevented, true, 'a later send is checked again');
   await done(t);
 });
 

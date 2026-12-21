@@ -71,10 +71,6 @@
     return el;
   }
 
-  function sameText(a, b) {
-    return a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-  }
-
   function parseDetail(detail) {
     try {
       var value = JSON.parse(detail);
@@ -125,7 +121,8 @@
     var held = null;
     var restoreAction = null;
     var lastComposer = null;
-    var sendAsIs = null;
+    // placeholders whose real value the user put back with Paste, Drop or Keep original: the next send keeps them (#103)
+    var kept = [];
     var notice = buildNotice();
 
     function buildNotice() {
@@ -365,20 +362,24 @@
       if (!settings.enabled || !settings.checkTyped || !composer || siteOff()) return;
       var text = composerText(composer);
       if (!text) return;
-      if (sendAsIs !== null && sameText(text, sendAsIs)) {
-        sendAsIs = null;
+      var values = kept.map(function (token) { return vault.restore(token).restoredText; });
+      var checked = text;
+      kept.forEach(function (token, i) { checked = checked.split(values[i]).join(token); });
+      var result = vault.sanitize(checked, Settings.toSanitizerOptions(settings));
+      if (!result.changed) {
+        // one send: its click, Enter and form submit all see the same choice, a later send is checked again
+        if (kept.length) timers.setTimeout(function () { kept = []; }, 0);
         return;
       }
-      var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
-      if (!result.changed) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      var masked = result.sanitizedText;
+      kept.forEach(function (token, i) { masked = masked.split(token).join(values[i]); });
       selectAll(composer);
-      insertText(composer, result.sanitizedText);
+      insertText(composer, masked);
       lastPaste = { target: composer, placeholders: result.placeholdersUsed.slice() };
       showNotice(Settings.describeSendMasking(result, how), composer, function () {
         pasteOriginal();
-        sendAsIs = composerText(composer);
         showNotice(Settings.describeSendOriginal(how), composer, null);
       }, 'Keep original');
     }
@@ -675,6 +676,7 @@
           replaced += 1;
         }
       }
+      if (replaced) kept = kept.concat(paste.placeholders);
       return replaced;
     }
 
