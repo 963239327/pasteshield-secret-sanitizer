@@ -125,6 +125,11 @@ test('release-stores: the hash ignores the version; notes fill in the version', 
   assert.throws(function () { rs.notesFor('', 'a', '1'); }, /has no <!-- a --> block/);
   var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
   assert.match(rs.notesFor(listing, 'amo-reviewer-notes', VERSION), new RegExp('tag v' + VERSION.replace(/\./g, '\\.')));
+  // Chrome Web Store privacy fields take at most 1000 characters, its test instructions 500 (#99)
+  ['cws-edge-single-purpose', 'cws-edge-storage-justification', 'cws-edge-scripting-justification', 'cws-edge-host-justification'].forEach(function (k) {
+    assert.ok(rs.notesFor(listing, k, VERSION).length <= 1000, k);
+  });
+  assert.ok(rs.notesFor(listing.replace('cws-test-instructions (500 characters max)', 'cws-test-instructions'), 'cws-test-instructions', VERSION).length <= 500);
 });
 
 test('release-stores: refuses unknown stores, missing or stale zips and a changed package under a sent version', async function () {
