@@ -177,6 +177,11 @@ try {
     await driver.sleep(300);
     const original = await text();
     assert.ok(original.includes(SECRET) && !original.includes('<OPENAI_KEY_1>'), `${host}: Paste original restores: ${JSON.stringify(original)}`);
+    // Paste original is the user's choice: the next send goes out as it is (#103)
+    await driver.findElement({ css: '[data-editor]' }).sendKeys(Key.ENTER);
+    await driver.sleep(200);
+    const keptSend = await run('return window.sent.splice(0);');
+    assert.ok(keptSend.length === 1 && keptSend[0].includes(SECRET), `${host}: Enter after Paste original sends the original: ${JSON.stringify(keptSend)}`);
 
     // a picked .env (geckodriver sets the input's files like the file chooser) and a dropped one reach the page masked (#80)
     await driver.findElement({ css: '#attach' }).sendKeys([path.join(tmp, '.env'), path.join(tmp, 'shot.png')].join('\n'));
