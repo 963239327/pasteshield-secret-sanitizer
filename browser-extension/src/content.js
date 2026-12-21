@@ -32,9 +32,10 @@
   var DONE_EVENT = 'pasteshield:copied';
   var NOTICE_MS = 15000;
   var NOTICE_GAP = 16;
-  // buttons that send a chat message (#95): submit buttons and the 9 chat sites' labelled Send buttons
-  var SEND_SELECTOR = 'button[type="submit"],button[aria-label*="send" i],button[data-testid*="send" i],' +
-    '[role="button"][aria-label*="send" i]';
+  // buttons that send a chat message (#95): submit buttons and the chat sites' labelled Send buttons; Perplexity's
+  // is <button type="button" aria-label="Submit"> (#105)
+  var SEND_SELECTOR = 'button[type="submit"],button[aria-label*="send" i],button[aria-label*="submit" i],' +
+    'button[data-testid*="send" i],[role="button"][aria-label*="send" i],[role="button"][aria-label*="submit" i]';
   var LICENCE_WAIT_MS = 4000;
   var FILE_LIMIT = 5 * 1024 * 1024;
   var TEXT_TYPE_RE = /^text\/|^application\/(?:json|xml|x-yaml|yaml|toml|x-sh|javascript|sql|x-ndjson)\b/;

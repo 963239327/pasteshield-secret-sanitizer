@@ -127,7 +127,9 @@ const FIXTURES = {
   'https://claude.ai/new': page('Claude fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Write your prompt" data-editor></div>', true),
   'https://gemini.google.com/app': page('Gemini fixture', '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt" data-editor></div></rich-textarea>', false, 'gemini'),
   'https://copilot.microsoft.com/': page('Copilot fixture', '<textarea id="userInput" placeholder="Message Copilot" aria-label="Message Copilot" data-editor></textarea>', false),
-  'https://www.perplexity.ai/': page('Perplexity fixture', '<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" aria-label="Ask anything" data-editor></div>', true, 'perplexity'),
+  // Perplexity's Send button is labelled Submit and is not a submit button (#105)
+  'https://www.perplexity.ai/': page('Perplexity fixture', '<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" aria-label="Ask anything" data-editor></div>', true, 'perplexity')
+    .replace('aria-label="Send message"', 'aria-label="Submit" data-state="closed"'),
   'https://chat.deepseek.com/': page('DeepSeek fixture', '<textarea id="chat-input" placeholder="Message DeepSeek" aria-label="Message DeepSeek" data-editor></textarea>', false),
   'https://grok.com/': page('Grok fixture', '<div class="tiptap ProseMirror" contenteditable="true" aria-label="Ask Grok anything" data-editor></div>', true),
   'https://chat.mistral.ai/chat': page('Le Chat fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Ask Le Chat" data-editor></div>', true)

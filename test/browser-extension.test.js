@@ -1531,6 +1531,24 @@ test('content: a Send button click or form submit with a typed secret is stopped
   await done(t);
 });
 
+test('content: Perplexity\'s Send button, a plain button labelled Submit, is checked like Send (#105)', async function () {
+  var t = await startContent('<div id="ed" contenteditable="true"></div><button id="go" type="button" aria-label="Submit">↑</button>' +
+    '<div id="alt" role="button" aria-label="Submit query"></div>');
+  var ed = t.doc.getElementById('ed');
+  var clicks = 0;
+  t.doc.getElementById('go').addEventListener('click', function () { clicks += 1; });
+  ed.focus();
+  ed.textContent = 'deploy with key ' + F.OPENAI_KEY;
+  t.doc.getElementById('go').click();
+  assert.equal(clicks, 0, 'the page never saw that click');
+  assert.equal(ed.innerText, 'deploy with key <OPENAI_KEY_1>');
+  ed.textContent = F.OPENAI_KEY;
+  var click = new t.win.MouseEvent('click', { bubbles: true, cancelable: true });
+  t.doc.getElementById('alt').dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, 'a role=button labelled Submit too');
+  await done(t);
+});
+
 test('content: Send checks the composer next to it, also one the page focused before the script ran (#102)', async function () {
   var win = page('<nav><input id="search"></nav><main><textarea id="hidden"></textarea><textarea id="box"></textarea>' +
     '<div id="ed" contenteditable="true"></div><button id="send" aria-label="Send prompt">S</button></main>');
