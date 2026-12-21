@@ -2,6 +2,13 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.20] - 2026-12-21
+
+### Fixed
+- **Perplexity: a typed key is masked on a Send click** (browser extension): Perplexity's Send button, labelled Submit, is now checked like Enter ([#105](https://github.com/963239327/pasteshield-secret-sanitizer/issues/105))
+- **Microsoft Copilot is protected again at copilot.com** (browser extension), where copilot.microsoft.com and Bing Chat now redirect. Chrome and Edge ask you once to allow the new address ([#104](https://github.com/963239327/pasteshield-secret-sanitizer/issues/104))
+- **Paste original and Drop original stick at the next send** (browser extension): the key you chose to keep is no longer masked again when you press Enter or click Send; a new key added later is still checked ([#103](https://github.com/963239327/pasteshield-secret-sanitizer/issues/103))
+
 ## [1.2.19] - 2026-12-21
 
 ### Added
