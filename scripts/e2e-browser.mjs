@@ -144,6 +144,13 @@ width:min(768px,calc(100% - 32px));box-sizing:border-box;border:1px solid #d4d4d
 <body><nav>History</nav><main><form><div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>
 <button id="send" type="button" aria-label="Send message">↑</button></form></main></body></html>`;
 
+// chat sites focus their composer on load, before the content script runs at document_end (#102)
+const SELF_FOCUSED = {
+  'https://chatgpt.com/c/autofocus': page('Autofocus fixture', '<textarea id="prompt" aria-label="Message" autofocus data-editor></textarea>', false),
+  'https://chatgpt.com/c/focused': page('Script-focused fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true)
+    .replace('</script>', 'editor.focus();</script>')
+};
+
 const editorText = (p) => p.evaluate(() => {
   const el = document.querySelector('[data-editor]');
   return el.tagName === 'TEXTAREA' ? el.value : el.innerText;
@@ -197,7 +204,8 @@ try {
   });
   await context.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com|www\.perplexity\.ai|chat\.deepseek\.com|grok\.com|chat\.mistral\.ai)\//, (route) => {
     const url = route.request().url();
-    if (FIXTURES[url] || url === LAYOUT_URL) route.fulfill({ contentType: 'text/html', body: FIXTURES[url] || LAYOUT });
+    const body = FIXTURES[url] || SELF_FOCUSED[url] || (url === LAYOUT_URL ? LAYOUT : null);
+    if (body) route.fulfill({ contentType: 'text/html', body });
     else route.fulfill({ status: 404, body: '' });
   });
 
@@ -433,6 +441,21 @@ try {
     await p.close();
   }
   console.log('✓ the notice sits above the composer at 1280x800, 1440x900, 390x844 and 844x390 (#97)');
+
+  for (const url of Object.keys(SELF_FOCUSED)) {
+    const p = await context.newPage();
+    p.on('pageerror', (e) => errors.push(`${url}: ${e.message}`));
+    await p.goto(url);
+    await p.waitForTimeout(300);
+    assert.equal(await p.evaluate(() => document.activeElement.hasAttribute('data-editor')), true, `${url}: the page focused its composer`);
+    await p.keyboard.type('deploy with key ' + SECRET);
+    await p.locator('#send').click();
+    assert.deepEqual(await p.evaluate(() => window.sent), [], `${url}: Send with a typed key is stopped`);
+    const typed = await editorText(p);
+    assert.ok(typed.includes('<OPENAI_KEY_1>') && !typed.includes(SECRET), `${url}: the composer holds the masked text: ${JSON.stringify(typed)}`);
+    await p.close();
+  }
+  console.log('✓ a composer the page focused on load is checked on a Send click (#102)');
 
   // Pro: a verified key applies company domains (the content script relays the check through the worker)
   await options.getByLabel('Company domains, one per line').fill('corp.example');

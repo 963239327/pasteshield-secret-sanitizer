@@ -393,14 +393,40 @@
       if (composer) lastComposer = composer;
     }
 
+    /** The composers inside `el`, the ones holding text first. */
+    function composersIn(el) {
+      var found = [];
+      Array.prototype.forEach.call(el.querySelectorAll('textarea,input,[contenteditable]'), function (node) {
+        var composer = composerFrom(node);
+        if (composer && found.indexOf(composer) < 0) found.push(composer);
+      });
+      return found.filter(composerText).concat(found.filter(function (c) { return !composerText(c); }));
+    }
+
+    /**
+     * The composer a Send button or form sends (#102): the nearest one around it, the last focused one first. Focus
+     * alone misses a composer the page focused before this script ran, and it may be a search box elsewhere.
+     */
+    function composerFor(el) {
+      var last = lastComposer && lastComposer.isConnected ? lastComposer : null;
+      for (; el; el = el.parentElement) {
+        if (last && el.contains(last)) return last;
+        var found = composersIn(el);
+        if (found.length) return found[0];
+      }
+      return null;
+    }
+
     function onSendClick(event) {
       var button = event.target.closest ? event.target.closest(SEND_SELECTOR) : null;
-      if (!button || !lastComposer || !lastComposer.isConnected) return;
-      guardSend(event, lastComposer, 'click');
+      if (button) guardSend(event, composerFor(button.parentElement), 'click');
     }
 
     function onSubmit(event) {
-      if (lastComposer && event.target.contains(lastComposer)) guardSend(event, lastComposer, 'click');
+      var form = event.target;
+      if (form.nodeType !== 1) return;
+      var last = lastComposer && lastComposer.isConnected && form.contains(lastComposer) ? lastComposer : null;
+      guardSend(event, last || composersIn(form)[0], 'click');
     }
 
     function copyRestores() {
@@ -903,6 +929,8 @@
     win.addEventListener('online', onOnline);
     win.addEventListener('keydown', onKeyDown, true);
     win.addEventListener('focusin', onFocusIn, true);
+    // a composer the page focused before this script ran sends no focusin (#102)
+    lastComposer = composerFrom(doc.activeElement);
     win.addEventListener('resize', function () { if (!notice.panel.hidden) placeNotice(); });
     win.addEventListener('click', onSendClick, true);
     win.addEventListener('submit', onSubmit, true);

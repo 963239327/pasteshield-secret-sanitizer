@@ -1531,6 +1531,43 @@ test('content: a Send button click or form submit with a typed secret is stopped
   await done(t);
 });
 
+test('content: Send checks the composer next to it, also one the page focused before the script ran (#102)', async function () {
+  var win = page('<nav><input id="search"></nav><main><textarea id="hidden"></textarea><textarea id="box"></textarea>' +
+    '<div id="ed" contenteditable="true"></div><button id="send" aria-label="Send prompt">S</button></main>');
+  var box = win.document.getElementById('box');
+  box.focus();
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  await cs.ready;
+  var t = { win: win, doc: win.document, cs: cs };
+  var send = t.doc.getElementById('send');
+  var clicks = 0;
+  send.addEventListener('click', function () { clicks += 1; });
+  box.value = F.AWS_ACCESS_KEY;
+  send.click();
+  assert.equal(clicks, 0, 'no focusin ever came, the composer focused on load is checked');
+  assert.equal(box.value, '<AWS_ACCESS_KEY_1>');
+
+  // the last focus was a search box elsewhere: the composer holding text next to Send is checked
+  box.value = '';
+  var search = t.doc.getElementById('search');
+  search.focus();
+  search.value = 'deploy notes';
+  var ed = t.doc.getElementById('ed');
+  ed.textContent = 'key ' + F.AWS_ACCESS_KEY;
+  send.click();
+  assert.equal(clicks, 0);
+  assert.equal(ed.textContent.includes(F.AWS_ACCESS_KEY), false);
+  assert.equal(search.value, 'deploy notes');
+
+  var onWindow = new t.win.Event('submit', { cancelable: true });
+  t.win.dispatchEvent(onWindow);
+  assert.equal(onWindow.defaultPrevented, false, 'not a form');
+  ['search', 'hidden', 'box', 'ed'].forEach(function (id) { t.doc.getElementById(id).remove(); });
+  send.click();
+  assert.equal(clicks, 1, 'no composer on the page');
+  await done(t);
+});
+
 test('content: the send check is off with its switch, with PasteShield off, and on own sites without Pro (#95)', async function () {
   var t = await startContent('<textarea id="box"></textarea>', { checkTyped: false });
   var box = t.doc.getElementById('box');
