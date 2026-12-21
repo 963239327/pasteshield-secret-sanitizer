@@ -2,6 +2,14 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.19] - 2026-12-21
+
+### Added
+- **PasteShield for Chrome**: the browser extension is live on the [Chrome Web Store](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde); **PasteShield: Protect AI Chats in Your Browser** now offers Chrome and Edge ([#65](https://github.com/963239327/pasteshield-secret-sanitizer/issues/65))
+
+### Fixed
+- **A typed key is masked on a Send click right after the chat page opens** (browser extension): the chat box the page focuses on load is now checked too, and Send checks the chat box next to it rather than the last box you clicked ([#102](https://github.com/963239327/pasteshield-secret-sanitizer/issues/102))
+
 ## [1.2.18] - 2026-12-19
 
 ### Added
