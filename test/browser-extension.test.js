@@ -733,6 +733,7 @@ test('custom sites: a typed address becomes one exact site pattern (#89)', funct
     assert.deepEqual(Sites.parse(bad), { error: 'invalid' }, bad);
   });
   assert.deepEqual(Sites.parse('https://claude.ai/new'), { error: 'built_in' });
+  assert.deepEqual(Sites.parse('copilot.com'), { error: 'built_in' }, 'Copilot moved to copilot.com (#104)');
 });
 
 test('custom sites: sync registers both scripts for granted sites only and replaces older registrations (#89)', async function () {

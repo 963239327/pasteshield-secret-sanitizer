@@ -127,6 +127,8 @@ const FIXTURES = {
   'https://claude.ai/new': page('Claude fixture', '<div class="ProseMirror" contenteditable="true" aria-label="Write your prompt" data-editor></div>', true),
   'https://gemini.google.com/app': page('Gemini fixture', '<rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt" data-editor></div></rich-textarea>', false, 'gemini'),
   'https://copilot.microsoft.com/': page('Copilot fixture', '<textarea id="userInput" placeholder="Message Copilot" aria-label="Message Copilot" data-editor></textarea>', false),
+  // copilot.microsoft.com and bing.com/chat redirect here (#104)
+  'https://copilot.com/': page('Copilot new host fixture', '<textarea id="userInput" placeholder="Message Copilot" aria-label="Message Copilot" data-editor></textarea>', false),
   // Perplexity's Send button is labelled Submit and is not a submit button (#105)
   'https://www.perplexity.ai/': page('Perplexity fixture', '<div id="ask-input" contenteditable="true" data-lexical-editor="true" role="textbox" aria-label="Ask anything" data-editor></div>', true, 'perplexity')
     .replace('aria-label="Send message"', 'aria-label="Submit" data-state="closed"'),
@@ -204,7 +206,7 @@ try {
     gumroadCalls += 1;
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, purchase: { product_id: 'bZpK_yrf74s1q7yszWnN-g==', refunded: false, chargebacked: false } }) });
   });
-  await context.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com|www\.perplexity\.ai|chat\.deepseek\.com|grok\.com|chat\.mistral\.ai)\//, (route) => {
+  await context.route(/^https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com|copilot\.com|www\.perplexity\.ai|chat\.deepseek\.com|grok\.com|chat\.mistral\.ai)\//, (route) => {
     const url = route.request().url();
     const body = FIXTURES[url] || SELF_FOCUSED[url] || (url === LAYOUT_URL ? LAYOUT : null);
     if (body) route.fulfill({ contentType: 'text/html', body });

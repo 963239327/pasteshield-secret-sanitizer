@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*',
-  'https://copilot.microsoft.com/*', 'https://www.perplexity.ai/*', 'https://chat.deepseek.com/*', 'https://grok.com/*', 'https://chat.mistral.ai/*'];
+  'https://copilot.microsoft.com/*', 'https://copilot.com/*', 'https://www.perplexity.ai/*', 'https://chat.deepseek.com/*', 'https://grok.com/*', 'https://chat.mistral.ai/*'];
 export const HOST_PERMISSIONS = ['https://api.gumroad.com/*'];
 // asked for one site at a time from the options page, never at install (#89)
 export const OPTIONAL_HOST_PERMISSIONS = ['https://*/*', 'http://*/*'];

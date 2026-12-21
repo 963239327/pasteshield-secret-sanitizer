@@ -13,7 +13,7 @@
   var PAGE_JS = ['page-clipboard.js'];
   // the chats the manifest already covers (pack-browser.test.js keeps this list equal to the manifest's)
   var BUILT_IN_HOSTS = ['chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com', 'copilot.microsoft.com',
-    'www.perplexity.ai', 'chat.deepseek.com', 'grok.com', 'chat.mistral.ai'];
+    'copilot.com', 'www.perplexity.ai', 'chat.deepseek.com', 'grok.com', 'chat.mistral.ai'];
 
   /** A typed address as { origin, pattern }, or { error: 'empty' | 'invalid' | 'built_in' }. */
   function parse(input) {

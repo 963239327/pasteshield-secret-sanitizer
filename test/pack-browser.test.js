@@ -126,7 +126,7 @@ test('pack-browser: every AI chat site the manifest matches, Copilot to Le Chat 
   var pack = await load();
   var manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension/manifest.json'), 'utf8'));
   assert.deepEqual(manifest.content_scripts[0].matches, pack.CHAT_MATCHES);
-  ['copilot.microsoft.com', 'www.perplexity.ai', 'chat.deepseek.com', 'grok.com', 'chat.mistral.ai'].forEach(function (host) {
+  ['copilot.microsoft.com', 'copilot.com', 'www.perplexity.ai', 'chat.deepseek.com', 'grok.com', 'chat.mistral.ai'].forEach(function (host) {
     assert.ok(pack.CHAT_MATCHES.includes('https://' + host + '/*'), host);
   });
   var chromiumE2e = fs.readFileSync(path.join(ROOT, 'scripts/e2e-browser.mjs'), 'utf8');
