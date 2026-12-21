@@ -539,6 +539,7 @@ test('rating ask: skipped in a session that showed the Pro milestone; paste & un
 });
 
 var BROWSER_KEY = 'pasteshield.browserOffer';
+var CHROME = 'https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde';
 var EDGE = 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc';
 var XSELL = '?utm_source=pasteshield&utm_medium=vscode&utm_campaign=browser-xsell&utm_content=';
 
@@ -614,9 +615,9 @@ test('get the browser extension (#88): the walkthrough and the palette open the 
   app.vscode.answers.pick.push(function (items) { return items[0]; }, undefined);
   await app.vscode.run('pasteshield.getBrowserExtension', 'walkthrough');
   await app.vscode.run('pasteshield.getBrowserExtension');
-  assert.deepEqual(app.vscode.shown.picks[0].items.map(function (i) { return i.label; }), ['Edge']);
-  assert.deepEqual(app.vscode.shown.external, [EDGE + XSELL + 'walkthrough']);
-  app.vscode.answers.pick.push(function (items) { return items[0]; });
+  assert.deepEqual(app.vscode.shown.picks[0].items.map(function (i) { return i.label; }), ['Chrome', 'Edge']);
+  assert.deepEqual(app.vscode.shown.external, [CHROME + XSELL + 'walkthrough']);
+  app.vscode.answers.pick.push(function (items) { return items[1]; });
   await app.vscode.run('pasteshield.getBrowserExtension');
   assert.equal(app.vscode.shown.external[1], EDGE + XSELL + 'command');
 });
@@ -626,9 +627,11 @@ test('the editor links the browser listings the READMEs link (#88)', function ()
   var stores = src.match(/https:\/\/(?:microsoftedge\.microsoft\.com\/addons\/detail|addons\.mozilla\.org\/[\w-]+\/firefox\/addon|chromewebstore\.google\.com\/detail)\/[\w-]+/g);
   ['README.md', 'vscode-extension/README.md'].forEach(function (file) {
     var readme = fs.readFileSync(path.join(h.ROOT, file), 'utf8');
-    var line = readme.split('\n').filter(function (l) { return /PasteShield for AI chat pages|Install from Microsoft Edge Add-ons/.test(l); }).join('\n');
+    var line = readme.split('\n').filter(function (l) { return /PasteShield for AI chat pages|Install from the Chrome Web Store/.test(l); }).join('\n');
     var linked = line.match(/https:\/\/(?:microsoftedge\.microsoft\.com\/addons\/detail|addons\.mozilla\.org\/[\w-]+\/firefox\/addon|chromewebstore\.google\.com\/detail)\/[\w-]+/g);
     assert.deepEqual(linked, stores, file);
+    // unpublished listings stay unlinked: CleanPrint's Chrome item (2026-12-20, #99)
+    assert.equal(readme.includes('hhddimollfaefjikonpjepfbnnoomejb'), false, file);
   });
 });
 

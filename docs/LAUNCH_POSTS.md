@@ -1,6 +1,6 @@
 # PasteShield — launch fact sheet
 
-> **Claims:** a post or draft claims only what the stores serve on the day it goes out. Before launch day, read the VS Code Marketplace, Open VSX and Edge Add-ons versions and correct anything below that no longer holds (prices come from `docs/gumroad-pro.json`). No detector counts in launch copy: they grow with releases.
+> **Claims:** a post or draft claims only what the stores serve on the day it goes out. Before launch day, read the VS Code Marketplace, Open VSX, Chrome Web Store and Edge Add-ons versions and correct anything below that no longer holds (prices come from `docs/gumroad-pro.json`). No detector counts in launch copy: they grow with releases.
 
 > **Tagged links:** every post links the product page with `utm_source=<site>&utm_medium=launch&utm_campaign=pasteshield-<site>`. Never post an untagged link: a launch happens once.
 
@@ -14,9 +14,9 @@
 
 - **Draft:** ID 1368460, edit at `https://www.producthunt.com/posts/pasteshield/edit`; read back after a reload on 2026-12-17: all 7 required items done, "Scheduled · December 28th, 2026 12:01 AM PST".
 - **Name:** `PasteShield`
-- **Website:** `https://963239327.github.io/craftleaf-studio/extensions/pasteshield/?utm_source=producthunt&utm_medium=launch&utm_campaign=pasteshield-ph`. The page links every live install path: VS Code Marketplace, Open VSX, Edge Add-ons, npm (`npx pasteshield`), the agent hooks and plugins, the local MCP server and the offline `.vsix` (craftleaf-studio 8e245a6).
+- **Website:** `https://963239327.github.io/craftleaf-studio/extensions/pasteshield/?utm_source=producthunt&utm_medium=launch&utm_campaign=pasteshield-ph`. The page links every live install path: VS Code Marketplace, Open VSX, Chrome Web Store, Edge Add-ons, npm (`npx pasteshield`), the agent hooks and plugins, the local MCP server and the offline `.vsix` (craftleaf-studio 8e245a6).
 - **Tagline (56 of 60 chars):** `Mask API keys before ChatGPT, Claude or Cursor sees them`
-- **Description (248 of 260 chars; Product Hunt strips `<…>`, so no placeholder example):** `PasteShield swaps API keys, tokens and passwords for numbered placeholders before code reaches ChatGPT, Claude or Cursor, then restores the real values in the reply, on your machine. VS Code, Edge, CLI, MCP, agent hooks. Free MIT core; Pro $9 once.`
+- **Description (256 of 260 chars; Product Hunt strips `<…>`, so no placeholder example):** `PasteShield swaps API keys, tokens and passwords for numbered placeholders before code reaches ChatGPT, Claude or Cursor, then restores the real values in the reply, on your machine. VS Code, Chrome, Edge, CLI, MCP, agent hooks. Free MIT core; Pro $9 once.`
 - **Launch tags (3):** `Developer Tools`, `Privacy`, `Artificial Intelligence`
 - **Pricing:** Free options (free MIT core, optional one-time Pro).
 - **Thumbnail:** `assets/icon-512.png`
@@ -24,7 +24,7 @@
   1. `assets/demo-sanitize-restore.png`
   2. `browser-extension/store/01-paste-masked-1280x800.png`
   3. `assets/screenshot_1_before_after.png`
-- **Other links:** GitHub `https://github.com/963239327/pasteshield-secret-sanitizer`; VS Code Marketplace `https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer`; Edge Add-ons `https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc`. Marked open source. The optional "Your MCP server" field stays empty (it wants a remote endpoint; ours is local stdio).
+- **Other links:** GitHub `https://github.com/963239327/pasteshield-secret-sanitizer`; VS Code Marketplace `https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer`; Chrome Web Store `https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde`; Edge Add-ons `https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc`. Marked open source. The optional "Your MCP server" field stays empty (it wants a remote endpoint; ours is local stdio).
 - **First comment (maker), facts for v1.2.16; the owner may rewrite it before launch:**
   > Hi Product Hunt! I'm the maker of PasteShield.
   >
@@ -33,7 +33,7 @@
   > PasteShield swaps each secret for a numbered placeholder such as <OPENAI_KEY_1> or <DB_URI_1> before the text leaves your machine. The AI still sees the structure, and when you copy its reply back, PasteShield puts the real values in again. The mapping stays in local memory: no account, no server, no telemetry.
   >
   > - VS Code, Cursor, Windsurf and VSCodium: sanitize the clipboard or a selection, restore the reply with one hotkey.
-  > - Edge add-on: masks secrets pasted into AI chat pages and shows the real values in the reply on your screen only.
+  > - Chrome and Edge add-on: masks secrets pasted into AI chat pages and shows the real values in the reply on your screen only.
   > - npx pasteshield (CLI), a local MCP server, and hooks for Claude Code, Cursor, Copilot CLI and Gemini CLI that mask what agents read.
   >
   > The core is free and MIT-licensed. Pro is $9 once ($29 for a team) for your own rules and company domains, multi-file context packs and audit reports.

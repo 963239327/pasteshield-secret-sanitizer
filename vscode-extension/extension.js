@@ -32,6 +32,7 @@ var MARKETPLACE_RATING_URL = 'https://marketplace.visualstudio.com/items?itemNam
 var OPEN_VSX_RATING_URL = 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer/reviews';
 // Browser extension listings that are public; the READMEs link the same ones (test). Add a store once it is live (#88).
 var BROWSER_STORES = [
+  { name: 'Chrome', url: 'https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde' },
   { name: 'Edge', url: 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc' }
 ];
 var GLOBAL_BROWSER_OFFER_KEY = 'pasteshield.browserOffer';
