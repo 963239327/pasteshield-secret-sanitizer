@@ -21,8 +21,10 @@ export const SITES_JS = 'custom-sites.js';
 export const GECKO_ID = 'pasteshield@craftleaf-studio';
 export const TARGETS = ['chromium', 'firefox'];
 export const PAGE_WORLD_JS = 'page-clipboard.js';
-// Store reviewers read a list of brands in the summary as keyword spam (L-0100)
-const BRANDS_RE = /\b(?:ChatGPT|OpenAI|Claude|Anthropic|Gemini|Google|Copilot|Cursor)\b/i;
+// Store reviewers read a list of brands as keyword spam (L-0100): one, in the name, is the search phrase (#107)
+const BRANDS_RE = /\b(?:ChatGPT|OpenAI|Claude|Anthropic|Gemini|Google|Copilot|Cursor)\b/gi;
+// AMO caps names at 45 characters, so Firefox keeps the short name (#107)
+export const FIREFOX_NAME = 'PasteShield: Mask API Keys in AI Chats';
 const FORBIDDEN_JS = [
   [/\.innerHTML\b/, 'innerHTML'],
   [/\.outerHTML\s*=/, 'outerHTML assignment'],
@@ -38,6 +40,7 @@ export function manifestFor(base, target, version) {
   const m = JSON.parse(JSON.stringify(base));
   m.version = version;
   if (target === 'firefox') {
+    m.name = FIREFOX_NAME;
     m.background = { scripts: [SITES_JS, 'background.js'] };
     delete m.minimum_chrome_version;
     m.browser_specific_settings = {
@@ -72,7 +75,8 @@ export function audit(m, target, files, version) {
   const nameMax = target === 'firefox' ? 45 : 75;
   if (m.name.length > nameMax) fail(`name is ${m.name.length} characters (max ${nameMax})`);
   if (m.description.length > 132) fail(`description is ${m.description.length} characters (max 132)`);
-  if (BRANDS_RE.test(m.name + ' ' + m.description)) fail('name or description names a brand (store keyword-spam rule)');
+  const brands = (m.name + ' ' + m.description).match(BRANDS_RE) || [];
+  if (brands.length > 1) fail(`name and description name ${brands.length} brands (max 1, store keyword-spam rule)`);
   const json = JSON.stringify(m);
   if (/<all_urls>|\*:\/\/\*\//.test(json)) fail('broad host access');
   for (const p of m.permissions || []) if (!PERMISSIONS.includes(p)) fail(`unexpected permission ${p}`);

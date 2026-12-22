@@ -63,12 +63,13 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
 - Chrome Web Store: item `ijnbemfmajeojenchanlfcjkgoaidnde` (publisher CraftLeaf Studio); 1.2.18 submitted on 2026-12-20
   after CleanPrint's item was unpublished to free the second publish slot (#99), **live** by 2026-12-21 09:20 PT:
   https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde. Updates go through the API
-  (`npm run release:stores -- --store=chrome`). Category Developer Tools, English (US), paid in-app features, public in
+  (`npm run release:stores -- --store=chrome`). Category: **Privacy & Security** (#107; the dashboard still says Developer
+  Tools until the owner's next Chrome login sitting, where only the dashboard can change it), English (US), paid in-app features, public in
   all regions (verified trader). Homepage `…/extensions/pasteshield/?ref=cws`; small tile `store/promo-small-440x280.jpg`.
 - Edge Add-ons: product `0c6160c1-28b2-4875-bcbf-1e82cf383850`, Store ID `0RDCKBP9V3DZ`, CRX ID
   `ffeejigoapcghpmgmenjmkgomhljignc`; 1.2.13 submitted on 2026-12-14, **live** by 2026-12-15 03:50 PT (public product
   API and CRX download): https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc. Updates go
-  through the Update API (`npm run release:stores`). Developer Tools, public in all
+  through the Update API (`npm run release:stores`). Developer Tools (Edge has no privacy category; checked 2026-12-22, #107), public in all
   markets, homepage `…/extensions/pasteshield/?ref=edge`, logo `store/edge-logo-300x300.png`, small tile as PNG.
   Search terms: secret, mask, redact, chatgpt, ai chat, privacy. Edge offers listing languages only from the package,
   so the manifest keeps `default_locale` (the pack audit enforces it).
@@ -76,6 +77,8 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
   disclosure "authentication information" (the licence key) only, no remote code.
 
 Chrome rejects lists of site or brand names as keyword spam (Yellow Argon), so this description names no chat site; keep it that way.
+The Chrome and Edge name carries exactly one brand, ChatGPT, as the search phrase (#107); the pack audit fails on a second
+brand in the name or summary. Firefox keeps `PasteShield: Mask API Keys in AI Chats` (AMO caps names at 45 characters).
 
 <!-- chrome-description -->
 Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.

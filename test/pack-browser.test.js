@@ -48,6 +48,11 @@ test('pack-browser: builds both targets clean and byte-identical', async functio
   assert.deepEqual(firefox.background, { scripts: ['custom-sites.js', 'background.js'] });
   assert.equal(firefox.minimum_chrome_version, undefined);
   assert.equal(firefox.browser_specific_settings.gecko.id, pack.GECKO_ID);
+  // #107: the store name carries one search brand; AMO's 45-character cap keeps Firefox on the short name
+  var chromium = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, 'manifest.json'), 'utf8'));
+  assert.match(chromium.name, /^PasteShield: .*ChatGPT/);
+  assert.equal(firefox.name, pack.FIREFOX_NAME);
+  assert.ok(firefox.name.length <= 45);
   assert.equal(fs.readFileSync(path.join(again.results[0].dir, 'sanitizer-core.js'), 'utf8'),
     fs.readFileSync(path.join(ROOT, 'sanitizer-core.js'), 'utf8'), 'the shared engine ships unchanged');
 
@@ -63,7 +68,7 @@ test('pack-browser: the audit names every problem that stops a release', async f
     manifest_version: 2,
     version: '0.0.1',
     name: 'x'.repeat(46),
-    description: 'Masks keys in ChatGPT ' + 'y'.repeat(120),
+    description: 'Masks keys in ChatGPT and Claude ' + 'y'.repeat(110),
     permissions: ['storage', 'tabs'],
     host_permissions: ['<all_urls>'],
     optional_host_permissions: ['ftp://*/*'],
@@ -79,7 +84,7 @@ test('pack-browser: the audit names every problem that stops a release', async f
   ]);
   var problems = pack.audit(bad, 'firefox', files, VERSION);
   [
-    'manifest_version must be 3', 'version 0.0.1 differs', 'name is 46 characters (max 45)', 'description is', 'names a brand',
+    'manifest_version must be 3', 'version 0.0.1 differs', 'name is 46 characters (max 45)', 'description is', 'name 2 brands (max 1',
     'broad host access', 'unexpected permission tabs', 'unexpected host permission <all_urls>',
     'unexpected optional host permission ftp://*/*', 'missing custom-sites.js', 'unexpected content script match https://evil.example/*',
     'missing background.js', 'only page-clipboard.js may run in the page world', 'default_locale and its _locales messages.json required', 'a.js uses innerHTML', 'a.js uses outerHTML assignment', 'a.js uses insertAdjacentHTML',
