@@ -11,6 +11,63 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 - **Your own AI sites (Pro)**: add a company AI portal or self-hosted chat (`ai.example.com`) in the settings. The browser asks for access to that one site; PasteShield then registers the same two scripts there (`scripting.registerContentScripts`) ([#89](https://github.com/963239327/pasteshield-secret-sanitizer/issues/89)). Removing a site, refusing access or removing the licence key unregisters them; without a valid licence a paste on an added site is not masked and a notice says so.
 - The vault lives in each tab's memory and is gone when the tab closes. No analytics, no remote code.
 
+## Roll out to your team (managed policy)
+
+An administrator can install PasteShield on every machine and set its settings through the browser's enterprise policy ([#109](https://github.com/963239327/pasteshield-secret-sanitizer/issues/109)). Settings the policy sets win over the user's own, are shown as **Set by your organization** on the options page and cannot be changed there; removing the policy hands them back. The keys are listed in [`src/managed_schema.json`](src/managed_schema.json):
+
+| Key | Type | Effect |
+| --- | --- | --- |
+| `enabled`, `revealReplies`, `restoreCopies`, `maskFiles`, `checkTyped`, `redactEmails`, `redactPersonalData`, `redactPhones`, `redactInternalIps`, `entropyDetection` | boolean | The switches on the options page. |
+| `allowPasteOriginal` | boolean | `false` hides **Paste original**, **Drop original**, **Attach original** and **Keep original**, so secrets always go masked. |
+| `licenseKey` | string | A Team, Pro or CraftLeaf All-Access key for every user: company domains and custom patterns apply everywhere. |
+| `companyDomains`, `customPatterns` | array of strings | Pro rules, `customPatterns` as `LABEL::regular expression`. |
+
+Your own AI sites cannot come from a policy: each needs the user's own grant of access in the browser.
+
+**Chrome** (`ExtensionSettings` and the extension's `3rdparty` policy; Linux `/etc/opt/chrome/policies/managed/pasteshield.json`, Windows Group Policy or the registry, macOS a configuration profile for `com.google.Chrome.extensions.ijnbemfmajeojenchanlfcjkgoaidnde`):
+
+```json
+{
+  "ExtensionSettings": {
+    "ijnbemfmajeojenchanlfcjkgoaidnde": {
+      "installation_mode": "force_installed",
+      "update_url": "https://clients2.google.com/service/update2/crx"
+    }
+  },
+  "3rdparty": {
+    "extensions": {
+      "ijnbemfmajeojenchanlfcjkgoaidnde": {
+        "licenseKey": "YOUR-TEAM-KEY",
+        "companyDomains": ["corp.example.com"],
+        "allowPasteOriginal": false
+      }
+    }
+  }
+}
+```
+
+**Microsoft Edge**: the same policies with the Edge id `ffeejigoapcghpmgmenjmkgomhljignc` and `"update_url": "https://edge.microsoft.com/extensionwebstorebase/v1/crx"`.
+
+**Firefox** (`policies.json`; Pro rules there need each user's one-time consent to the licence check, Firefox's data-collection prompt):
+
+```json
+{
+  "policies": {
+    "ExtensionSettings": {
+      "pasteshield@craftleaf-studio": {
+        "installation_mode": "force_installed",
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/pasteshield/latest.xpi"
+      }
+    },
+    "3rdparty": {
+      "Extensions": {
+        "pasteshield@craftleaf-studio": { "licenseKey": "YOUR-TEAM-KEY", "allowPasteOriginal": false }
+      }
+    }
+  }
+}
+```
+
 ## Permissions
 
 | Permission | Why |

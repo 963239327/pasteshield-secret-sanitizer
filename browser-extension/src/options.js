@@ -39,6 +39,8 @@
     var siteInput = $('siteInput');
     var siteList = $('siteList');
     var current = Settings.normalize({});
+    // the settings an administrator set (#109): shown, never edited or saved here
+    var managed = [];
     var verified = { key: '', result: null };
 
     function say(okText, errText) {
@@ -163,7 +165,25 @@
       for (var i = 0; i < FLAGS.length; i++) out[FLAGS[i]] = $(FLAGS[i]).checked;
       out.companyDomains = Settings.parseLines($('companyDomains').value);
       out.customPatterns = Settings.parseLines($('customPatterns').value);
+      managed.forEach(function (key) { delete out[key]; });
       return out;
+    }
+
+    /** Locks each control an administrator set and says so next to it. */
+    function lockManaged() {
+      $('managed').hidden = !managed.length;
+      managed.forEach(function (key) {
+        var el = $(key);
+        if (!el) return; // allowPasteOriginal has no control here
+        el.disabled = true;
+        var mark = doc.createElement('span');
+        mark.className = 'managed';
+        mark.textContent = 'Set by your organization';
+        (el.closest('label') || doc.querySelector('label[for="' + key + '"]')).appendChild(mark);
+      });
+      if (managed.indexOf('licenseKey') === -1) return;
+      $('activate').disabled = true;
+      $('remove').disabled = true;
     }
 
     function save() {
@@ -221,11 +241,14 @@
       if (event.key === 'Enter') addSite();
     });
 
-    var ready = ext.storage.local.get(null).then(function (raw) {
-      var s = Settings.normalize(raw);
+    var ready = Promise.all([ext.storage.local.get(null), Settings.readManaged(ext)]).then(function (r) {
+      var s = Settings.merge(r[0], r[1]);
+      managed = Object.keys(r[1]);
       current = s;
       render(s);
-      if (s.licenseKey) say('A licence key is saved. Click Activate to check it again.', '');
+      lockManaged();
+      if (managed.indexOf('licenseKey') !== -1) say('Your organization set the licence key: Pro rules apply in every AI chat tab.', '');
+      else if (s.licenseKey) say('A licence key is saved. Click Activate to check it again.', '');
       return syncSites().then(function () { return s; });
     });
     return { ready: ready, activate: activate, removeKey: removeKey, save: save, collect: collect, addSite: addSite, removeSite: removeSite };

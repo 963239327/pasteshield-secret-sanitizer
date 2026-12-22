@@ -16,6 +16,7 @@
     entropyDetection: true,
     redactPersonalData: true,
     redactPhones: false,
+    allowPasteOriginal: true,
     licenseKey: '',
     customPatterns: [],
     companyDomains: [],
@@ -31,7 +32,9 @@
   };
   var RATING_AFTER = 5;
   var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'checkTyped', 'redactEmails', 'redactInternalIps', 'entropyDetection',
-    'redactPersonalData', 'redactPhones'];
+    'redactPersonalData', 'redactPhones', 'allowPasteOriginal'];
+  // what an administrator can set for every user through managed storage (#109; managed_schema.json)
+  var MANAGED_KEYS = FLAGS.concat(['licenseKey', 'companyDomains', 'customPatterns']);
 
   function cleanList(value) {
     if (!Array.isArray(value)) return [];
@@ -54,6 +57,27 @@
     out.companyDomains = cleanList(src.companyDomains);
     out.customSites = cleanList(src.customSites).filter(function (p) { return SITE_PATTERN_RE.test(p); });
     return out;
+  }
+
+  /** The administrator's settings (#109): only the managed keys, only when typed right. */
+  function managedPolicy(raw) {
+    var out = {};
+    MANAGED_KEYS.forEach(function (key) {
+      var v = raw[key];
+      if (FLAGS.indexOf(key) !== -1 ? typeof v === 'boolean' : key === 'licenseKey' ? typeof v === 'string' : Array.isArray(v)) out[key] = v;
+    });
+    return out;
+  }
+
+  /** Managed storage, or nothing where the browser has no policy or no managed storage (Firefox without policies.json). */
+  function readManaged(ext) {
+    if (!ext.storage.managed) return Promise.resolve({});
+    return ext.storage.managed.get(null).then(managedPolicy, function () { return {}; });
+  }
+
+  /** The settings in force: the user's own, with the administrator's on top. */
+  function merge(local, managed) {
+    return normalize(Object.assign({}, local, managedPolicy(managed)));
   }
 
   /** True on a page of one of the user's own AI sites (#89), where PasteShield works only with Pro. */
@@ -135,6 +159,10 @@
   var api = {
     DEFAULTS: DEFAULTS,
     RATING_AFTER: RATING_AFTER,
+    MANAGED_KEYS: MANAGED_KEYS,
+    managedPolicy: managedPolicy,
+    readManaged: readManaged,
+    merge: merge,
     ratingUrl: ratingUrl,
     normalize: normalize,
     toSanitizerOptions: toSanitizerOptions,

@@ -191,7 +191,8 @@
       noticeTarget = target;
       restoreAction = restore || pasteOriginal;
       notice.original.textContent = label || 'Paste original';
-      notice.original.hidden = !restore;
+      // an administrator may require that secrets always go masked (#109)
+      notice.original.hidden = !restore || !settings.allowPasteOriginal;
       notice.rate.hidden = true;
       notice.panel.hidden = false;
       notice.status.textContent = '';
@@ -948,7 +949,9 @@
     }
 
     function loadSettings() {
-      return ext.storage.local.get(null).then(applySettings);
+      return Promise.all([ext.storage.local.get(null), Settings.readManaged(ext)]).then(function (r) {
+        return applySettings(Settings.merge(r[0], r[1]));
+      });
     }
 
     function onOnline() {
@@ -976,7 +979,7 @@
     observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
     ext.storage.onChanged.addListener(function (changes, area) {
       // the rating counter is no setting: its writes reload nothing
-      if (area === 'local' && Object.keys(changes).some(function (k) { return RATING_KEYS.indexOf(k) === -1; })) loadSettings();
+      if (area === 'managed' || area === 'local' && Object.keys(changes).some(function (k) { return RATING_KEYS.indexOf(k) === -1; })) loadSettings();
     });
     var ready = loadSettings();
 

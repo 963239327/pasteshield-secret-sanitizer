@@ -25,7 +25,8 @@ var OPTIONS_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension
   .replace(/<script[^>]*><\/script>/g, '');
 var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
-/** A WebExtension namespace with in-memory storage. `opts.firefox` adds browser_specific_settings. */
+/** A WebExtension namespace with in-memory storage. `opts.firefox` adds browser_specific_settings;
+ * `opts.managed` is an administrator's policy (#109), `opts.managedFails` a browser that rejects reading it. */
 function fakeExt(initial, opts) {
   opts = opts || {};
   var store = Object.assign({}, initial);
@@ -99,6 +100,13 @@ function fakeExt(initial, opts) {
     },
     fireStorage: function (area) { changed.forEach(function (l) { l({}, area); }); }
   };
+  if (opts.managed || opts.managedFails) {
+    ext.storage.managed = {
+      get: function () {
+        return opts.managedFails ? Promise.reject(new Error('no policy')) : Promise.resolve(Object.assign({}, opts.managed));
+      }
+    };
+  }
   return ext;
 }
 
@@ -301,6 +309,26 @@ test('content: pastes it should not touch pass through', async function () {
   assert.equal(paste(t.win, box, ENV_TEXT).defaultPrevented, false, 'switched off');
   t.ext.fireStorage('sync');
   await done(t);
+});
+
+test('content: an administrator\'s policy wins over the user\'s settings and can hide "Paste original" (#109)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>', { redactEmails: false, allowPasteOriginal: true },
+    { managed: { redactEmails: true, allowPasteOriginal: false, enabled: 'yes', customSites: ['https://x.example/*'] } });
+  assert.equal(t.cs.settings().redactEmails, true, 'managed flag wins');
+  assert.equal(t.cs.settings().enabled, true, 'a wrongly typed policy value is ignored');
+  assert.deepEqual(t.cs.settings().customSites, [], 'sites need the user\'s own grant, never a policy');
+  paste(t.win, t.doc.getElementById('box'), 'mail me at dev@corp.example ' + F.OPENAI_KEY);
+  assert.equal(t.cs.notice.panel.hidden, false);
+  assert.equal(t.cs.notice.original.hidden, true, 'secrets always go masked');
+  t.ext.storage.managed.get = function () { return Promise.resolve({}); };
+  t.ext.fireStorage('managed');
+  await wait(0);
+  assert.equal(t.cs.settings().redactEmails, false, 'a removed policy hands control back');
+  await done(t);
+
+  var failing = await startContent('<textarea></textarea>', { redactPhones: true }, { managedFails: true });
+  assert.equal(failing.cs.settings().redactPhones, true, 'an unreadable policy leaves the user\'s settings');
+  await done(failing);
 });
 
 test('content: "Paste original" puts the real values back', async function () {
@@ -715,6 +743,40 @@ test('options: shows stored settings and saves each change', async function () {
   await fresh.win.happyDOM.close();
 });
 
+test('options: settings an administrator set are shown locked and never saved (#109)', async function () {
+  var o = await startOptions({ redactEmails: false, companyDomains: ['mine.example'] },
+    { managed: { redactEmails: true, companyDomains: ['corp.example'], licenseKey: 'TEAM', allowPasteOriginal: false } });
+  assert.equal(o.$('managed').hidden, false);
+  assert.equal(o.$('redactEmails').checked, true);
+  assert.equal(o.$('redactEmails').disabled, true);
+  assert.match(o.$('redactEmails').closest('label').textContent, /Set by your organization/);
+  assert.equal(o.$('companyDomains').value, 'corp.example');
+  assert.equal(o.$('companyDomains').disabled, true);
+  assert.match(o.win.document.querySelector('label[for="companyDomains"]').textContent, /Set by your organization/);
+  assert.equal(o.$('licenseKey').disabled, true);
+  assert.equal(o.$('activate').disabled, true);
+  assert.equal(o.$('remove').disabled, true);
+  assert.match(o.$('license-status').textContent, /organization set the licence key/);
+  assert.equal(o.$('redactPhones').disabled, false);
+  o.$('redactPhones').checked = true;
+  o.$('redactPhones').dispatchEvent(new o.win.Event('change', { bubbles: true }));
+  await wait(0);
+  assert.equal(o.ext.store.redactPhones, true);
+  assert.equal(o.ext.store.redactEmails, false, 'the user\'s own value stays underneath');
+  assert.deepEqual(o.ext.store.companyDomains, ['mine.example']);
+  assert.equal('licenseKey' in o.ext.store, false);
+  await o.win.happyDOM.close();
+
+  var flags = await startOptions({ licenseKey: 'K' }, { managed: { checkTyped: false } });
+  assert.equal(flags.$('checkTyped').disabled, true);
+  assert.equal(flags.$('activate').disabled, false, 'the user\'s own licence stays theirs');
+  assert.match(flags.$('license-status').textContent, /A licence key is saved/);
+  await flags.win.happyDOM.close();
+  var none = await startOptions({}, { managedFails: true });
+  assert.equal(none.$('managed').hidden, true);
+  await none.win.happyDOM.close();
+});
+
 test('options: activating and removing a licence key', async function () {
   var fake = gumroad.createFakeGumroad();
   await h.withFetch(fake.fetch, async function () {
@@ -816,6 +878,12 @@ test('custom sites: sync registers both scripts for granted sites only and repla
   stored.store.licenseKey = '';
   assert.deepEqual(await Sites.syncStored(stored), [], 'no licence key, no own sites');
   assert.deepEqual(await Sites.syncStored(fakeExt({ customSites: 'x', licenseKey: 'K' })), []);
+  // #109: a licence key an administrator set keeps the user's own sites
+  var team = { granted: ['https://a.example/*'], managed: { licenseKey: ' TEAM ' } };
+  assert.deepEqual(await Sites.syncStored(fakeExt({ customSites: ['https://a.example/*'] }, team)), ['https://a.example/*']);
+  team.managed = { licenseKey: 5 };
+  assert.deepEqual(await Sites.syncStored(fakeExt({ customSites: ['https://a.example/*'] }, team)), []);
+  assert.deepEqual(await Sites.syncStored(fakeExt({ customSites: ['https://a.example/*'] }, { managedFails: true })), []);
 });
 
 test('background: own AI sites are registered again on start, update and removed access (#89)', async function () {

@@ -52,6 +52,12 @@ test('pack-browser: builds both targets clean and byte-identical', async functio
   var chromium = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, 'manifest.json'), 'utf8'));
   assert.match(chromium.name, /^PasteShield: .*ChatGPT/);
   assert.equal(firefox.name, pack.FIREFOX_NAME);
+  // #109: Chromium reads an administrator's policy through the schema; Firefox through policies.json
+  assert.equal(chromium.storage.managed_schema, 'managed_schema.json');
+  assert.equal(firefox.storage, undefined);
+  var schema = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, 'managed_schema.json'), 'utf8'));
+  assert.deepEqual(Object.keys(schema.properties).sort(), require('../browser-extension/src/settings.js').MANAGED_KEYS.slice().sort());
+  assert.equal(fs.existsSync(path.join(again.results[1].dir, 'managed_schema.json')), true);
   assert.ok(firefox.name.length <= 45);
   assert.equal(fs.readFileSync(path.join(again.results[0].dir, 'sanitizer-core.js'), 'utf8'),
     fs.readFileSync(path.join(ROOT, 'sanitizer-core.js'), 'utf8'), 'the shared engine ships unchanged');
@@ -111,8 +117,9 @@ test('pack-browser: referenced files and a failing build', async function () {
   assert.deepEqual(pack.referencedFiles({ content_scripts: [{ matches: [] }], background: {} }), []);
   assert.deepEqual(pack.referencedFiles({
     icons: { 16: 'i.png' }, action: { default_icon: { 16: 'i.png', 32: 'j.png' } },
-    content_scripts: [{ js: ['a.js'] }], background: { scripts: ['b.js'] }, options_ui: { page: 'o.html' }
-  }).sort(), ['a.js', 'b.js', 'i.png', 'j.png', 'o.html']);
+    content_scripts: [{ js: ['a.js'] }], background: { scripts: ['b.js'] }, options_ui: { page: 'o.html' },
+    storage: { managed_schema: 's.json' }
+  }).sort(), ['a.js', 'b.js', 'i.png', 'j.png', 'o.html', 's.json']);
 
   var root = tempRoot('broken', function (r) {
     fs.writeFileSync(path.join(r, 'browser-extension', 'src', 'extra.js'), 'x.innerHTML = 1;\n');

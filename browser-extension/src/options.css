@@ -12,6 +12,7 @@ textarea, input[type="text"] { width: 100%; box-sizing: border-box; font: 14px u
 button { min-height: 32px; padding: 4px 14px; font: inherit; cursor: pointer; }
 code { overflow-wrap: anywhere; }
 .muted { opacity: .8; }
+.managed { margin-left: 6px; font-size: .9em; font-weight: 600; }
 #license-error, #sites-error { color: #dc2626; }
 #siteList { list-style: none; padding: 0; margin: 8px 0; }
 #siteList li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 0; }

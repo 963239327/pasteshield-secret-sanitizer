@@ -57,11 +57,20 @@
     });
   }
 
-  /** The background worker's resync: stored sites count only while a licence key is saved. */
+  /** The licence key an administrator set (#109), or '' without a policy or managed storage. */
+  function managedKey(ext) {
+    if (!ext.storage.managed) return Promise.resolve('');
+    return ext.storage.managed.get('licenseKey').then(function (r) {
+      return typeof r.licenseKey === 'string' ? r.licenseKey.trim() : '';
+    }, function () { return ''; });
+  }
+
+  /** The background worker's resync: stored sites count only while a licence key is saved or managed. */
   function syncStored(ext) {
-    return ext.storage.local.get(['customSites', 'licenseKey']).then(function (raw) {
+    return Promise.all([ext.storage.local.get(['customSites', 'licenseKey']), managedKey(ext)]).then(function (r) {
+      var raw = r[0];
       var sites = Array.isArray(raw.customSites) ? raw.customSites.filter(function (p) { return !parse(p).error; }) : [];
-      return sync(ext, raw.licenseKey ? sites : []);
+      return sync(ext, raw.licenseKey || r[1] ? sites : []);
     });
   }
 

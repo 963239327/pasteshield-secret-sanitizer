@@ -41,6 +41,8 @@ export function manifestFor(base, target, version) {
   m.version = version;
   if (target === 'firefox') {
     m.name = FIREFOX_NAME;
+    // Firefox reads managed storage from policies.json and has no managed_schema key (#109)
+    delete m.storage;
     m.background = { scripts: [SITES_JS, 'background.js'] };
     delete m.minimum_chrome_version;
     m.browser_specific_settings = {
@@ -63,6 +65,7 @@ export function referencedFiles(m) {
   if (m.background.service_worker) refs.add(m.background.service_worker);
   for (const s of m.background.scripts || []) refs.add(s);
   if (m.options_ui) refs.add(m.options_ui.page);
+  if (m.storage && m.storage.managed_schema) refs.add(m.storage.managed_schema);
   return [...refs];
 }
 

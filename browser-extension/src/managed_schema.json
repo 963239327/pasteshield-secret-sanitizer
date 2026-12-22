@@ -1,0 +1,77 @@
+{
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "title": "Protect AI chats",
+      "description": "false turns PasteShield off on every AI chat site.",
+      "type": "boolean"
+    },
+    "revealReplies": {
+      "title": "Show real values in replies",
+      "description": "Draw the real value over placeholders in replies, on this screen only.",
+      "type": "boolean"
+    },
+    "restoreCopies": {
+      "title": "Copy real values",
+      "description": "Copying a reply puts the real values on the clipboard.",
+      "type": "boolean"
+    },
+    "maskFiles": {
+      "title": "Mask dropped and attached files",
+      "description": "Mask dropped text and dropped, attached or pasted text files.",
+      "type": "boolean"
+    },
+    "checkTyped": {
+      "title": "Check typed text at send",
+      "description": "Mask secrets in typed text when the user sends it.",
+      "type": "boolean"
+    },
+    "redactEmails": {
+      "title": "Mask email addresses",
+      "type": "boolean"
+    },
+    "redactPersonalData": {
+      "title": "Mask card numbers, IBANs and US Social Security numbers",
+      "type": "boolean"
+    },
+    "redactPhones": {
+      "title": "Mask phone numbers",
+      "type": "boolean"
+    },
+    "redactInternalIps": {
+      "title": "Mask private IP addresses",
+      "type": "boolean"
+    },
+    "entropyDetection": {
+      "title": "Mask random-looking tokens",
+      "description": "Entropy check for keys with no known prefix.",
+      "type": "boolean"
+    },
+    "allowPasteOriginal": {
+      "title": "Allow Paste original",
+      "description": "false hides Paste, Drop, Attach and Keep original, so secrets always go masked.",
+      "type": "boolean"
+    },
+    "licenseKey": {
+      "title": "Licence key",
+      "description": "A PasteShield Pro, Team or CraftLeaf All-Access key from Gumroad; it unlocks the Pro rules for every user.",
+      "type": "string"
+    },
+    "companyDomains": {
+      "title": "Company domains",
+      "description": "Masked with Pro, for example corp.example.com.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "customPatterns": {
+      "title": "Custom patterns",
+      "description": "Masked with Pro, each as LABEL::regular expression.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
