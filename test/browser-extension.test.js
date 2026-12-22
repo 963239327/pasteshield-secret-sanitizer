@@ -51,6 +51,7 @@ function fakeExt(initial, opts) {
       onChanged: { addListener: function (l) { changed.push(l); } }
     },
     runtime: {
+      id: opts.id,
       getManifest: function () { return opts.firefox ? { browser_specific_settings: { gecko: {} } } : {}; },
       openOptionsPage: function () { ext.opened += 1; },
       onMessage: { addListener: function (l) { ext.listeners.message.push(l); } },
@@ -195,6 +196,66 @@ test('content: an editor that handles paste itself gets the masked text through 
   assert.match(seen[0], /<OPENAI_KEY_1>/);
   assert.equal(seen[0].indexOf(F.OPENAI_KEY), -1);
   await done(t);
+});
+
+var CHROME_ID = 'ijnbemfmajeojenchanlfcjkgoaidnde';
+
+test('settings: the rating ask links each store\'s own review page and nothing for other ids (#108)', function () {
+  assert.equal(Settings.ratingUrl(CHROME_ID), 'https://chromewebstore.google.com/detail/' + CHROME_ID + '/reviews');
+  assert.equal(Settings.ratingUrl('ffeejigoapcghpmgmenjmkgomhljignc'), 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc');
+  assert.equal(Settings.ratingUrl('pasteshield@craftleaf-studio'), 'https://addons.mozilla.org/firefox/addon/pasteshield/reviews/');
+  assert.equal(Settings.ratingUrl('abcdefghijklmnopabcdefghijklmnop'), '');
+  assert.equal(Settings.ratingUrl('constructor'), '');
+  assert.equal(Settings.ratingUrl(undefined), '');
+});
+
+test('content: the 5th masked paste asks once for a rating; only a count is stored (#108)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>', {}, { id: CHROME_ID });
+  var box = t.doc.getElementById('box');
+  var gets = 0;
+  var get = t.ext.storage.local.get;
+  t.ext.storage.local.get = function (keys) { gets += 1; return get(keys); };
+  for (var i = 1; i <= 4; i++) {
+    paste(t.win, box, F.OPENAI_KEY);
+    await wait(5);
+    assert.equal(t.cs.notice.rate.hidden, true, 'no ask after mask ' + i);
+  }
+  assert.deepEqual(t.ext.store, { maskCount: 4 });
+  assert.equal(gets, 4, 'counter writes reload no settings');
+  paste(t.win, box, 'plain text, nothing to mask');
+  await wait(5);
+  assert.equal(t.ext.store.maskCount, 4, 'a paste with nothing masked does not count');
+  paste(t.win, box, F.OPENAI_KEY);
+  await wait(5);
+  assert.equal(t.cs.notice.rate.hidden, false);
+  assert.equal(t.cs.notice.rate.href, 'https://chromewebstore.google.com/detail/' + CHROME_ID + '/reviews');
+  assert.equal(t.cs.notice.rate.target, '_blank');
+  assert.equal(t.cs.notice.rate.rel, 'noopener noreferrer');
+  assert.match(t.cs.notice.rate.textContent, /Rate it/);
+  assert.deepEqual(t.ext.store, { maskCount: 5, ratingAsked: true });
+  t.cs.notice.rate.addEventListener('click', function (e) { e.preventDefault(); });
+  t.cs.notice.rate.click();
+  assert.equal(t.cs.notice.rate.hidden, true, 'gone after a click');
+  paste(t.win, box, F.OPENAI_KEY);
+  await wait(5);
+  assert.equal(t.cs.notice.rate.hidden, true, 'never again in this tab');
+  assert.deepEqual(t.ext.store, { maskCount: 5, ratingAsked: true });
+  await done(t);
+
+  // another tab of the same browser reads that the ask was made; an unknown id (unpacked build) never asks or stores
+  var asked = await startContent('<textarea id="box"></textarea>', { maskCount: 5, ratingAsked: true }, { id: CHROME_ID });
+  for (var j = 0; j < 2; j++) {
+    paste(asked.win, asked.doc.getElementById('box'), F.OPENAI_KEY);
+    await wait(5);
+    assert.equal(asked.cs.notice.rate.hidden, true);
+  }
+  await done(asked);
+  var dev = await startContent('<textarea id="box"></textarea>', { maskCount: 4 }, { id: 'abcdefghijklmnopabcdefghijklmnop' });
+  paste(dev.win, dev.doc.getElementById('box'), F.OPENAI_KEY);
+  await wait(5);
+  assert.equal(dev.cs.notice.rate.hidden, true);
+  assert.deepEqual(dev.ext.store, { maskCount: 4 });
+  await done(dev);
 });
 
 test('content: typing into a contenteditable keeps or creates the caret', async function () {

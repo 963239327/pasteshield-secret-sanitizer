@@ -17,7 +17,7 @@ Masks API keys, tokens, passwords and other secrets when you paste into an AI ch
 | --- | --- |
 | Content script on the supported AI chat sites only | Watch pastes into the chat input and show real values in replies. No `<all_urls>`, no `tabs`, no history. |
 | Page-world script on the same sites (`page-clipboard.js`) | Pass the text of the chat's own Copy buttons to PasteShield, so it can copy real values. It holds no engine, no vault and no real value. |
-| `storage` | Your switches, Pro rules, your own AI sites and licence key, on this device (`storage.local`). |
+| `storage` | Your switches, Pro rules, your own AI sites and licence key, plus a count of masked pastes (a number only: after the 5th, one notice links the store review page, #108), on this device (`storage.local`). |
 | `scripting` | Pro: register the same two scripts on the AI sites you add yourself. |
 | Optional `https://*/*`, `http://*/*` | Pro: never granted at install; the browser asks for one site's origin when you add it, and you can revoke it at any time. |
 | `https://api.gumroad.com/*` | The optional licence check, made by the background worker only when a key is saved. Firefox asks for consent first (`authenticationInfo`). |

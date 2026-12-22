@@ -23,12 +23,23 @@
   };
   // the match pattern of one of the user's own AI sites (#89), as custom-sites.js stores it
   var SITE_PATTERN_RE = /^https?:\/\/[a-z0-9.-]+\/\*$/;
+  // the stores' review pages, by the extension id each store gives the package; other ids (unpacked builds) get no ask (#108)
+  var RATING_URLS = {
+    ijnbemfmajeojenchanlfcjkgoaidnde: 'https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde/reviews',
+    ffeejigoapcghpmgmenjmkgomhljignc: 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc',
+    'pasteshield@craftleaf-studio': 'https://addons.mozilla.org/firefox/addon/pasteshield/reviews/'
+  };
+  var RATING_AFTER = 5;
   var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'checkTyped', 'redactEmails', 'redactInternalIps', 'entropyDetection',
     'redactPersonalData', 'redactPhones'];
 
   function cleanList(value) {
     if (!Array.isArray(value)) return [];
     return value.map(function (v) { return String(v == null ? '' : v).trim(); }).filter(Boolean);
+  }
+
+  function ratingUrl(id) {
+    return Object.prototype.hasOwnProperty.call(RATING_URLS, id) ? RATING_URLS[id] : '';
   }
 
   /** Stored settings with every field present and typed; unknown fields are dropped. */
@@ -123,6 +134,8 @@
 
   var api = {
     DEFAULTS: DEFAULTS,
+    RATING_AFTER: RATING_AFTER,
+    ratingUrl: ratingUrl,
     normalize: normalize,
     toSanitizerOptions: toSanitizerOptions,
     parseLines: parseLines,

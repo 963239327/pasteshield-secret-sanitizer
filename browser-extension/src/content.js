@@ -37,6 +37,8 @@
   var SEND_SELECTOR = 'button[type="submit"],button[aria-label*="send" i],button[aria-label*="submit" i],' +
     'button[data-testid*="send" i],[role="button"][aria-label*="send" i],[role="button"][aria-label*="submit" i]';
   var LICENCE_WAIT_MS = 4000;
+  // a number in extension storage, never values or sites: the rating ask comes once, after this many masks (#108)
+  var RATING_KEYS = ['maskCount', 'ratingAsked'];
   var FILE_LIMIT = 5 * 1024 * 1024;
   var TEXT_TYPE_RE = /^text\/|^application\/(?:json|xml|x-yaml|yaml|toml|x-sh|javascript|sql|x-ndjson)\b/;
   var TEXT_NAME_RE = new RegExp('^\\.env(?:[.\\w-]*)$|\\.(?:env|log|txt|md|json|jsonl|ya?ml|toml|ini|conf|cfg|properties|' +
@@ -121,6 +123,7 @@
     var held = null;
     var restoreAction = null;
     var lastComposer = null;
+    var ratingDone = false;
     // placeholders whose real value the user put back with Paste, Drop or Keep original: the next send keeps them (#103)
     var kept = [];
     var notice = buildNotice();
@@ -137,12 +140,19 @@
         '.panel[hidden]{display:none}.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}' +
         'button{font:inherit;min-height:32px;padding:4px 12px;border-radius:6px;border:1px solid #94a3b8;' +
         'background:#1e293b;color:#f8fafc;cursor:pointer}button.primary{background:#10b981;border-color:#10b981;color:#052e16}' +
-        'button:focus-visible{outline:2px solid #fbbf24;outline-offset:2px}';
+        'button:focus-visible,a:focus-visible{outline:2px solid #fbbf24;outline-offset:2px}' +
+        '.rate{display:block;margin-top:6px;color:#6ee7b7}.rate[hidden]{display:none}';
       var panel = doc.createElement('div');
       panel.className = 'panel';
       panel.hidden = true;
       var status = doc.createElement('div');
       status.setAttribute('role', 'status');
+      var rate = doc.createElement('a');
+      rate.className = 'rate';
+      rate.hidden = true;
+      rate.target = '_blank';
+      rate.rel = 'noopener noreferrer';
+      rate.textContent = 'Is PasteShield helping? Rate it';
       var row = doc.createElement('div');
       row.className = 'row';
       var original = doc.createElement('button');
@@ -155,11 +165,13 @@
       row.appendChild(original);
       row.appendChild(dismiss);
       panel.appendChild(status);
+      panel.appendChild(rate);
       panel.appendChild(row);
       shadow.appendChild(style);
       shadow.appendChild(panel);
       original.addEventListener('click', function () { restoreAction(); });
       dismiss.addEventListener('click', function () { hideNotice(); });
+      rate.addEventListener('click', function () { rate.hidden = true; });
       // the notice never times out while it is focused or under the pointer (#67, WCAG 2.2.1)
       panel.addEventListener('focusin', function () { noticeFocus = true; scheduleHide(); });
       panel.addEventListener('focusout', function (e) {
@@ -170,7 +182,7 @@
       panel.addEventListener('pointerenter', function () { noticePointer = true; scheduleHide(); });
       panel.addEventListener('pointerleave', function () { noticePointer = false; scheduleHide(); });
       panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideNotice(); });
-      return { host: host, panel: panel, status: status, original: original, dismiss: dismiss };
+      return { host: host, panel: panel, status: status, rate: rate, original: original, dismiss: dismiss };
     }
 
     /** `restore` backs the notice's primary button (Paste / Drop / Attach original, `label`); null hides it. */
@@ -180,6 +192,7 @@
       restoreAction = restore || pasteOriginal;
       notice.original.textContent = label || 'Paste original';
       notice.original.hidden = !restore;
+      notice.rate.hidden = true;
       notice.panel.hidden = false;
       notice.status.textContent = '';
       placeNotice();
@@ -189,6 +202,26 @@
         placeNotice();
       }, 50);
       scheduleHide();
+    }
+
+    /** A notice for masked text or files; the 5th one in this browser also asks once for a store rating (#108). */
+    function showMasked(text, target, restore, label) {
+      showNotice(text, target, restore, label);
+      var url = Settings.ratingUrl(ext.runtime.id);
+      if (!url || ratingDone) return null;
+      return ext.storage.local.get(RATING_KEYS).then(function (stored) {
+        if (stored.ratingAsked) {
+          ratingDone = true;
+          return null;
+        }
+        var count = (Number(stored.maskCount) || 0) + 1;
+        if (count < Settings.RATING_AFTER) return ext.storage.local.set({ maskCount: count });
+        ratingDone = true;
+        notice.rate.href = url;
+        notice.rate.hidden = false;
+        placeNotice();
+        return ext.storage.local.set({ maskCount: count, ratingAsked: true });
+      });
     }
 
     /** The on-screen box of `el`, or null when it is gone, has no size or lies outside the window. */
@@ -336,7 +369,7 @@
       }
       insertText(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
-      showNotice(Settings.describeMasking(result, { licenceUnchecked: gated }), target, pasteOriginal);
+      showMasked(Settings.describeMasking(result, { licenceUnchecked: gated }), target, pasteOriginal);
     }
 
     function composerText(el) {
@@ -378,7 +411,7 @@
       selectAll(composer);
       insertText(composer, masked);
       lastPaste = { target: composer, placeholders: result.placeholdersUsed.slice() };
-      showNotice(Settings.describeSendMasking(result, how), composer, function () {
+      showMasked(Settings.describeSendMasking(result, how), composer, function () {
         pasteOriginal();
         showNotice(Settings.describeSendOriginal(how), composer, null);
       }, 'Keep original');
@@ -555,7 +588,7 @@
       data.setData('text/plain', result.sanitizedText);
       if (!redispatchDrop(event.target, data, { x: event.clientX, y: event.clientY })) typeInto(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
-      showNotice(Settings.describeMasking(result, {}), target, pasteOriginal, 'Drop original');
+      showMasked(Settings.describeMasking(result, {}), target, pasteOriginal, 'Drop original');
       return null;
     }
 
@@ -569,7 +602,7 @@
       return maskFiles(files).then(function (masked) {
         if (!masked) return redispatchDrop(target, transferOf(files), point);
         redispatchDrop(target, masked.data, point);
-        showNotice(Settings.describeFiles(masked.total, masked.names), target, function () {
+        showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
           hideNotice();
           redispatchDrop(target, transferOf(files), point);
         }, 'Attach original');
@@ -586,7 +619,7 @@
       return maskFiles(files).then(function (masked) {
         if (!masked) return redispatchPaste(target, files, text) || blockedPaste(target, files);
         if (!redispatchPaste(target, masked.files, text)) return blockedPaste(target, files);
-        showNotice(Settings.describeFiles(masked.total, masked.names), target, function () {
+        showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
           hideNotice();
           redispatchPaste(target, files, text);
         }, 'Attach original');
@@ -644,7 +677,7 @@
         if (masked) input.files = masked.data.files;
         fireFileEvents(input);
         if (!masked) return false;
-        showNotice(Settings.describeFiles(masked.total, masked.names), input, function () {
+        showMasked(Settings.describeFiles(masked.total, masked.names), input, function () {
           hideNotice();
           input.files = transferOf(files).files;
           fireFileEvents(input);
@@ -941,8 +974,9 @@
     win.addEventListener('resize', scheduleLayout);
     var observer = new win.MutationObserver(onMutations);
     observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
-    ext.storage.onChanged.addListener(function (_changes, area) {
-      if (area === 'local') loadSettings();
+    ext.storage.onChanged.addListener(function (changes, area) {
+      // the rating counter is no setting: its writes reload nothing
+      if (area === 'local' && Object.keys(changes).some(function (k) { return RATING_KEYS.indexOf(k) === -1; })) loadSettings();
     });
     var ready = loadSettings();
 
