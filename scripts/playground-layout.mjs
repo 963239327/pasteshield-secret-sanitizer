@@ -7,7 +7,8 @@
 // tapped and must switch the page to Chinese and set <html lang>, and back (#29); in both languages every text
 // field needs an accessible name that is not its placeholder (#29). The browser extension section must give a Chrome,
 // an Edge and a Firefox visitor exactly one primary button, theirs and first; store links must keep the visitor's
-// utm_campaign, and every link in the section must answer 200 (#98).
+// utm_campaign, and every link in the section must answer 200 (#98). The hero's first primary button is the visitor's
+// browser store on desktop Chrome and Edge, and the VS Code Marketplace on Firefox and phones (#116).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -76,6 +77,23 @@ const USER_AGENTS = {
   edge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
   firefox: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0'
 };
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const HERO_FIRST = {
+  chrome: 'https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde',
+  edge: 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc',
+  firefox: 'https://marketplace.visualstudio.com/items',
+  phone: 'https://marketplace.visualstudio.com/items'
+};
+const heroFirst = () => {
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const first = [...document.querySelectorAll('header .cta-row a.btn-primary')].find(visible);
+  return first ? { href: first.href, text: first.innerText.trim().replace(/\s+/g, ' ') } : null;
+};
+const checkHero = (name, hero, expectName) => {
+  if (!hero || !hero.href.startsWith(HERO_FIRST[name])) failures.push(`${name}: first hero primary button goes to ${hero && hero.href}, expected ${HERO_FIRST[name]}`);
+  else if (expectName && !hero.text.includes(expectName)) failures.push(`${name}: hero browser button reads "${hero.text}", expected ${expectName}`);
+  else if (new URL(hero.href).searchParams.get('utm_campaign') !== 'pasteshield-ph') failures.push(`${name}: hero button drops utm_campaign: ${hero.href}`);
+};
 const links = new Set();
 const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 const failures = [];
@@ -121,6 +139,7 @@ try {
     tagged.searchParams.set('utm_source', 'producthunt');
     tagged.searchParams.set('utm_campaign', PH);
     await page.goto(tagged.href, { waitUntil: 'load' });
+    checkHero(name, await page.evaluate(heroFirst), { chrome: 'Chrome', edge: 'Edge' }[name]);
     const s = await page.evaluate(() => {
       const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
       const buttons = [...document.querySelectorAll('#browserExtCta a[data-browser]')];
@@ -139,6 +158,14 @@ try {
     s.links.forEach((href) => links.add(href));
     await context.close();
   }
+  {
+    const context = await browser.newContext({ userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await context.route(/umami|google-analytics|googletagmanager|gameanalytics|\/api\/send/, (route) => route.abort());
+    const page = await context.newPage();
+    await page.goto(url + (url.includes('?') ? '&' : '?') + 'utm_source=producthunt&utm_campaign=pasteshield-ph', { waitUntil: 'load' });
+    checkHero('phone', await page.evaluate(heroFirst));
+    await context.close();
+  }
 } finally {
   await browser.close();
 }
@@ -153,4 +180,4 @@ if (failures.length) {
   console.error(`❌ playground layout: ${failures.length} problem(s) on ${url}\n  ` + failures.join('\n  '));
   process.exit(1);
 }
-console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese; the browser extension section gives Chrome, Edge and Firefox one primary button each and its ${links.size} links answer 200 (${url})`);
+console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese; the hero and the browser extension section give Chrome, Edge, Firefox and phones their own first button and its ${links.size} links answer 200 (${url})`);

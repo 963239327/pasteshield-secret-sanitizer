@@ -20,6 +20,7 @@
 - **Description (256 of 260 chars; Product Hunt strips `<…>`, so no placeholder example):** `PasteShield swaps API keys, tokens and passwords for numbered placeholders before code reaches ChatGPT, Claude or Cursor, then restores the real values in the reply, on your machine. VS Code, Chrome, Edge, CLI, MCP, agent hooks. Free MIT core; Pro $9 once.`
 - **Launch tags (3):** `Developer Tools`, `Privacy`, `Artificial Intelligence`
 - **Pricing:** Free options (free MIT core, optional one-time Pro).
+- **Launch offer (#115):** Gumroad offer code `PRODUCTHUNT`, 40 % off Pro Solo and Team, valid 2026-12-23 to 2027-01-04 23:59 PT (set as the code's `expires_at`, so it stops on its own; read back signed out at `https://stardustdemo.gumroad.com/l/pasteshield-pro/PRODUCTHUNT`). List prices stay $9 / $29. Link: `https://stardustdemo.gumroad.com/l/pasteshield-pro/PRODUCTHUNT?utm_source=producthunt&utm_medium=launch&utm_campaign=pasteshield-ph`. On 2027-01-05 remove the offer line from the first comment and this sheet, then grep the live surfaces for `PRODUCTHUNT`.
 - **Thumbnail:** `assets/icon-512.png`
 - **Gallery (in this order):**
   1. `assets/demo-sanitize-restore.png`
@@ -38,6 +39,8 @@
   > - npx pasteshield (CLI), a local MCP server, and hooks for Claude Code, Cursor, Copilot CLI and Gemini CLI that mask what agents read.
   >
   > The core is free and MIT-licensed. Pro is $9 once ($29 for a team) for your own rules and company domains, multi-file context packs and audit reports.
+  >
+  > Product Hunt week: Pro is 40 % off with the code PRODUCTHUNT until Jan 4 ([Gumroad](https://stardustdemo.gumroad.com/l/pasteshield-pro/PRODUCTHUNT?utm_source=producthunt&utm_medium=launch&utm_campaign=pasteshield-ph)).
   >
   > What secrets do you worry about most when you paste into an AI?
 - **Ready replies for launch day (owner):**
