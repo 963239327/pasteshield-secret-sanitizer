@@ -2,6 +2,15 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.21] - 2026-12-22
+
+### Added
+- **Team: administrators can set and lock the browser extension's settings** and install a Team licence for everyone through Chrome, Edge or Firefox enterprise policy; locked settings show as managed, and turning off Paste original keeps every secret masked ([#109](https://github.com/963239327/pasteshield-secret-sanitizer/issues/109))
+- **A one-time rating request** (browser extension): after your 5th masked paste, PasteShield asks once whether you would rate it in your browser's store; only a count is stored ([#108](https://github.com/963239327/pasteshield-secret-sanitizer/issues/108))
+
+### Changed
+- **Easier to find in the browser stores**: the extension is now called "PasteShield: Mask API Keys & Secrets in ChatGPT & AI Chats" and is listed under Privacy & Security on Chrome ([#107](https://github.com/963239327/pasteshield-secret-sanitizer/issues/107))
+
 ## [1.2.20] - 2026-12-21
 
 ### Fixed

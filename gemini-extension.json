@@ -1,6 +1,6 @@
 {
   "name": "pasteshield",
-  "version": "1.2.20",
+  "version": "1.2.21",
   "description": "Masks API keys, tokens and passwords in what Gemini reads and restores them in the files it writes, plus an MCP server to mask snippets. Local, reversible, zero dependencies.",
   "mcpServers": {
     "pasteshield": {
