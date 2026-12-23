@@ -816,13 +816,18 @@ test.describe('Agent plugin manifests (#73 Gemini CLI, #74 Agent Plugins, #75 Cu
     var openai = plugin.extensions['com.openai'];
     assert.deepEqual(Object.keys(openai).sort(), ['hooks', 'interface']);
     var ui = openai.interface;
-    ['displayName', 'shortDescription', 'composerIcon'].forEach(function (k) { assert.ok(typeof ui[k] === 'string' && ui[k].trim(), k); });
+    ['displayName', 'shortDescription', 'category', 'composerIcon', 'logo'].forEach(function (k) { assert.ok(typeof ui[k] === 'string' && ui[k].trim(), k); });
     assert.equal(ui.longDescription, plugin.description);
     assert.equal(ui.developerName, plugin.author.name);
     assert.equal(ui.websiteURL, plugin.homepage);
+    assert.deepEqual(ui.capabilities, ['Read', 'Write']);
+    ['privacyPolicyURL', 'termsOfServiceURL'].forEach(function (k) { assert.match(ui[k], /^https:\/\//, k); });
     assert.match(ui.composerIcon, /^\.\/assets\/[^/]+\.svg$/);
     var icon = fs.statSync(path.join(h.ROOT, ui.composerIcon));
     assert.ok(icon.isFile() && icon.size < 50 * 1024, 'composerIcon is a file under 50 KB');
+    // Catalog scanners score a declared interface as incomplete unless every asset exists.
+    [ui.logo].concat(ui.screenshots).forEach(function (p) { assert.match(p, /^\.\//); assert.ok(fs.statSync(path.join(h.ROOT, p)).isFile(), p); });
+    assert.ok(ui.screenshots.length > 0);
   });
 
   test('Cursor: the plugin points at its own hooks and MCP files, and every path it names exists', function () {
