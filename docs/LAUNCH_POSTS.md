@@ -10,6 +10,7 @@
 
 > **Scheduled for Monday 2026-12-28, 12:01 AM PST** (owner chose option A on #92, 2026-12-17; agents build the draft and schedule it on the owner's account `@icodewoods`, edited in the isolated Chrome). It is on the homepage for 24 hours. Launch-day replies come only from the owner (`playbooks/channels/launch-sites.md`); the owner-ask on #92 gives the reply windows. The social run shares the Product Hunt link on Bluesky and Threads that day (campaign `pasteshield-producthunt`).
 > - Before 2026-12-27: re-read the store versions and the Pro price; if v1.2.17 is live on the Edge store, the description may add "card numbers and IBANs" (#90) and "your own AI sites" (#89).
+> - Before 2026-12-27: re-read `_esbAllowlist` in Chrome's update check for `ijnbemfmajeojenchanlfcjkgoaidnde` (`curl -s 'https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion=131.0&acceptformat=crx3&x=id%3Dijnbemfmajeojenchanlfcjkgoaidnde%26uc'`); if it is `true`, drop the "Proceed with caution" reply below and the landing page's note under the Chrome button (#112).
 > - Traps: change the description only in the draft editor, never on the first "Introduce the product" step (its WebSocket fails in the isolated Chrome and locks that form). The first comment is a TipTap editor (set it through the element's `editor` instance). Read fields as `input[name=…]`/`textarea[name=…]`. Clicking a day in the Reschedule picker reschedules at once, with no confirm step.
 
 - **Draft:** ID 1368460, edit at `https://www.producthunt.com/posts/pasteshield/edit`; read back after a reload on 2026-12-17: all 7 required items done, "Scheduled · December 28th, 2026 12:01 AM PST".
@@ -39,3 +40,5 @@
   > The core is free and MIT-licensed. Pro is $9 once ($29 for a team) for your own rules and company domains, multi-file context packs and audit reports.
   >
   > What secrets do you worry about most when you paste into an AI?
+- **Ready replies for launch day (owner):**
+  - *Chrome says "Proceed with caution"?* Chrome's Enhanced Safe Browsing shows it for publishers new to the Chrome Web Store until Google trusts them, which Google says generally takes a few months and cannot be sped up ([Google help](https://support.google.com/chrome/answer/2664769)). It is not a malware finding; Edge Add-ons shows no such notice, and the extension runs locally with no telemetry. Never promise a date (#112).
