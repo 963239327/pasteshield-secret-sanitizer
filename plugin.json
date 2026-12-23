@@ -21,7 +21,16 @@
   ],
   "extensions": {
     "com.openai": {
-      "hooks": "./com.openai/hooks/hooks.json"
+      "hooks": "./com.openai/hooks/hooks.json",
+      "interface": {
+        "displayName": "PasteShield",
+        "shortDescription": "Mask API keys and .env secrets in what the agent reads; restore them in what it writes.",
+        "longDescription": "Masks API keys, .env secrets and tokens in what the agent reads and restores them in the files it writes, with Copilot CLI and Codex hooks and a local MCP server. Reversible, zero dependencies.",
+        "developerName": "CraftLeaf Studio",
+        "websiteURL": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
+        "privacyPolicyURL": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html",
+        "composerIcon": "./assets/icon.svg"
+      }
     }
   }
 }

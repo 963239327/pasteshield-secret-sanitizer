@@ -811,6 +811,20 @@ test.describe('Agent plugin manifests (#73 Gemini CLI, #74 Agent Plugins, #75 Cu
     assert.match(out.reason, /^TOKEN=<GITHUB_TOKEN_1>/);
   });
 
+  test('Codex: the inline com.openai object carries hooks and the interface plugin catalogs require (#111)', function () {
+    var plugin = readJson('plugin.json');
+    var openai = plugin.extensions['com.openai'];
+    assert.deepEqual(Object.keys(openai).sort(), ['hooks', 'interface']);
+    var ui = openai.interface;
+    ['displayName', 'shortDescription', 'composerIcon'].forEach(function (k) { assert.ok(typeof ui[k] === 'string' && ui[k].trim(), k); });
+    assert.equal(ui.longDescription, plugin.description);
+    assert.equal(ui.developerName, plugin.author.name);
+    assert.equal(ui.websiteURL, plugin.homepage);
+    assert.match(ui.composerIcon, /^\.\/assets\/[^/]+\.svg$/);
+    var icon = fs.statSync(path.join(h.ROOT, ui.composerIcon));
+    assert.ok(icon.isFile() && icon.size < 50 * 1024, 'composerIcon is a file under 50 KB');
+  });
+
   test('Cursor: the plugin points at its own hooks and MCP files, and every path it names exists', function () {
     var plugin = readJson('.cursor-plugin/plugin.json');
     assert.equal(plugin.name, 'pasteshield');
