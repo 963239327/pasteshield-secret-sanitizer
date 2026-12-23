@@ -1,17 +1,17 @@
 {
   "firefox": {
     "sent": {
-      "version": "1.2.20",
-      "sha256": "21ae60cdc4f0a77dc0b976d83c28eb80e8d2dba1553b64c277b2f983c15b1662",
-      "date": "2026-12-21"
+      "version": "1.2.21",
+      "sha256": "56f2e57bea7dfad30512e9ffee4a07521ef3eb96b88044b699996a4f18d6cb29",
+      "date": "2026-12-23"
     }
   },
   "edge": {
     "product": "0c6160c1-28b2-4875-bcbf-1e82cf383850",
     "sent": {
-      "version": "1.2.20",
-      "sha256": "9e83c8446f5de9651986114b0062fc5cf6a5fdc1c3adadc31db14a23a9e235c0",
-      "date": "2026-12-21"
+      "version": "1.2.21",
+      "sha256": "1649d2b820c5a1c47d2c38b41b4196ce1ff09b18104ec17b02eb57d980693384",
+      "date": "2026-12-23"
     }
   },
   "chrome": {
