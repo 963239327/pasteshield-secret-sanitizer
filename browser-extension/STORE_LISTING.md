@@ -63,8 +63,8 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
 - Chrome Web Store: item `ijnbemfmajeojenchanlfcjkgoaidnde` (publisher CraftLeaf Studio); 1.2.18 submitted on 2026-12-20
   after CleanPrint's item was unpublished to free the second publish slot (#99), **live** by 2026-12-21 09:20 PT:
   https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde. Updates go through the API
-  (`npm run release:stores -- --store=chrome`). Category: **Privacy & Security** (#107; the dashboard still says Developer
-  Tools until the owner's next Chrome login sitting, where only the dashboard can change it), English (US), paid in-app features, public in
+  (`npm run release:stores -- --store=chrome`). Category: **Privacy & Security** (#107; set in the dashboard 2026-12-23, #110:
+  the API cannot change it), English (US), paid in-app features, public in
   all regions (verified trader). Homepage `…/extensions/pasteshield/?ref=cws`; small tile `store/promo-small-440x280.jpg`.
 - Edge Add-ons: product `0c6160c1-28b2-4875-bcbf-1e82cf383850`, Store ID `0RDCKBP9V3DZ`, CRX ID
   `ffeejigoapcghpmgmenjmkgomhljignc`; 1.2.13 submitted on 2026-12-14, **live** by 2026-12-15 03:50 PT (public product
@@ -108,7 +108,7 @@ Masks secrets (API keys, access tokens, passwords, database URLs, private keys) 
 <!-- /cws-edge-single-purpose -->
 
 <!-- cws-edge-storage-justification -->
-Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns, the user's own AI sites) , if the user enters one, the Pro licence key, and a count of masked pastes (a number only, for a one-time rating link), in extension storage on this device. Nothing is synced or sent anywhere.
+Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns, the user's own AI sites), the Pro licence key if the user enters one, and a count of masked pastes (a number only, for a one-time rating link), in extension storage on this device. Nothing is synced or sent anywhere.
 <!-- /cws-edge-storage-justification -->
 
 <!-- cws-edge-scripting-justification -->
