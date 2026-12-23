@@ -511,3 +511,44 @@ try {
   fs.rmSync(extDir, { recursive: true, force: true });
   fs.rmSync(filesDir, { recursive: true, force: true });
 }
+
+// #119: an AI chat tab that was open before the install masks the first paste without a reload. The shipped package
+// (no test host access) is installed through CDP after the tab has loaded, so only the install-time injection covers it.
+const lateDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-e2e-late-'));
+let late;
+try {
+  late = await chromium.launchPersistentContext(lateDataDir, {
+    headless: false,
+    ignoreDefaultArgs: ['--disable-extensions'],
+    args: ['--headless=new', '--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND', '--enable-unsafe-extension-debugging'],
+    permissions: ['clipboard-read', 'clipboard-write']
+  });
+  const [openUrl, openHtml] = Object.entries(FIXTURES)[0];
+  await late.route(openUrl, (route) => route.fulfill({ contentType: 'text/html', body: openHtml }));
+  const tab = await late.newPage();
+  const tabErrors = [];
+  tab.on('pageerror', (e) => tabErrors.push(e.message));
+  await tab.goto(openUrl);
+  assert.equal(await tab.evaluate(() => /\[native code\]/.test(String(Clipboard.prototype.writeText))), true, 'nothing runs in the tab before the install');
+  const cdp = await late.browser().newBrowserCDPSession();
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: chromiumBuild.dir });
+  const welcomeUrl = `chrome-extension://${id}/options.html`;
+  for (let i = 0; i < 100 && !late.pages().some((p) => p.url() === welcomeUrl); i += 1) await new Promise((r) => setTimeout(r, 100));
+  const welcome = late.pages().find((p) => p.url() === welcomeUrl);
+  assert.ok(welcome, 'the install opens the welcome page');
+  await welcome.getByRole('status').filter({ hasText: 'Your open AI chat tabs are protected now.' }).waitFor({ timeout: 5000 });
+  await tab.bringToFront();
+  await pasteFromClipboard(tab, ENV);
+  await tab.waitForFunction(() => {
+    const el = document.querySelector('[data-editor]');
+    return (el.value || el.textContent).includes('<OPENAI_KEY_1>');
+  }, null, { timeout: 5000 });
+  const text = await editorText(tab);
+  assert.ok(!text.includes(SECRET) && !text.includes('<OPENAI_KEY_2>'), `the first paste is masked once: ${JSON.stringify(text)}`);
+  assert.equal(await tab.evaluate(() => /\[native code\]/.test(String(Clipboard.prototype.writeText))), false, 'the page-world copy script runs');
+  assert.deepEqual(tabErrors, [], 'no page errors in the open tab');
+  console.log('✓ a chat tab open before the install is protected at once, and the welcome page says so (#119)');
+} finally {
+  if (late) await late.close();
+  fs.rmSync(lateDataDir, { recursive: true, force: true });
+}

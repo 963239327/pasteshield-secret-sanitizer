@@ -1028,11 +1028,15 @@
     };
   }
 
+  var running = root.PasteShieldContent;
   var api = { start: start, editableFrom: editableFrom, GUMROAD_MESSAGE: GUMROAD_MESSAGE };
   root.PasteShieldContent = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  /* node:coverage ignore next 10 */ // runs only as a real content script; the e2e loads it in Chromium
+  /* node:coverage ignore next 13 */ // runs only as a real content script; the e2e loads it in Chromium
+  } else if (running && running.instance) {
+    // injected into a tab that already runs it (install-time injection racing the manifest's, #119): one set of handlers
+    root.PasteShieldContent = running;
   } else {
     // Firefox content scripts share their sandbox global, not `window`: read the engine from globalThis
     root.PasteShieldContent.instance = start({

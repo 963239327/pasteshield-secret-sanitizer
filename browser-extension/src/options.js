@@ -23,6 +23,22 @@
     denied: 'The browser did not give PasteShield access to this site, so nothing was added.',
     failed: 'The browser could not set PasteShield up on this site. Remove it and add it again.'
   };
+  // the welcome line after an install (#119), from the background worker's injection into the chat tabs already open
+  var OPEN_TABS = {
+    protected: 'Your open AI chat tabs are protected now.',
+    failed: 'Reload AI chat tabs that were open before you installed PasteShield.'
+  };
+
+  /** Shows the install result once: the key is removed, so later visits to the settings page say nothing. */
+  function showOpenTabs(ext, el) {
+    return ext.storage.session.get('openTabs').then(function (r) {
+      var t = r.openTabs;
+      if (!t || !(t.failed || t.protected)) return '';
+      el.textContent = t.failed ? OPEN_TABS.failed : OPEN_TABS.protected;
+      el.hidden = false;
+      return ext.storage.session.remove('openTabs').then(function () { return el.textContent; });
+    }).catch(function () { return ''; });
+  }
 
   function init(env) {
     var doc = env.document;
@@ -251,10 +267,12 @@
       else if (s.licenseKey) say('A licence key is saved. Click Activate to check it again.', '');
       return syncSites().then(function () { return s; });
     });
-    return { ready: ready, activate: activate, removeKey: removeKey, save: save, collect: collect, addSite: addSite, removeSite: removeSite };
+    var openTabs = showOpenTabs(ext, $('open-tabs'));
+    return { ready: ready, openTabs: openTabs, activate: activate, removeKey: removeKey, save: save, collect: collect, addSite: addSite,
+      removeSite: removeSite };
   }
 
-  var api = { init: init, REASONS: REASONS, SITE_REASONS: SITE_REASONS };
+  var api = { init: init, REASONS: REASONS, SITE_REASONS: SITE_REASONS, OPEN_TABS: OPEN_TABS };
   root.PasteShieldOptions = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

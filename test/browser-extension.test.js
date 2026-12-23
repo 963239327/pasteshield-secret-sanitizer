@@ -18,6 +18,7 @@ var Content = require('../browser-extension/src/content.js');
 var Background = require('../browser-extension/src/background.js');
 var Options = require('../browser-extension/src/options.js');
 var Sites = require('../browser-extension/src/custom-sites.js');
+var MANIFEST = require('../browser-extension/manifest.json');
 
 var KEYS = gumroad.KEYS;
 var ENV_TEXT = 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nDEBUG=true';
@@ -26,16 +27,23 @@ var OPTIONS_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension
 var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
 /** A WebExtension namespace with in-memory storage. `opts.firefox` adds browser_specific_settings;
- * `opts.managed` is an administrator's policy (#109), `opts.managedFails` a browser that rejects reading it. */
+ * `opts.managed` is an administrator's policy (#109), `opts.managedFails` a browser that rejects reading it.
+ * Open tabs (#119): `opts.tabs` are the chat tabs the query finds, `opts.refuse` tab ids that refuse injection,
+ * `opts.tabsFail` / `opts.sessionFails` browsers whose tabs query or session storage rejects. */
 function fakeExt(initial, opts) {
   opts = opts || {};
   var store = Object.assign({}, initial);
+  var session = Object.assign({}, opts.session);
+  var sessionCall = function (fn) { return opts.sessionFails ? Promise.reject(new Error('no session storage')) : Promise.resolve(fn()); };
   var changed = [];
   // host permissions the browser grants (#89); `opts.grantSites: false` makes the user decline
   var granted = new Set(opts.granted || []);
   var ext = {
     store: store,
+    session: session,
     opened: 0,
+    queried: [],
+    injected: [],
     granted: granted,
     requested: [],
     registered: [],
@@ -49,11 +57,26 @@ function fakeExt(initial, opts) {
           return Promise.resolve();
         }
       },
+      session: {
+        get: function (k) { return sessionCall(function () { return k in session ? { [k]: session[k] } : {}; }); },
+        set: function (v) { return sessionCall(function () { Object.assign(session, v); }); },
+        remove: function (k) { return sessionCall(function () { delete session[k]; }); }
+      },
       onChanged: { addListener: function (l) { changed.push(l); } }
+    },
+    tabs: {
+      query: function (q) {
+        ext.queried.push(q);
+        return opts.tabsFail ? Promise.reject(new Error('tabs unavailable')) : Promise.resolve(opts.tabs || []);
+      }
     },
     runtime: {
       id: opts.id,
-      getManifest: function () { return opts.firefox ? { browser_specific_settings: { gecko: {} } } : {}; },
+      getManifest: function () {
+        var m = { content_scripts: MANIFEST.content_scripts };
+        if (opts.firefox) m.browser_specific_settings = { gecko: {} };
+        return m;
+      },
       openOptionsPage: function () { ext.opened += 1; },
       onMessage: { addListener: function (l) { ext.listeners.message.push(l); } },
       onInstalled: { addListener: function (l) { ext.listeners.installed.push(l); } },
@@ -96,6 +119,11 @@ function fakeExt(initial, opts) {
       registerContentScripts: function (list) {
         ext.registered = ext.registered.concat(list);
         return Promise.resolve();
+      },
+      executeScript: function (inj) {
+        if ((opts.refuse || []).indexOf(inj.target.tabId) !== -1) return Promise.reject(new Error('Cannot access contents of the page'));
+        ext.injected.push([inj.target.tabId, inj.world || 'ISOLATED', inj.files]);
+        return Promise.resolve([{ result: null }]);
       }
     },
     fireStorage: function (area) { changed.forEach(function (l) { l({}, area); }); }
@@ -699,14 +727,54 @@ test('background: relays only the Gumroad check, with Firefox consent', async fu
 test('background: first install and the toolbar button open the settings page', async function () {
   var ext = fakeExt({});
   Background.register(ext, gumroad.createFakeGumroad().fetch);
-  ext.listeners.installed[0]({ reason: 'update' });
+  assert.equal(await ext.listeners.installed[0]({ reason: 'update' }), false);
   assert.equal(ext.opened, 0);
-  ext.listeners.installed[0]({ reason: 'install' });
+  assert.deepEqual(ext.queried, [], 'an update injects nothing');
+  assert.equal(await ext.listeners.installed[0]({ reason: 'install' }), true);
   ext.listeners.clicked[0]();
   assert.equal(ext.opened, 2);
   var reply;
   assert.equal(ext.listeners.message[0]({ type: Background.MESSAGE }, {}, function (r) { reply = r; }), false);
   assert.deepEqual(reply, { error: 'refused' });
+});
+
+test('background: first install protects the AI chat tabs already open, then opens the welcome page (#119)', async function () {
+  var ext = fakeExt({}, { tabs: [{ id: 1 }, { id: 2 }, { id: 3 }], refuse: [3] });
+  assert.equal(await Background.onInstalled(ext, { reason: 'install' }), true);
+  assert.deepEqual(ext.queried, [{ url: MANIFEST.content_scripts[0].matches }]);
+  var isolated = ['sanitizer-core.js', 'settings.js', 'content.js'];
+  assert.deepEqual(ext.injected, [[1, 'MAIN', ['page-clipboard.js']], [2, 'MAIN', ['page-clipboard.js']],
+    [1, 'ISOLATED', isolated], [2, 'ISOLATED', isolated]], 'the page-world script first, as at document_start; nothing into a refusing tab');
+  assert.deepEqual(ext.session.openTabs, { protected: 2, failed: 1 });
+  assert.equal(ext.opened, 1);
+
+  var none = fakeExt({});
+  assert.deepEqual(await Background.protectOpenTabs(none), { protected: 0, failed: 0 });
+  assert.deepEqual(await Background.protectOpenTabs(fakeExt({}, { tabsFail: true })), { protected: 0, failed: 1 },
+    'tabs it cannot list may be unprotected: the welcome page asks for a reload');
+  var noSession = fakeExt({}, { tabs: [{ id: 4 }], sessionFails: true });
+  assert.equal(await Background.onInstalled(noSession, { reason: 'install' }), true, 'no session storage still opens the welcome page');
+  assert.deepEqual(noSession.injected.map(function (i) { return i[0]; }), [4, 4]);
+});
+
+test('options: the welcome page says once whether the chat tabs open at install are protected (#119)', async function () {
+  var ok = await startOptions({}, { session: { openTabs: { protected: 2, failed: 0 } } });
+  assert.equal(await ok.ui.openTabs, Options.OPEN_TABS.protected);
+  assert.equal(ok.$('open-tabs').hidden, false);
+  assert.equal(ok.$('open-tabs').getAttribute('role'), 'status');
+  assert.deepEqual(ok.ext.session, {}, 'shown once');
+  await ok.win.happyDOM.close();
+
+  var some = await startOptions({}, { session: { openTabs: { protected: 1, failed: 1 } } });
+  assert.equal(await some.ui.openTabs, Options.OPEN_TABS.failed);
+  await some.win.happyDOM.close();
+
+  for (var opts of [{}, { session: { openTabs: { protected: 0, failed: 0 } } }, { sessionFails: true }]) {
+    var quiet = await startOptions({}, opts);
+    assert.equal(await quiet.ui.openTabs, '');
+    assert.equal(quiet.$('open-tabs').hidden, true);
+    await quiet.win.happyDOM.close();
+  }
 });
 
 async function startOptions(stored, opts) {
