@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*',
   'https://copilot.microsoft.com/*', 'https://copilot.com/*', 'https://www.perplexity.ai/*', 'https://chat.deepseek.com/*', 'https://grok.com/*', 'https://chat.mistral.ai/*'];
-export const HOST_PERMISSIONS = ['https://api.gumroad.com/*'];
+// the chat hosts let the install reach tabs that were already open (#119); the install warning is unchanged
+export const HOST_PERMISSIONS = ['https://api.gumroad.com/*', ...CHAT_MATCHES];
 // asked for one site at a time from the options page, never at install (#89)
 export const OPTIONAL_HOST_PERMISSIONS = ['https://*/*', 'http://*/*'];
 export const PERMISSIONS = ['storage', 'scripting'];

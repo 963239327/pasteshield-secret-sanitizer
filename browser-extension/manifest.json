@@ -16,7 +16,17 @@
   "storage": {
     "managed_schema": "managed_schema.json"
   },
-  "host_permissions": ["https://api.gumroad.com/*"],
+  "host_permissions": ["https://api.gumroad.com/*",
+    "https://chatgpt.com/*",
+    "https://chat.openai.com/*",
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://copilot.microsoft.com/*",
+    "https://copilot.com/*",
+    "https://www.perplexity.ai/*",
+    "https://chat.deepseek.com/*",
+    "https://grok.com/*",
+    "https://chat.mistral.ai/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js"
