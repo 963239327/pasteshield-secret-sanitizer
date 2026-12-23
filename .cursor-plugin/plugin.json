@@ -1,6 +1,6 @@
 {
   "name": "pasteshield",
-  "version": "1.2.21",
+  "version": "1.2.22",
   "description": "Stops Cursor prompts that contain API keys, tokens or passwords, keeps files with secrets from the agent, and adds a local MCP server that masks them into reversible placeholders. Zero dependencies.",
   "author": {
     "name": "CraftLeaf Studio"

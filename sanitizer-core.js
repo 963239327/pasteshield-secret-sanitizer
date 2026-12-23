@@ -1449,7 +1449,7 @@
   }
 
   var PasteShieldCore = {
-    VERSION: '1.2.21',
+    VERSION: '1.2.22',
     ALLOWED_PREFIXES: ALLOWED_PREFIXES,
     CATEGORY_SEVERITY: CATEGORY_SEVERITY,
     normalizeLicenseKey: normalizeLicenseKey,

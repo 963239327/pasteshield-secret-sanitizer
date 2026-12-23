@@ -2,6 +2,12 @@
 
 All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
 
+## [1.2.22] - 2026-12-23
+
+### Fixed
+- **AI chat tabs that are already open when you install are protected at once** (browser extension): PasteShield now starts in ChatGPT, Claude and the other supported chat tabs you have open, so you no longer need to reload them; the welcome page says so, or asks you to reload a tab it could not reach. Chrome and Edge list the chat sites as host access for this ([#119](https://github.com/963239327/pasteshield-secret-sanitizer/issues/119))
+- VS Code extension, CLI and MCP server: version bump only, no changes.
+
 ## [1.2.21] - 2026-12-22
 
 ### Added
