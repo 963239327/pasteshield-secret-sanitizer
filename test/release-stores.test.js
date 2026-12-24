@@ -132,6 +132,26 @@ test('release-stores: the hash ignores the version; notes fill in the version', 
   assert.ok(rs.notesFor(listing.replace('cws-test-instructions (500 characters max)', 'cws-test-instructions'), 'cws-test-instructions', VERSION).length <= 500);
 });
 
+test('release-stores: reviewer texts name every manifest permission and the install-time injection into open chat tabs (#124)', async function () {
+  var rs = await load();
+  var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
+  var manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension', 'manifest.json'), 'utf8'));
+  var background = fs.readFileSync(path.join(ROOT, 'browser-extension', 'src', 'background.js'), 'utf8');
+  assert.match(background, /scripting\.executeScript/);
+  ['amo-reviewer-notes', 'edge-certification-notes'].forEach(function (k) {
+    var text = rs.notesFor(listing, k, VERSION);
+    manifest.permissions.forEach(function (p) { assert.match(text, new RegExp('\\b' + p + '\\b'), k + ': ' + p); });
+    assert.match(text, /api\.gumroad\.com for the licence check/, k);
+    assert.match(text, /content-script matches and host permissions/, k);
+    assert.match(text, /scripting\.executeScript/, k);
+    assert.doesNotMatch(text, /nothing is requested at install/, k);
+  });
+  var scripting = rs.notesFor(listing, 'cws-edge-scripting-justification', VERSION);
+  assert.match(scripting, /Every user, once at install: .*scripting\.executeScript/);
+  assert.match(scripting, /Pro only: .*scripting\.registerContentScripts/);
+  assert.match(rs.notesFor(listing, 'cws-edge-host-justification', VERSION), /host permissions, used once at install/);
+});
+
 test('release-stores: refuses unknown stores, missing or stale zips and a changed package under a sent version', async function () {
   var rs = await load();
   var root = await setup({ firefox: null });
