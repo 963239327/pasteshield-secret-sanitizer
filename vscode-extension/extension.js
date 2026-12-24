@@ -20,6 +20,10 @@ var GLOBAL_RESTORE_COUNT_KEY = 'pasteshield.successfulRestores';
 var GLOBAL_RATING_ASK_AT_KEY = 'pasteshield.ratingAskAt';
 var RATING_FIRST_ASK = 3;
 var RATING_LATER_GAP = 20;
+// Masking users who never restore are asked too, at 5 protected secrets but not on the install day (#121).
+var GLOBAL_RATING_MASK_AT_KEY = 'pasteshield.ratingMaskAskAt';
+var GLOBAL_FIRST_SEEN_KEY = 'pasteshield.firstSeenDay';
+var RATING_MASK_FIRST_ASK = 5;
 // Fake values in real key shapes; split so secret scanners don't flag this file.
 var SAMPLE_ENV = [
   '# PasteShield sample: every value below is fake. Select all, copy, then press Cmd+Shift+Alt+V (Ctrl+Shift+Alt+V).',
@@ -314,7 +318,10 @@ function activate(context) {
     var nextTotal = prevTotal + redactedNow;
     await context.globalState.update(GLOBAL_PROTECTED_COUNT_KEY, nextTotal);
     updateStatusBar();
+    if (await maybeAskForRatingAfterMasking(nextTotal)) return true;
     if (otherPromptShown('milestone') || vault.isPro() || context.globalState.get(GLOBAL_LICENSE_KEY, '')) return false;
+    // The Pro offer never comes before the rating ask (#121).
+    if (ratingPromptOn() && context.globalState.get(GLOBAL_RATING_ASK_AT_KEY) === undefined) return false;
 
     var lastMilestone = Number(context.globalState.get(GLOBAL_MILESTONE_SHOWN_KEY, 0)) || 0;
     var targetMilestone = 0;
@@ -343,28 +350,55 @@ function activate(context) {
     return true;
   }
 
-  // After the user has seen Restore work, ask once for a store rating (#38). State stays in globalState: no telemetry.
-  async function maybeAskForRating() {
-    var restores = (Number(context.globalState.get(GLOBAL_RESTORE_COUNT_KEY, 0)) || 0) + 1;
-    await context.globalState.update(GLOBAL_RESTORE_COUNT_KEY, restores);
-    var askAt = Number(context.globalState.get(GLOBAL_RATING_ASK_AT_KEY, RATING_FIRST_ASK));
-    if (!askAt || restores < askAt || otherPromptShown('rating')) return;
-    if (!vscode.workspace.getConfiguration('pasteshield').get('ratingPrompt', true)) return;
-    promptsShown.rating = true;
+  function ratingPromptOn() {
+    return vscode.workspace.getConfiguration('pasteshield').get('ratingPrompt', true);
+  }
+
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+
+  // Ask once for a store rating (#38, #121); Later re-arms both triggers once. State stays in globalState: no telemetry.
+  async function askForRating() {
+    var firstAsk = context.globalState.get(GLOBAL_RATING_ASK_AT_KEY) === undefined;
+    var restores = Number(context.globalState.get(GLOBAL_RESTORE_COUNT_KEY, 0));
     var total = Number(context.globalState.get(GLOBAL_PROTECTED_COUNT_KEY, 0));
+    promptsShown.rating = true;
     var pick = await vscode.window.showInformationMessage(
       'PasteShield has protected ' + total + ' secrets for you. A rating helps other developers find it.',
       'Rate',
       'Later',
       'Never'
     );
-    // Later (or closing the note) asks once more after 20 more restores; a second Later ends it.
-    var later = pick !== 'Rate' && pick !== 'Never' && askAt === RATING_FIRST_ASK;
+    // Later (or closing the note) asks once more after 20 more restores or protected secrets; a second Later ends it.
+    var later = pick !== 'Rate' && pick !== 'Never' && firstAsk;
     await context.globalState.update(GLOBAL_RATING_ASK_AT_KEY, later ? restores + RATING_LATER_GAP : 0);
+    await context.globalState.update(GLOBAL_RATING_MASK_AT_KEY, later ? total + RATING_LATER_GAP : 0);
     if (pick === 'Rate') {
       var fromMarketplace = /^vscode(-insiders)?$/.test(vscode.env.uriScheme || '');
       await vscode.env.openExternal(vscode.Uri.parse(fromMarketplace ? MARKETPLACE_RATING_URL : OPEN_VSX_RATING_URL));
     }
+    return true;
+  }
+
+  // After the user has seen Restore work (the 3rd successful restore).
+  async function maybeAskForRating() {
+    var restores = (Number(context.globalState.get(GLOBAL_RESTORE_COUNT_KEY, 0)) || 0) + 1;
+    await context.globalState.update(GLOBAL_RESTORE_COUNT_KEY, restores);
+    var askAt = Number(context.globalState.get(GLOBAL_RATING_ASK_AT_KEY, RATING_FIRST_ASK));
+    if (!askAt || restores < askAt || otherPromptShown('rating') || !ratingPromptOn()) return;
+    await askForRating();
+  }
+
+  // After masking: first at 5 protected secrets on a day after the install day. Users who chose Later before
+  // this trigger existed keep only their restore re-ask.
+  async function maybeAskForRatingAfterMasking(total) {
+    var neverAsked = context.globalState.get(GLOBAL_RATING_ASK_AT_KEY) === undefined;
+    var askAt = Number(context.globalState.get(GLOBAL_RATING_MASK_AT_KEY, neverAsked ? RATING_MASK_FIRST_ASK : 0));
+    if (!askAt || total < askAt || otherPromptShown('rating') || !ratingPromptOn()) return false;
+    if (context.globalState.get(GLOBAL_FIRST_SEEN_KEY, today()) === today()) return false;
+    return askForRating();
   }
 
   // After Sanitize Clipboard masks something, tell the user once that the browser extension does it on paste (#88).
@@ -394,6 +428,7 @@ function activate(context) {
     if (picked) await vscode.env.openExternal(vscode.Uri.parse(browserStoreUrl(picked.store, source)));
   });
 
+  if (!context.globalState.get(GLOBAL_FIRST_SEEN_KEY)) context.globalState.update(GLOBAL_FIRST_SEEN_KEY, today());
   updateStatusBar();
   context.subscriptions.push(statusBarItem);
   loadPersistedVault().catch(warnVaultNotSaved);

@@ -15,6 +15,11 @@ var KEYS = gumroad.KEYS;
 var LICENSE_KEY = 'pasteshield.proLicenseKey';
 var COUNT_KEY = 'pasteshield.totalProtectedCount';
 var MILESTONE_KEY = 'pasteshield.lastMilestoneShown';
+var RATING_KEY = 'pasteshield.ratingAskAt';
+var RATING_MASK_KEY = 'pasteshield.ratingMaskAskAt';
+var FIRST_SEEN_KEY = 'pasteshield.firstSeenDay';
+// The rating ask comes before the Pro offer (#121): milestone tests start from a user who was asked already.
+var RATED = { [RATING_KEY]: 0 };
 var SCRATCH = h.scratchDir('extension');
 var SECRET_TEXT = 'key = "' + F.OPENAI_KEY + '"\n';
 var FIVE_SECRETS = [F.OPENAI_KEY, F.AWS_ACCESS_KEY, F.GITHUB_PAT, F.STRIPE_KEY, F.SLACK_TOKEN].join('\n');
@@ -179,7 +184,7 @@ test('the Pro offer: activate a key, buy Pro, buy All-Access, or dismiss', async
 
 test('value milestones: a one-time Pro offer at 10 and 50 protected secrets, never for Pro users', async function () {
   var editor = fv.createEditor(SECRET_TEXT);
-  var app = await start({ editor: editor }, { globalState: { [COUNT_KEY]: 9 } });
+  var app = await start({ editor: editor }, { globalState: Object.assign({ [COUNT_KEY]: 9 }, RATED) });
   app.vscode.answers.info.push('Get Pro Key ($9)');
   await app.vscode.run('pasteshield.copySanitizedSelection');
   assert.match(app.vscode.shown.info[0], /has protected 10 secrets locally/);
@@ -341,7 +346,7 @@ test('sanitize current editor: quiet when notifications are off or a milestone w
   await app.vscode.run('pasteshield.sanitizeCurrentEditor');
   assert.deepEqual(app.vscode.shown.info, []);
 
-  var milestone = await start({ editor: fv.createEditor(SECRET_TEXT) }, { globalState: { [COUNT_KEY]: 9 } });
+  var milestone = await start({ editor: fv.createEditor(SECRET_TEXT) }, { globalState: Object.assign({ [COUNT_KEY]: 9 }, RATED) });
   milestone.vscode.answers.warning.push('Replace');
   await milestone.vscode.run('pasteshield.sanitizeCurrentEditor');
   assert.equal(milestone.vscode.shown.info.length, 1);
@@ -440,8 +445,6 @@ test('restore from clipboard: restores the clipboard first and offers to paste i
 });
 
 var RESTORES_KEY = 'pasteshield.successfulRestores';
-var RATING_KEY = 'pasteshield.ratingAskAt';
-
 /** Answers `pick` to the rating ask and nothing to the other notes of the next `n` dialogs. */
 function answerRating(app, pick, n) {
   for (var i = 0; i < (n || 3); i++) {
@@ -521,7 +524,7 @@ test('rating ask: Rate opens the store the host installs from', async function (
 });
 
 test('rating ask: skipped in a session that showed the Pro milestone; paste & unmask counts', async function () {
-  var app = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 2, [COUNT_KEY]: 9 }, NO_OFFER) });
+  var app = await start(undefined, { globalState: Object.assign({ [RESTORES_KEY]: 2, [COUNT_KEY]: 9, [RATING_KEY]: 3 }, NO_OFFER) });
   var token = await vaultSecret(app);
   assert.equal(app.context.store.get(MILESTONE_KEY), 10);
   await restoreClipboard(app, token);
@@ -536,6 +539,74 @@ test('rating ask: skipped in a session that showed the Pro milestone; paste & un
   await paste.vscode.run('pasteshield.pasteAndRestoreClipboard');
   assert.equal(ratingAsks(paste).length, 1);
   assert.equal(paste.context.store.get(RATING_KEY), 0);
+});
+
+/** A session that started on an earlier day with `count` protected secrets. */
+function dayTwo(count, extra) {
+  return start(extra && extra.setup, { globalState: Object.assign({ [COUNT_KEY]: count, [FIRST_SEEN_KEY]: '2000-1-1' }, NO_OFFER, extra && extra.state) });
+}
+
+/** Masks one secret with Copy Sanitized, keeping the notes it showed. */
+async function maskOne(app) {
+  app.vscode.window.activeTextEditor = fv.createEditor(SECRET_TEXT);
+  await app.vscode.run('pasteshield.copySanitizedSelection');
+}
+
+test('rating ask (#121): masking users are asked at 5 protected secrets, not on the install day, before any Pro offer', async function () {
+  var installDay = await start(undefined, { globalState: Object.assign({ [COUNT_KEY]: 9 }, NO_OFFER) });
+  var firstSeen = installDay.context.store.get(FIRST_SEEN_KEY);
+  assert.match(firstSeen, /^\d{4}-\d{1,2}-\d{1,2}$/);
+  await maskOne(installDay);
+  assert.deepEqual(ratingAsks(installDay), []);
+  assert.equal(installDay.context.store.get(MILESTONE_KEY), undefined);
+  assert.match(installDay.vscode.shown.info[0], /Copied sanitized document/);
+  var again = await start(undefined, { globalState: { [FIRST_SEEN_KEY]: '2000-1-1' } });
+  assert.equal(again.context.store.get(FIRST_SEEN_KEY), '2000-1-1');
+
+  var below = await dayTwo(3);
+  await maskOne(below);
+  assert.deepEqual(ratingAsks(below), []);
+
+  var app = await dayTwo(9);
+  answerRating(app, 'Later');
+  await maskOne(app);
+  assert.deepEqual(ratingAsks(app), ['PasteShield has protected 10 secrets for you. A rating helps other developers find it.']);
+  assert.equal(app.context.store.get(MILESTONE_KEY), undefined);
+  assert.equal(app.context.store.get(RATING_KEY), 20);
+  assert.equal(app.context.store.get(RATING_MASK_KEY), 30);
+  assert.equal(app.vscode.shown.info.length, 1);
+
+  var next = await start(undefined, { globalState: Object.fromEntries(app.context.store) });
+  await maskOne(next);
+  assert.equal(next.context.store.get(MILESTONE_KEY), 10);
+  assert.deepEqual(ratingAsks(next), []);
+
+  var reask = await dayTwo(29, { state: { [RATING_KEY]: 20, [RATING_MASK_KEY]: 30, [MILESTONE_KEY]: 10 } });
+  answerRating(reask, 'Later');
+  await maskOne(reask);
+  assert.equal(ratingAsks(reask).length, 1);
+  assert.equal(reask.context.store.get(RATING_KEY), 0);
+  assert.equal(reask.context.store.get(RATING_MASK_KEY), 0);
+  await maskOne(reask);
+  assert.equal(ratingAsks(reask).length, 1);
+});
+
+test('rating ask (#121): Rate from masking opens the store; the setting off or an earlier Later leaves only the Pro offer', async function () {
+  var rate = await dayTwo(4, { setup: { uriScheme: 'vscode' } });
+  answerRating(rate, 'Rate');
+  await maskOne(rate);
+  assert.match(rate.vscode.shown.external[0], /marketplace\.visualstudio\.com.*#review-details$/);
+  assert.equal(rate.context.store.get(RATING_MASK_KEY), 0);
+
+  var off = await dayTwo(9, { setup: { config: { ratingPrompt: false } } });
+  await maskOne(off);
+  assert.deepEqual(ratingAsks(off), []);
+  assert.equal(off.context.store.get(MILESTONE_KEY), 10);
+
+  var laterBefore = await dayTwo(29, { state: { [RATING_KEY]: 23 } });
+  await maskOne(laterBefore);
+  assert.deepEqual(ratingAsks(laterBefore), []);
+  assert.equal(laterBefore.context.store.get(MILESTONE_KEY), 10);
 });
 
 var BROWSER_KEY = 'pasteshield.browserOffer';
@@ -586,7 +657,7 @@ test('browser offer (#88): Not now asks once more after 10 more sanitizes; Don\'
 });
 
 test('browser offer (#88): never in a session that showed the Pro milestone or the rating ask, and vice versa', async function () {
-  var milestone = await start(undefined, { globalState: Object.assign({ [COUNT_KEY]: 9 }, NO_OFFER) });
+  var milestone = await start(undefined, { globalState: Object.assign({ [COUNT_KEY]: 9 }, RATED, NO_OFFER) });
   await sanitizeClipboard(milestone, SECRET_TEXT);
   assert.equal(milestone.context.store.get(MILESTONE_KEY), 10);
   assert.deepEqual(browserOffers(milestone), []);

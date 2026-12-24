@@ -287,7 +287,7 @@
         "pasteshield.ratingPrompt": {
           "type": "boolean",
           "default": true,
-          "description": "After your 3rd successful Restore, ask once whether you would rate PasteShield in the store you installed it from. Stored only in VS Code's local state; no telemetry or network call."
+          "description": "After your 3rd successful Restore, or once 5 secrets are protected (not on the install day), ask once whether you would rate PasteShield in the store you installed it from. Stored only in VS Code's local state; no telemetry or network call."
         },
         "pasteshield.chat.restoreReplies": {
           "type": "boolean",
