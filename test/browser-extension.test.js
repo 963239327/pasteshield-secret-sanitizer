@@ -18,11 +18,14 @@ var Content = require('../browser-extension/src/content.js');
 var Background = require('../browser-extension/src/background.js');
 var Options = require('../browser-extension/src/options.js');
 var Sites = require('../browser-extension/src/custom-sites.js');
+var Popup = require('../browser-extension/src/popup.js');
 var MANIFEST = require('../browser-extension/manifest.json');
 
 var KEYS = gumroad.KEYS;
 var ENV_TEXT = 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nDEBUG=true';
 var OPTIONS_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension', 'src', 'options.html'), 'utf8')
+  .replace(/<script[^>]*><\/script>/g, '');
+var POPUP_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension', 'src', 'popup.html'), 'utf8')
   .replace(/<script[^>]*><\/script>/g, '');
 var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
@@ -47,7 +50,8 @@ function fakeExt(initial, opts) {
     granted: granted,
     requested: [],
     registered: [],
-    listeners: { message: [], installed: [], clicked: [], startup: [], removed: [] },
+    sentTo: [],
+    listeners: { message: [], installed: [], startup: [], removed: [], added: [] },
     storage: {
       local: {
         get: function () { return Promise.resolve(Object.assign({}, store)); },
@@ -68,6 +72,11 @@ function fakeExt(initial, opts) {
       query: function (q) {
         ext.queried.push(q);
         return opts.tabsFail ? Promise.reject(new Error('tabs unavailable')) : Promise.resolve(opts.tabs || []);
+      },
+      // the popup's status question (#120): `opts.tabStatus` is the content script's answer, none means no script there
+      sendMessage: function (tabId, message) {
+        ext.sentTo.push([tabId, message]);
+        return 'tabStatus' in opts ? Promise.resolve(opts.tabStatus) : Promise.reject(new Error('Receiving end does not exist'));
       }
     },
     runtime: {
@@ -78,7 +87,10 @@ function fakeExt(initial, opts) {
         return m;
       },
       openOptionsPage: function () { ext.opened += 1; },
-      onMessage: { addListener: function (l) { ext.listeners.message.push(l); } },
+      onMessage: {
+        addListener: function (l) { ext.listeners.message.push(l); },
+        removeListener: function (l) { ext.listeners.message = ext.listeners.message.filter(function (x) { return x !== l; }); }
+      },
       onInstalled: { addListener: function (l) { ext.listeners.installed.push(l); } },
       onStartup: { addListener: function (l) { ext.listeners.startup.push(l); } },
       sendMessage: opts.sendMessage || function (message) {
@@ -88,7 +100,6 @@ function fakeExt(initial, opts) {
         });
       }
     },
-    action: { onClicked: { addListener: function (l) { ext.listeners.clicked.push(l); } } },
     permissions: {
       contains: function (q) {
         if (q.origins) return Promise.resolve(q.origins.every(function (o) { return granted.has(o); }));
@@ -105,7 +116,8 @@ function fakeExt(initial, opts) {
         q.origins.forEach(function (o) { granted.delete(o); });
         return Promise.resolve(true);
       },
-      onRemoved: { addListener: function (l) { ext.listeners.removed.push(l); } }
+      onRemoved: { addListener: function (l) { ext.listeners.removed.push(l); } },
+      onAdded: { addListener: function (l) { ext.listeners.added.push(l); } }
     },
     scripting: {
       getRegisteredContentScripts: function (f) {
@@ -724,15 +736,15 @@ test('background: relays only the Gumroad check, with Firefox consent', async fu
   assert.deepEqual(reply, { error: 'null' });
 });
 
-test('background: first install and the toolbar button open the settings page', async function () {
+test('background: first install opens the settings page; the toolbar button has a popup (#120)', async function () {
   var ext = fakeExt({});
   Background.register(ext, gumroad.createFakeGumroad().fetch);
   assert.equal(await ext.listeners.installed[0]({ reason: 'update' }), false);
   assert.equal(ext.opened, 0);
   assert.deepEqual(ext.queried, [], 'an update injects nothing');
   assert.equal(await ext.listeners.installed[0]({ reason: 'install' }), true);
-  ext.listeners.clicked[0]();
-  assert.equal(ext.opened, 2);
+  assert.equal(ext.opened, 1);
+  assert.equal(MANIFEST.action.default_popup, 'popup.html', 'action.onClicked never fires once a popup is set');
   var reply;
   assert.equal(ext.listeners.message[0]({ type: Background.MESSAGE }, {}, function (r) { reply = r; }), false);
   assert.deepEqual(reply, { error: 'refused' });
@@ -1831,4 +1843,172 @@ test('content: the send check is off with its switch, with PasteShield off, and 
   s.doc.getElementById('box').value = F.OPENAI_KEY;
   assert.equal(press(s.win, s.doc.getElementById('box')).defaultPrevented, false);
   await done(s);
+});
+
+// #120: the toolbar popup
+async function startPopup(stored, url, opts) {
+  var win = new Window({ url: 'chrome-extension://pasteshield/popup.html' });
+  win.document.write(POPUP_HTML);
+  var ext = fakeExt(stored, Object.assign({ tabs: url === undefined ? [] : [{ id: 7, url: url }] }, opts));
+  var ui = Popup.init({ document: win.document, ext: ext, settings: Settings, sites: Sites });
+  await ui.ready;
+  var $ = function (id) { return win.document.getElementById(id); };
+  return { win: win, ext: ext, ui: ui, $: $, text: function (id) { return $(id).hidden ? null : $(id).textContent; } };
+}
+
+test('popup: a chat tab shows its masked count from the tab, never a value; the switch turns masking off (#120)', async function () {
+  var p = await startPopup({}, 'https://chatgpt.com/c/1', { tabStatus: { masked: 2, on: true } });
+  assert.deepEqual(p.ext.queried, [{ active: true, currentWindow: true }]);
+  assert.deepEqual(p.ext.sentTo, [[7, { type: Popup.STATUS }]]);
+  assert.equal(p.text('state'), 'Protected on chatgpt.com.');
+  assert.equal(p.text('detail'), '2 secrets masked in this tab.');
+  assert.equal(p.text('protect'), null);
+  assert.equal(p.text('pro'), null);
+  assert.equal(p.$('enabled').checked, true);
+  assert.equal(p.$('enabled').disabled, false);
+  assert.equal(p.text('enabled-managed'), null);
+  p.$('enabled').checked = false;
+  p.$('enabled').dispatchEvent(new p.win.Event('change'));
+  assert.equal(p.ext.store.enabled, false);
+  assert.equal(p.text('state'), Popup.TEXT.off);
+  await wait(0);
+  assert.equal(p.text('detail'), '2 secrets masked in this tab.');
+  p.$('settings').click();
+  assert.equal(p.ext.opened, 1);
+  await p.win.happyDOM.close();
+
+  assert.equal(Popup.masked(0), 'No secrets masked in this tab yet.');
+  assert.equal(Popup.masked(1), '1 secret masked in this tab.');
+  for (var [status, line] of [[undefined, Popup.TEXT.reload], [null, Popup.TEXT.reload], [{}, Popup.TEXT.reload], [{ masked: 1, on: false }, Popup.TEXT.needsPro]]) {
+    var q = await startPopup({}, 'https://claude.ai/new', status === undefined ? {} : { tabStatus: status });
+    assert.equal(q.text('detail'), line, 'a tab without PasteShield yet (opened before the install) asks for a reload');
+    await q.win.happyDOM.close();
+  }
+});
+
+test('popup: pages PasteShield cannot run on, and an administrator\'s switch (#120)', async function () {
+  for (var url of [undefined, 'chrome://extensions/', 'not a url', 'http://[::1]/']) {
+    var p = await startPopup({ enabled: false }, url, { managed: { enabled: true } });
+    assert.equal(p.text('state'), Popup.TEXT.other, String(url));
+    assert.equal(p.text('detail'), null);
+    assert.deepEqual(p.ext.sentTo, []);
+    assert.equal(p.$('enabled').checked, true);
+    assert.equal(p.$('enabled').disabled, true, 'the policy wins and the switch is locked');
+    assert.equal(p.text('enabled-managed'), 'Set by your organization');
+    await p.win.happyDOM.close();
+  }
+});
+
+test('popup: another site offers Pro, or for a Pro user one click to protect it (#120)', async function () {
+  var free = await startPopup({}, 'https://ai.example.com/chat');
+  assert.equal(free.text('state'), 'Not protected on ai.example.com.');
+  assert.match(free.text('pro'), /Pro feature/);
+  assert.match(free.$('buy').href, /^https:\/\/stardustdemo\.gumroad\.com\/l\/pasteshield-pro\?.*utm_content=popup_protect_site/);
+  assert.equal(free.text('protect'), null);
+  assert.deepEqual(free.ext.sentTo, [], 'no script runs there to ask');
+  free.$('haveKey').click();
+  assert.equal(free.ext.opened, 1);
+  await free.win.happyDOM.close();
+
+  var noKey = await startPopup({ customSites: ['https://ai.example.com/*'] }, 'https://ai.example.com/chat');
+  assert.equal(noKey.text('state'), 'Off on ai.example.com: your own AI sites need Pro.');
+  assert.notEqual(noKey.text('pro'), null);
+  await noKey.win.happyDOM.close();
+
+  var own = await startPopup({ customSites: ['https://ai.example.com/*'], licenseKey: 'K' }, 'https://ai.example.com/chat', { tabStatus: { masked: 0, on: true } });
+  assert.equal(own.text('state'), 'Protected on ai.example.com.');
+  assert.equal(own.text('detail'), 'No secrets masked in this tab yet.');
+  await own.win.happyDOM.close();
+
+  var pro = await startPopup({ licenseKey: 'K' }, 'https://ai.example.com/chat');
+  assert.equal(pro.text('protect'), 'Protect this site');
+  assert.equal(pro.text('pro'), null);
+  // the popup survives the prompt here; the background worker does the work in both cases
+  Background.register(pro.ext, gumroad.createFakeGumroad().fetch, Sites);
+  pro.ext.runtime.sendMessage = function (m) { return new Promise(function (r) { pro.ext.listeners.message[0](m, {}, r); }); };
+  pro.$('protect').click();
+  assert.deepEqual(pro.ext.requested, [['https://ai.example.com/*']], 'asked from the click itself');
+  assert.equal(pro.ext.session.pendingSite, 'https://ai.example.com/*');
+  assert.equal(pro.text('protect'), null);
+  await wait(5);
+  assert.equal(pro.text('detail'), 'PasteShield now protects https://ai.example.com. Reload this tab if it shows no masking.');
+  assert.deepEqual(pro.ext.store.customSites, ['https://ai.example.com/*']);
+  assert.equal(pro.ext.registered.length, 2);
+  assert.deepEqual(pro.ext.injected.map(function (i) { return i.slice(0, 2); }), [[7, 'MAIN'], [7, 'ISOLATED']], 'the open tab is protected now');
+  assert.equal('pendingSite' in pro.ext.session, false);
+  await pro.win.happyDOM.close();
+
+  var denied = await startPopup({ licenseKey: 'K' }, 'https://ai.example.com/chat', { grantSites: false });
+  assert.equal(await denied.ui.protect(), Popup.TEXT.denied);
+  await denied.win.happyDOM.close();
+  for (var reply of [{ added: false }, undefined, new Error('no worker')]) {
+    var failed = await startPopup({ licenseKey: 'K' }, 'http://intranet.example/chat', { sessionFails: true });
+    failed.ext.runtime.sendMessage = function () { return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply); };
+    assert.equal(await failed.ui.protect(), Popup.TEXT.failed);
+    assert.equal(failed.text('detail'), Popup.TEXT.failed);
+    await failed.win.happyDOM.close();
+  }
+});
+
+test('background: adds the site the popup left once the browser grants it, one change at a time (#120)', async function () {
+  var ext = fakeExt({ licenseKey: 'K', customSites: ['https://b.example/*'] }, { granted: ['https://b.example/*'], tabs: [{ id: 3 }] });
+  assert.equal(await Background.addPendingSite(ext, Sites), false, 'nothing pending');
+  ext.session.pendingSite = 'https://a.example/*';
+  assert.equal(await Background.addPendingSite(ext, Sites), false, 'access not granted');
+  assert.equal('pendingSite' in ext.session, false);
+  Background.register(ext, gumroad.createFakeGumroad().fetch, Sites);
+  ext.session.pendingSite = 'https://a.example/*';
+  ext.granted.add('https://a.example/*');
+  await ext.listeners.added[0]({ origins: ['https://a.example/*'] });
+  assert.deepEqual(ext.store.customSites, ['https://b.example/*', 'https://a.example/*']);
+  assert.deepEqual(ext.registered[0].matches, ['https://b.example/*', 'https://a.example/*']);
+  assert.deepEqual(ext.queried.pop(), { url: ['https://a.example/*'] });
+  assert.deepEqual(ext.injected, [[3, 'MAIN', Sites.PAGE_JS], [3, 'ISOLATED', Sites.ISOLATED_JS]]);
+
+  ext.session.pendingSite = 'https://b.example/*';
+  assert.equal(await Background.addPendingSite(ext, Sites), true, 'a site already listed is not added twice');
+  assert.deepEqual(ext.store.customSites, ['https://b.example/*', 'https://a.example/*']);
+  var noKey = fakeExt({}, { granted: ['https://a.example/*'], session: { pendingSite: 'https://a.example/*' } });
+  assert.equal(await Background.addPendingSite(noKey, Sites), false, 'without a licence key nothing is registered');
+  assert.equal(await Background.addPendingSite(fakeExt({}, { sessionFails: true }), Sites), false);
+
+  var replies = [];
+  ext.listeners.message[0]({ type: Background.ADD_SITE, pattern: 'https://a.example/*' }, {}, function (r) { replies.push(r); });
+  ext.listeners.message[0]({ type: Background.ADD_SITE, pattern: 'https://c.example/*' }, {}, function (r) { replies.push(r); });
+  await wait(5);
+  assert.deepEqual(replies, [{ added: true }, { added: false }]);
+  await new Promise(function (resolve) {
+    noKey.storage.local.get = function () { return Promise.reject(new Error('storage gone')); };
+    Background.register(noKey, gumroad.createFakeGumroad().fetch, Sites);
+    noKey.listeners.message[0]({ type: Background.ADD_SITE, pattern: 'https://a.example/*' }, {}, function (r) { replies.push(r); resolve(); });
+  });
+  assert.deepEqual(replies[2], { added: false });
+
+  var serial = Background.queue();
+  var order = [];
+  serial(function () { return wait(5).then(function () { order.push(1); throw new Error('x'); }); }).catch(function () {});
+  assert.equal(await serial(function () { order.push(2); return 'next'; }), 'next', 'a failed change does not stop the next');
+  assert.deepEqual(order, [1, 2]);
+});
+
+test('content: tells the popup how many secrets this tab masked and whether it is on, nothing else (#120)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>');
+  var reply = null;
+  var answer = function (r) { reply = r; };
+  assert.equal(t.ext.listeners.message.length, 1);
+  assert.equal(t.cs.onStatus(null, {}, answer), false);
+  assert.equal(t.cs.onStatus({ type: 'other' }, {}, answer), false);
+  assert.equal(reply, null);
+  t.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
+  assert.deepEqual(reply, { masked: 0, on: true });
+  paste(t.win, t.doc.getElementById('box'), ENV_TEXT);
+  t.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
+  assert.deepEqual(reply, { masked: 1, on: true });
+  await done(t);
+  assert.equal(t.ext.listeners.message.length, 0, 'stop removes the listener');
+
+  var own = await startContent('', { customSites: ['https://ai.example.com/*'] }, { url: 'https://ai.example.com/' });
+  own.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
+  assert.deepEqual(reply, { masked: 0, on: false }, 'an own site without Pro is off');
+  await done(own);
 });

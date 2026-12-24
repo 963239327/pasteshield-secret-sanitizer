@@ -17,7 +17,8 @@ export const CHAT_MATCHES = ['https://chatgpt.com/*', 'https://chat.openai.com/*
 export const HOST_PERMISSIONS = ['https://api.gumroad.com/*', ...CHAT_MATCHES];
 // asked for one site at a time from the options page, never at install (#89)
 export const OPTIONAL_HOST_PERMISSIONS = ['https://*/*', 'http://*/*'];
-export const PERMISSIONS = ['storage', 'scripting'];
+// activeTab: the toolbar popup reads the current tab's address (#120); it adds no install warning
+export const PERMISSIONS = ['storage', 'scripting', 'activeTab'];
 export const SITES_JS = 'custom-sites.js';
 export const GECKO_ID = 'pasteshield@craftleaf-studio';
 export const TARGETS = ['chromium', 'firefox'];
@@ -66,6 +67,7 @@ export function referencedFiles(m) {
   if (m.background.service_worker) refs.add(m.background.service_worker);
   for (const s of m.background.scripts || []) refs.add(s);
   if (m.options_ui) refs.add(m.options_ui.page);
+  if (m.action && m.action.default_popup) refs.add(m.action.default_popup);
   if (m.storage && m.storage.managed_schema) refs.add(m.storage.managed_schema);
   return [...refs];
 }

@@ -41,7 +41,8 @@ test('pack-browser: builds both targets clean and byte-identical', async functio
   var chromium = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, 'manifest.json'), 'utf8'));
   assert.equal(chromium.version, VERSION);
   assert.equal(chromium.background.service_worker, 'background.js');
-  assert.deepEqual(chromium.permissions, ['storage', 'scripting']);
+  assert.deepEqual(chromium.permissions, ['storage', 'scripting', 'activeTab'], 'activeTab: the popup reads the current tab (#120)');
+  assert.equal(chromium.action.default_popup, 'popup.html');
   assert.deepEqual(chromium.host_permissions, pack.HOST_PERMISSIONS);
   assert.deepEqual(chromium.optional_host_permissions, pack.OPTIONAL_HOST_PERMISSIONS, 'own AI sites are asked for one by one (#89)');
   var firefox = JSON.parse(fs.readFileSync(path.join(again.results[1].dir, 'manifest.json'), 'utf8'));
@@ -120,6 +121,7 @@ test('pack-browser: referenced files and a failing build', async function () {
     content_scripts: [{ js: ['a.js'] }], background: { scripts: ['b.js'] }, options_ui: { page: 'o.html' },
     storage: { managed_schema: 's.json' }
   }).sort(), ['a.js', 'b.js', 'i.png', 'j.png', 'o.html', 's.json']);
+  assert.deepEqual(pack.referencedFiles({ action: { default_popup: 'p.html' }, content_scripts: [], background: {} }), ['p.html']);
 
   var root = tempRoot('broken', function (r) {
     fs.writeFileSync(path.join(r, 'browser-extension', 'src', 'extra.js'), 'x.innerHTML = 1;\n');

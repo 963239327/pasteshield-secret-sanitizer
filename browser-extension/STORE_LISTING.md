@@ -41,7 +41,7 @@ No build step, no minified or remote code: every file in the package is the sour
 
 To test: open https://chatgpt.com/ (or claude.ai, gemini.google.com, copilot.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
-Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device), the ten AI chat addresses as content-script matches, and scripting with optional host access for Pro users' own AI sites: nothing is requested at install; the options page requests one origin (permissions.request) when a Pro user adds a site, then registers the same content scripts for it (scripting.registerContentScripts).
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background script after the user enters a key and grants the optional authenticationInfo data-collection consent. Permissions: storage (settings on this device), activeTab (the toolbar popup reads the current tab's address after the user clicks the button, to show its status), the ten AI chat addresses as content-script matches, and scripting with optional host access for Pro users' own AI sites: nothing is requested at install; the options page requests one origin (permissions.request) when a Pro user adds a site, then registers the same content scripts for it (scripting.registerContentScripts).
 <!-- /amo-reviewer-notes -->
 
 <!-- amo-privacy-policy -->
@@ -111,6 +111,10 @@ Masks secrets (API keys, access tokens, passwords, database URLs, private keys) 
 Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns, the user's own AI sites), the Pro licence key if the user enters one, and a count of masked pastes (a number only, for a one-time rating link), in extension storage on this device. Nothing is synced or sent anywhere.
 <!-- /cws-edge-storage-justification -->
 
+<!-- cws-edge-activetab-justification -->
+The toolbar popup reads the address of the tab the user opened it on, only after that click, to show whether PasteShield protects that tab, how many secrets it masked there (a count the tab sends; no text) and, on another site, to offer a Pro user to protect that one site. Nothing is stored or sent.
+<!-- /cws-edge-activetab-justification -->
+
 <!-- cws-edge-scripting-justification -->
 Pro only: registers the extension's own packaged content scripts (content.js, page-clipboard.js; no remote or generated code) on the AI chat sites the user adds in the settings and has granted access to, so pastes there are masked like on the built-in chat sites.
 <!-- /cws-edge-scripting-justification -->
@@ -128,5 +132,5 @@ No build step, no minified or remote code: every file in the package is the sour
 
 To test: open https://chatgpt.com/ (or claude.ai, gemini.google.com, copilot.com, www.perplexity.ai, chat.deepseek.com, grok.com, chat.mistral.ai), copy a fake key such as OPENAI_API_KEY=sk-proj-Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3 and paste it into the chat input. The input receives OPENAI_API_KEY=<OPENAI_KEY_1> and a notice offers Paste original. No account is needed for the free features.
 
-Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), the ten AI chat addresses as content-script matches, api.gumroad.com for the licence check, and scripting with optional host access for Pro users' own AI sites: nothing is requested at install; the settings page requests one origin (permissions.request) when a Pro user adds a site, then registers the same content scripts for it (scripting.registerContentScripts).
+Network: only the optional Pro licence check, a POST to https://api.gumroad.com/v2/licenses/verify made by the background service worker after the user enters a key in the settings page. Permissions: storage (settings on this device), activeTab (the toolbar popup reads the current tab's address after the user clicks the button, to show its status), the ten AI chat addresses as content-script matches, api.gumroad.com for the licence check, and scripting with optional host access for Pro users' own AI sites: nothing is requested at install; the settings page requests one origin (permissions.request) when a Pro user adds a site, then registers the same content scripts for it (scripting.registerContentScripts).
 <!-- /edge-certification-notes -->

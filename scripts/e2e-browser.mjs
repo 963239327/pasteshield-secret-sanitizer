@@ -497,6 +497,25 @@ try {
   await own.waitForFunction(() => document.querySelector('[data-editor]').value.includes('<OPENAI_KEY_1>'), null, { timeout: 5000 });
   assert.ok(!(await editorText(own)).includes(SECRET), 'own site: the key never reaches the input');
   assert.equal(await own.evaluate(() => /\[native code\]/.test(String(Clipboard.prototype.writeText))), false, 'own site: the page-world copy script runs');
+
+  // #120: the toolbar popup, opened as a tab (so its own page is the active tab); the chat tab answers with a count only
+  const popup = await context.newPage();
+  popup.on('pageerror', (e) => errors.push(`popup: ${e.message}`));
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  await popup.waitForFunction(() => document.getElementById('state').textContent.length > 0, null, { timeout: 5000 });
+  const tabStatus = await popup.evaluate(async (match) => {
+    const [t] = await chrome.tabs.query({ url: match });
+    return chrome.tabs.sendMessage(t.id, { type: 'pasteshield:status' });
+  }, OWN_SITE + '*');
+  assert.ok(tabStatus.on && tabStatus.masked >= 1, `popup: the tab reports its masked count (${JSON.stringify(tabStatus)})`);
+  assert.deepEqual(Object.keys(tabStatus).sort(), ['masked', 'on'], 'popup: no value or placeholder leaves the tab');
+  const toggle = popup.getByLabel('Mask secrets when I paste into an AI chat');
+  await toggle.uncheck();
+  assert.equal((await popup.evaluate(() => chrome.storage.local.get('enabled'))).enabled, false, 'popup: the switch turns masking off');
+  await toggle.check();
+  assert.equal((await popup.evaluate(() => chrome.storage.local.get('enabled'))).enabled, true);
+  await popup.close();
+  console.log('✓ popup opens without errors, reads a tab\'s masked count and switches masking');
   await own.close();
   await options.getByRole('button', { name: 'Remove key' }).click();
   await options.getByText('Licence key removed.').waitFor({ timeout: 5000 });

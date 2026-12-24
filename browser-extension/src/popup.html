@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PasteShield</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="icons/icon-32.png" width="32" height="32" alt="">
+    <h1>PasteShield</h1>
+  </header>
+  <p id="state" role="status"></p>
+  <p id="detail" class="muted" hidden></p>
+  <button type="button" id="protect" hidden>Protect this site</button>
+  <p id="pro" hidden>Protecting your own AI sites is a Pro feature. <a id="buy" href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=popup&amp;utm_content=popup_protect_site" target="_blank" rel="noopener">Get Pro</a> <button type="button" id="haveKey" class="link">I have a key</button></p>
+  <label class="check"><input type="checkbox" id="enabled"> Mask secrets when I paste into an AI chat</label>
+  <p id="enabled-managed" class="managed" hidden>Set by your organization</p>
+  <button type="button" id="settings">Settings</button>
+</main>
+<script src="settings.js"></script>
+<script src="custom-sites.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

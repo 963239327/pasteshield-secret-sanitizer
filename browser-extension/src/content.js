@@ -28,6 +28,7 @@
   // a placeholder split by a syntax highlighter is matched across the inline pieces of its block (#66)
   var BLOCK_SELECTOR = 'p,li,td,th,dd,dt,h1,h2,h3,h4,h5,h6,blockquote,div,section,article,main,body';
   var GUMROAD_MESSAGE = 'pasteshield:gumroad-verify';
+  var STATUS_MESSAGE = 'pasteshield:status';
   var COPY_EVENT = 'pasteshield:copy';
   var DONE_EVENT = 'pasteshield:copied';
   var NOTICE_MS = 15000;
@@ -981,6 +982,13 @@
       // the rating counter is no setting: its writes reload nothing
       if (area === 'managed' || area === 'local' && Object.keys(changes).some(function (k) { return RATING_KEYS.indexOf(k) === -1; })) loadSettings();
     });
+    // the toolbar popup's status line (#120): a count only, never a value or a placeholder
+    function onStatus(message, _sender, sendResponse) {
+      if (!message || message.type !== STATUS_MESSAGE) return false;
+      sendResponse({ masked: vault.size(), on: settings.enabled && !siteOff() });
+      return false;
+    }
+    ext.runtime.onMessage.addListener(onStatus);
     var ready = loadSettings();
 
     return {
@@ -1005,6 +1013,7 @@
       typeInto: typeInto,
       applySettings: applySettings,
       relayFetch: relayFetch,
+      onStatus: onStatus,
       stop: function () {
         win.removeEventListener('paste', onPaste, true);
         win.removeEventListener('copy', onCopy, true);
@@ -1021,6 +1030,7 @@
         win.removeEventListener('scroll', scheduleLayout, true);
         win.removeEventListener('resize', scheduleLayout);
         observer.disconnect();
+        ext.runtime.onMessage.removeListener(onStatus);
         timers.clearTimeout(flushTimer);
         timers.clearTimeout(hideTimer);
         if (layoutFrame !== null) win.cancelAnimationFrame(layoutFrame);
@@ -1029,7 +1039,7 @@
   }
 
   var running = root.PasteShieldContent;
-  var api = { start: start, editableFrom: editableFrom, GUMROAD_MESSAGE: GUMROAD_MESSAGE };
+  var api = { start: start, editableFrom: editableFrom, GUMROAD_MESSAGE: GUMROAD_MESSAGE, STATUS_MESSAGE: STATUS_MESSAGE };
   root.PasteShieldContent = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
