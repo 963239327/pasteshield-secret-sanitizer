@@ -2,6 +2,15 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.23] - 2026-12-24
+
+### Added
+- **A one-time rating request in the editor**: once PasteShield has protected 5 secrets (or after your 3rd Restore, never on the day you install it), it asks whether you would rate it on the Marketplace or Open VSX; Later asks once more, Never stops it, and only counts are stored ([#121](https://github.com/963239327/pasteshield-secret-sanitizer/issues/121))
+- **Toolbar button** (browser extension, in its next store update): shows whether the current tab is protected, switches masking on or off and offers Protect this site ([#120](https://github.com/963239327/pasteshield-secret-sanitizer/issues/120))
+
+### Changed
+- **Easier to find in the editor marketplaces**: the extension is now listed as "PasteShield — Redact API Keys & .env Secrets for AI"; same extension, ID and settings ([#126](https://github.com/963239327/pasteshield-secret-sanitizer/issues/126))
+
 ## [1.2.22] - 2026-12-23
 
 ### Fixed
