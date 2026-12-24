@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **PasteShield — AI Prompt & Clipboard Secret Sanitizer** will be documented in this file.
+All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
 ## [1.2.22] - 2026-12-23
 

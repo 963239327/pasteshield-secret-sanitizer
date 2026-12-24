@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * PasteShield CLI — Zero-Dependency Reversible AI Prompt & Clipboard Secret Sanitizer
+ * PasteShield CLI — zero-dependency, reversible redaction of API keys & .env secrets for AI
  * Runnable directly via Node.js (`node bin/pasteshield-cli.js`) or Bun (`bun bin/pasteshield-cli.js`).
  *
  * 100% offline processing. Zero npm runtime dependencies. Zero network calls.
@@ -29,7 +29,7 @@ var SKIP_DIRS = {
 
 function printHelp() {
   var help = [
-    'PasteShield v' + PasteShieldCore.VERSION + ' — Reversible Offline AI Prompt & Clipboard Secret Sanitizer',
+    'PasteShield v' + PasteShieldCore.VERSION + ' — Redact API Keys & .env Secrets for AI (reversible, offline)',
     '',
     'USAGE:',
     '  pasteshield --mcp                 Start local stdio Model Context Protocol (MCP) server',

@@ -273,8 +273,20 @@ test('store listing uses the words people search for, within Marketplace limits 
   kw.forEach(function (k) { assert.equal(k, k.toLowerCase(), k); });
   ['secrets', 'api key', '.env', 'leak', 'secret scanner'].forEach(function (k) { assert.ok(kw.indexOf(k) !== -1, k); });
   ['quell', 'pasteguard', 'gitleaks', 'trufflehog'].forEach(function (k) { assert.equal(kw.indexOf(k), -1, 'no competitor names: ' + k); });
-  assert.match(manifest.description, /^Stop API key leaks/);
+  assert.match(manifest.description, /^Redact API keys/);
   assert.match(manifest.description, /\.env secrets/);
+  assert.match(manifest.description, /restore the real values/);
+});
+
+test('display name keeps the brand first and carries the searched words; store page and changelog quote it (#126)', function () {
+  var manifest = JSON.parse(fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'package.json'), 'utf8'));
+  var name = manifest.displayName;
+  assert.match(name, /^PasteShield — /);
+  assert.ok(name.length <= 60, 'display name over 60 characters: ' + name.length);
+  ['redact', 'api key', 'secrets', '.env'].forEach(function (w) { assert.ok(name.toLowerCase().indexOf(w) !== -1, w); });
+  var readme = fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'README.md'), 'utf8');
+  assert.equal(readme.split('\n')[0], '# ' + name);
+  assert.ok(fs.readFileSync(path.join(h.ROOT, 'vscode-extension', 'CHANGELOG.md'), 'utf8').indexOf('**' + name + '**') !== -1);
 });
 
 test('store listing images are PNG/GIF/JPG files in this repository, linked by https or a relative path (#37)', function () {

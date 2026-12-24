@@ -137,7 +137,7 @@ test('--version prints the package version; --help and no arguments print usage'
   [['--help'], []].forEach(function (argv) {
     var res = h.runCli(argv);
     assert.equal(res.status, 0);
-    assert.ok(res.stdout.startsWith('PasteShield v' + PKG.version + ' — Reversible Offline AI Prompt & Clipboard Secret Sanitizer\n\nUSAGE:\n'));
+    assert.ok(res.stdout.startsWith('PasteShield v' + PKG.version + ' — Redact API Keys & .env Secrets for AI (reversible, offline)\n\nUSAGE:\n'));
     assert.ok(res.stdout.includes('  pasteshield --mcp'));
   });
 });

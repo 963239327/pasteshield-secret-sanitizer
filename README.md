@@ -3,7 +3,7 @@
 
 <img src="./assets/icon.png" alt="PasteShield Logo" width="88" />
 
-# PasteShield — Reversible AI Prompt & Clipboard Secret Sanitizer
+# PasteShield — Redact API Keys & .env Secrets for AI
 
 **Redact API keys, `.env` secrets, JWTs, database URIs, cloud connection strings & internal IPs before prompting ChatGPT, Claude, Cursor, or Copilot — and auto-unmask AI code replies in 1 hotkey (`Cmd+Alt+V`).**
 

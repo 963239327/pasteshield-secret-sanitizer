@@ -1,4 +1,4 @@
-# PasteShield — AI Prompt & Clipboard Secret Sanitizer
+# PasteShield — Redact API Keys & .env Secrets for AI
 
 **Stop leaking production `.env` secrets, API keys, JWTs, database URIs, and internal corporate endpoints into ChatGPT, Claude, Cursor, or Copilot prompts.**
 
