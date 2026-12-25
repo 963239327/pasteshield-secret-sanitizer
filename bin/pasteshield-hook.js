@@ -702,6 +702,7 @@ module.exports = {
   handleHookEvent: handleHookEvent,
   hookFlags: hookFlags,
   hookCommand: hookCommand,
+  configPath: configPath,
   updateConfig: updateConfig,
   pruneOldVaults: pruneOldVaults,
   runHook: runHook,

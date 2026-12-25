@@ -8,6 +8,19 @@
 
 ---
 
+## Protect AI Coding Agents (Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI, OpenCode)
+
+Agents read `.env` files, logs and command output on their own, so nothing is pasted. Run **PasteShield: Protect AI Coding Agents** (Command Palette or the status-bar shield menu, free): it finds Claude Code, Codex, Cursor, GitHub Copilot CLI, Gemini CLI and OpenCode on your machine, ticks the ones without PasteShield, and installs the agent hooks for you or for this project in a terminal you can watch. It keeps your other hooks, and **Remove** takes out only PasteShield's entries.
+
+- **What the agent reads** (file reads, shell and MCP tool output) reaches the model with placeholders such as `<OPENAI_KEY_1>`.
+- **What the agent writes** (file edits) gets your real values back, so files on disk stay correct; shell commands are not restored unless you pass `--restore-shell`.
+- **Prompts with a secret** are stopped with a masked copy to send instead (Claude Code, Cursor, Gemini CLI, Codex); Copilot CLI and OpenCode mask the prompt itself.
+- **Codex** runs new hooks only after you trust them in `/hooks`; **OpenCode** loads the plugin after a restart.
+
+The hooks need Node.js 16 or later. They are the same as `pasteshield hook install --claude|--codex|--cursor|--copilot|--gemini|--opencode [--project]` from the [command-line tool](https://github.com/963239327/pasteshield-secret-sanitizer#protect-ai-coding-agents-claude-code--cursor--codex--opencode). The placeholder map stays on your machine and is deleted when the session ends.
+
+---
+
 ## How Reversible AI Sanitization Works
 
 1. **Copy Sanitized for AI (`Cmd+Alt+C` / `Ctrl+Alt+C`)**
@@ -65,6 +78,7 @@
 | `PasteShield: Export Multi-File Sanitized AI Markdown Context Pack` | Explorer / Palette | Explorer / Palette | **Pro** |
 | `PasteShield: Scan Workspace / Git Diff for Secret Leaks` | Command Palette | Command Palette | Free preview · **Pro** report |
 | `PasteShield: Check MCP Configs for Exposed Keys` | Command Palette / shield menu | Command Palette / shield menu | Free |
+| `PasteShield: Protect AI Coding Agents` (installs or removes the agent hooks for Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and OpenCode) | Command Palette / shield menu | Command Palette / shield menu | Free |
 | `PasteShield: Activate Pro License Key` | Command Palette | Command Palette | **Pro** |
 | `PasteShield: Protect AI Chats in Your Browser` (opens the free browser extension's store page; also the last Get Started step) | Command Palette | Command Palette | Free |
 
@@ -77,10 +91,6 @@
 MCP server keys often sit as plain text in `mcp.json`, where any tool or AI agent that reads the file gets them. **PasteShield: Check MCP Configs for Exposed Keys** reads the MCP config files of VS Code (workspace `.vscode/mcp.json` and your user profile), Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex on macOS, Windows and Linux, and lists every key in a server's `env`, `headers`, `args` or URL with its file, line and a masked preview. One click moves VS Code keys to `${input:…}` prompts kept in secure storage and Cursor keys to `${env:NAME}`; each fix shows the change first and keeps a `.bak` copy. Opening or saving an MCP config with a plain-text key warns you once. Everything runs locally.
 
 ---
-
-## Protect AI Coding Agents (Claude Code, Cursor)
-
-Agents read `.env` files and logs on their own, so nothing is pasted. Install the free `pasteshield` command-line tool (`npm install -g pasteshield`) and run `pasteshield hook install --claude` or `--cursor` (`--project` for the repository only); in Claude Code you can instead run `/plugin marketplace add 963239327/pasteshield-secret-sanitizer` and `/plugin install pasteshield@pasteshield`. In Claude Code, what the agent reads reaches the model with placeholders and its file edits get your real values back, so files on disk stay correct without interrupting you; shell commands are not restored unless you pass `--restore-shell`. In Claude Code and Cursor, a prompt with a secret is stopped with a masked copy to send instead, and Cursor denies the agent's reads of files with secrets. The placeholder map stays on your machine and is deleted when the session ends.
 
 ## PasteShield Pro ($9 One-Time, Lifetime Gumroad License)
 

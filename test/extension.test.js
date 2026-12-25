@@ -11,6 +11,10 @@ var F = require('./helpers/fixtures');
 var gumroad = require('./helpers/fake-gumroad');
 var fv = require('./helpers/fake-vscode');
 
+// An empty home folder, so the agents and MCP configs on the machine running the tests never show up (#133, #134).
+process.env.HOME = process.env.USERPROFILE = h.scratchDir('home');
+['CODEX_HOME', 'COPILOT_HOME', 'XDG_CONFIG_HOME', 'APPDATA'].forEach(function (k) { delete process.env[k]; });
+
 var KEYS = gumroad.KEYS;
 var LICENSE_KEY = 'pasteshield.proLicenseKey';
 var COUNT_KEY = 'pasteshield.totalProtectedCount';
@@ -64,7 +68,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 20);
+  assert.equal(app.context.subscriptions.length, 21);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -332,7 +336,7 @@ test('sanitize clipboard: works without an editor, and restore brings the origin
 
 test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
   var app = await start({ pasteApi: true });
-  assert.equal(app.context.subscriptions.length, 21);
+  assert.equal(app.context.subscriptions.length, 22);
   var reg = app.vscode.pasteProviders[0];
   assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
   assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
@@ -1192,8 +1196,9 @@ test('clear vault and the status bar menu', async function () {
   });
   await app.vscode.run('pasteshield.showMenu');
   var freeMenu = app.vscode.shown.picks.pop();
-  assert.equal(freeMenu.items.length, 12);
+  assert.equal(freeMenu.items.length, 13);
   assert.equal(freeMenu.items[7].cmd, 'pasteshield.checkMcpConfigs');
+  assert.equal(freeMenu.items[8].cmd, 'pasteshield.protectAgents');
   assert.equal(freeMenu.items[0].cmd, 'pasteshield.sanitizeClipboard');
   assert.match(freeMenu.options.placeHolder, /^PasteShield \(Free\) — 0 secret/);
   assert.match(app.vscode.shown.external.pop(), /utm_campaign=pasteshield_team_v120&utm_content=status_menu$/);
@@ -1209,8 +1214,8 @@ test('clear vault and the status bar menu', async function () {
   pro.vscode.answers.pick.push(undefined);
   await pro.vscode.run('pasteshield.showMenu');
   var proMenu = pro.vscode.shown.picks.pop();
-  assert.equal(proMenu.items.length, 11);
-  assert.match(proMenu.items[9].label, /Manage \/ Change Pro License Key/);
+  assert.equal(proMenu.items.length, 12);
+  assert.match(proMenu.items[10].label, /Manage \/ Change Pro License Key/);
   assert.match(proMenu.options.placeHolder, /^PasteShield \(Pro\)/);
 });
 
@@ -1561,5 +1566,150 @@ test('MCP config notice (#133): opening or saving a config with a plain-text key
     assert.equal(browserOffers(busy).length, 1);
     await busy.vscode.fireDocument('open', doc('.vscode/mcp.json'));
     assert.deepEqual(busy.vscode.shown.warning, [], 'another prompt kind was shown this session');
+  });
+});
+
+var AGENT_README = 'https://github.com/963239327/pasteshield-secret-sanitizer#protect-ai-coding-agents-claude-code--cursor--codex--opencode';
+var VERSION = require('../sanitizer-core').VERSION;
+
+/** A PATH with a fake npx (or none), and an agent home with `files`, for the agent hooks command (#134). */
+async function withAgents(label, files, npx, fn) {
+  var home = folder('agents-' + label, files);
+  var bin = folder('agents-bin-' + label, npx ? { [npx]: '' } : { '.keep': '' });
+  return h.withEnv({ PATH: path.delimiter + bin }, function () {
+    return withHome(home, function () { return fn(home); });
+  });
+}
+
+test('agent hooks command (#134): without npx it says so and links the instructions; it never fails silently', async function () {
+  await withAgents('no-node', { '.claude/.keep': '' }, null, async function () {
+    var app = await start();
+    app.vscode.answers.error.push('Open Instructions');
+    await app.vscode.run('pasteshield.protectAgents');
+    assert.match(app.vscode.shown.error[0], /npx is not on your PATH\. Install Node\.js 16 or later/);
+    assert.deepEqual(app.vscode.shown.external, [AGENT_README]);
+    await h.withEnv({ PATH: undefined }, function () { return app.vscode.run('pasteshield.protectAgents'); });
+    assert.equal(app.vscode.shown.error.length, 2);
+    assert.equal(app.vscode.shown.external.length, 1);
+    assert.deepEqual(app.vscode.shown.terminals, []);
+  });
+  await withAgents('win', {}, 'npx.cmd', function () {
+    var saved = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    return (async function () {
+      var app = await start();
+      app.vscode.answers.pick.push(undefined);
+      await app.vscode.run('pasteshield.protectAgents');
+      assert.deepEqual(app.vscode.shown.error, []);
+      assert.equal(app.vscode.shown.picks.length, 1, 'npx.cmd counts on Windows');
+    })().finally(function () { Object.defineProperty(process, 'platform', saved); });
+  });
+});
+
+test('agent hooks command (#134): ticks the agents found without hooks and runs the CLI for each in a visible terminal', async function () {
+  var files = { '.claude/.keep': '', '.codex/.keep': '', '.cursor/hooks.json': '{"hooks":{"stop":[{"command":"npx --yes pasteshield@1.0.0 hook cursor"}]}}' };
+  await withAgents('user', files, 'npx', async function () {
+    var app = await start();
+    var agents;
+    app.vscode.answers.pick.push(function (modes) {
+      assert.deepEqual(modes.map(function (m) { return m.label; }), ['$(shield) Install for me', '$(trash) Remove for me']);
+      return modes[0];
+    }, function (items, options) {
+      agents = items;
+      assert.equal(options.canPickMany, true);
+      return items.filter(function (i) { return i.picked; });
+    });
+    await app.vscode.run('pasteshield.protectAgents');
+    assert.deepEqual(agents.map(function (i) { return [i.label, i.description, i.picked]; }), [
+      ['Claude Code', 'not installed', true], ['Codex', 'not installed', true], ['Cursor', 'installed', false],
+      ['Copilot CLI', 'not found', false], ['Gemini CLI', 'not found', false], ['OpenCode', 'not found', false]
+    ]);
+    assert.equal(agents[0].detail, path.join('~', '.claude', 'settings.json'));
+    var terminal = app.vscode.shown.terminals[0];
+    assert.equal(terminal.shown, true);
+    assert.equal(terminal.options.cwd, undefined);
+    assert.deepEqual(terminal.sent, [
+      'npx --yes pasteshield@' + VERSION + ' hook install --claude',
+      'npx --yes pasteshield@' + VERSION + ' hook install --codex'
+    ]);
+    assert.equal(app.vscode.shown.info.pop(), 'PasteShield: Installing the agent hooks in the terminal; your other hooks are kept. Files: ' +
+      path.join('~', '.claude', 'settings.json') + ', ' + path.join('~', '.codex', 'hooks.json') +
+      '. Codex runs them only after you trust them: open /hooks in Codex.');
+
+    app.vscode.answers.pick.push(undefined);
+    await app.vscode.run('pasteshield.protectAgents');
+    app.vscode.answers.pick.push(function (modes) { return modes[1]; }, function (items) {
+      assert.deepEqual(items.filter(function (i) { return i.picked; }).map(function (i) { return i.label; }), ['Cursor']);
+      return [];
+    });
+    await app.vscode.run('pasteshield.protectAgents');
+    app.vscode.answers.pick.push(function (modes) { return modes[0]; }, undefined);
+    await app.vscode.run('pasteshield.protectAgents');
+    assert.equal(app.vscode.shown.terminals.length, 1, 'nothing runs without a pick');
+  });
+});
+
+test('agent hooks command (#134): project installs and removals run in the project folder with --project', async function () {
+  var ws = folder('agents-ws');
+  await withAgents('project', { '.config/opencode/.keep': '' }, 'npx', async function () {
+    var app = await start({ workspaceFolders: [{ uri: uri(ws) }] });
+    app.vscode.answers.pick.push(function (modes) {
+      assert.equal(modes.length, 4);
+      assert.equal(modes[1].description, 'Shared with your team through ' + path.basename(ws));
+      return modes[3];
+    }, function (items) { return items.filter(function (i) { return i.label === 'OpenCode' || i.label === 'Codex'; }); });
+    await app.vscode.run('pasteshield.protectAgents');
+    var terminal = app.vscode.shown.terminals[0];
+    assert.equal(terminal.options.cwd, ws);
+    assert.deepEqual(terminal.sent, [
+      'npx --yes pasteshield@' + VERSION + ' hook uninstall --codex --project',
+      'npx --yes pasteshield@' + VERSION + ' hook uninstall --opencode --project'
+    ]);
+    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Removing the agent hooks .*Files: .*\.codex.hooks\.json, .*\.opencode.plugins.pasteshield\.js\. Restart OpenCode to unload the plugin\.$/);
+
+    app.vscode.answers.pick.push(function (modes) { return modes[1]; }, function (items) { return [items[5]]; });
+    await app.vscode.run('pasteshield.protectAgents');
+    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Installing .*Restart OpenCode to load the plugin\.$/);
+    app.vscode.answers.pick.push(function (modes) { return modes[0]; }, function (items) { return [items[4]]; });
+    await app.vscode.run('pasteshield.protectAgents');
+    assert.match(app.vscode.shown.info.pop(), /Files: .*\.gemini.settings\.json\.$/);
+  });
+});
+
+test('agent hooks offer (#134): once after a sanitize that masked something, only when an agent here lacks the hooks', async function () {
+  var quiet = Object.assign({ 'pasteshield.browserOffer': 0 }, NO_OFFER);
+  function offers(app) {
+    return app.vscode.shown.info.filter(function (m) { return /with free agent hooks\.$/.test(m); });
+  }
+  await withAgents('offer-none', { '.cursor/hooks.json': '{"hooks":{"stop":[{"command":"pasteshield hook cursor"}]}}' }, 'npx', async function () {
+    var app = await start(undefined, { globalState: quiet });
+    await sanitizeClipboard(app, SECRET_TEXT);
+    assert.deepEqual(offers(app), []);
+    assert.equal(app.context.store.get('pasteshield.agentOffer'), undefined, 'asks later once an agent appears');
+  });
+  await withAgents('offer', { '.claude/.keep': '', '.gemini/.keep': '' }, 'npx', async function () {
+    var browserFirst = await start(undefined, { globalState: NO_OFFER });
+    browserFirst.vscode.answers.info.push(undefined, undefined);
+    await sanitizeClipboard(browserFirst, SECRET_TEXT);
+    assert.equal(browserOffers(browserFirst).length, 1);
+    assert.deepEqual(offers(browserFirst), [], 'one prompt kind per session');
+
+    var app = await start(undefined, { globalState: quiet });
+    await sanitizeClipboard(app, 'nothing secret here');
+    assert.deepEqual(offers(app), []);
+    app.vscode.answers.info.push(undefined, function (msg, a, b) {
+      assert.deepEqual([a, b], ['Protect Agents…', 'Not now']);
+      return 'Protect Agents…';
+    });
+    app.vscode.answers.pick.push(undefined);
+    await sanitizeClipboard(app, SECRET_TEXT);
+    assert.deepEqual(offers(app), ['PasteShield can also mask the secrets Claude Code, Gemini CLI read from your files and commands, with free agent hooks.']);
+    assert.equal(app.vscode.shown.picks.length, 1, 'Protect Agents… opens the command');
+    assert.equal(app.context.store.get('pasteshield.agentOffer'), 0);
+    await sanitizeClipboard(app, SECRET_TEXT);
+    var later = await start(undefined, { globalState: Object.assign({ 'pasteshield.agentOffer': 0 }, quiet) });
+    later.vscode.answers.info.push(undefined, 'Not now');
+    await sanitizeClipboard(later, SECRET_TEXT);
+    assert.equal(offers(app).length + offers(later).length, 1);
   });
 });

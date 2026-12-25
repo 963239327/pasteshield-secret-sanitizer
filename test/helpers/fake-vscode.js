@@ -46,7 +46,7 @@ function createEditor(text, selection, opts) {
 function createVscode(setup) {
   setup = setup || {};
   var answers = Object.assign({ info: [], warning: [], error: [], input: [], pick: [] }, setup.answers);
-  var shown = { info: [], warning: [], error: [], external: [], documents: [], picks: [], inputs: [] };
+  var shown = { info: [], warning: [], error: [], external: [], documents: [], picks: [], inputs: [], terminals: [] };
   var commands = {};
   var contexts = {};
   var hoverProviders = [];
@@ -137,6 +137,13 @@ function createVscode(setup) {
       showQuickPick: async function (items, options) {
         shown.picks.push({ items: items, options: options });
         return answer('pick', [items, options]);
+      },
+      createTerminal: function (options) {
+        var terminal = { options: options, shown: false, sent: [] };
+        terminal.show = function () { terminal.shown = true; };
+        terminal.sendText = function (text) { terminal.sent.push(text); };
+        shown.terminals.push(terminal);
+        return terminal;
       },
       showTextDocument: async function (doc) {
         shown.documents.push(doc);

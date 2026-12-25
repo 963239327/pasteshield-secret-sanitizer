@@ -17,7 +17,7 @@
   "keywords": [
     "secrets",
     "api key",
-    "api keys",
+    "claude code",
     "env",
     ".env",
     "dotenv",
@@ -25,11 +25,11 @@
     "secret scanner",
     "mask",
     "redact",
-    "dlp",
+    "ai agent security",
     "credentials",
-    "tokens",
+    "codex",
     "password",
-    "jwt",
+    "agent hooks",
     "security",
     "privacy",
     "clipboard",
@@ -151,6 +151,11 @@
         "category": "PasteShield"
       },
       {
+        "command": "pasteshield.protectAgents",
+        "title": "PasteShield: Protect AI Coding Agents (Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI, OpenCode)",
+        "category": "PasteShield"
+      },
+      {
         "command": "pasteshield.openSample",
         "title": "PasteShield: Open a Sample .env with Fake Secrets",
         "category": "PasteShield"
@@ -189,6 +194,13 @@
             "description": "MCP server keys often sit as plain text in mcp.json, where any tool or agent that reads the file gets them. Check the configs of VS Code, Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex, and move VS Code and Cursor keys out in one click. Free, local.\n[Check MCP Configs](command:pasteshield.checkMcpConfigs)",
             "media": { "markdown": "walkthrough/mcp.md" },
             "completionEvents": ["onCommand:pasteshield.checkMcpConfigs"]
+          },
+          {
+            "id": "agents",
+            "title": "Protect your AI coding agents",
+            "description": "Agents read .env files, logs and command output on their own, so nothing is pasted. Free agent hooks mask secrets in what Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and OpenCode read and restore them in what they write. Needs Node.js.\n[Protect AI Coding Agents](command:pasteshield.protectAgents)",
+            "media": { "markdown": "walkthrough/agents.md" },
+            "completionEvents": ["onCommand:pasteshield.protectAgents"]
           },
           {
             "id": "chat",

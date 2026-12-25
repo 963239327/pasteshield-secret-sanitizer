@@ -8,6 +8,7 @@ var crypto = require('crypto');
 var os = require('os');
 var PasteShieldCore = require('./sanitizer-core');
 var McpConfig = require('./mcp-config');
+var AgentHooks = require('./agent-hooks');
 
 var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
 var GLOBAL_PROTECTED_COUNT_KEY = 'pasteshield.totalProtectedCount';
@@ -42,6 +43,8 @@ var BROWSER_STORES = [
   { name: 'Edge', url: 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc' }
 ];
 var GLOBAL_BROWSER_OFFER_KEY = 'pasteshield.browserOffer';
+var GLOBAL_AGENT_OFFER_KEY = 'pasteshield.agentOffer';
+var AGENT_HOOKS_README_URL = 'https://github.com/963239327/pasteshield-secret-sanitizer#protect-ai-coding-agents-claude-code--cursor--codex--opencode';
 var BROWSER_OFFER_LATER_GAP = 10;
 
 function browserStoreUrl(store, utmContent) {
@@ -500,7 +503,10 @@ function activate(context) {
       return;
     }
     var res = await copySanitized(clipText, 'Sanitized the clipboard', 'Checked the clipboard');
-    if (res.totalRedactions > 0) await maybeOfferBrowserExtension();
+    if (res.totalRedactions > 0) {
+      await maybeOfferBrowserExtension();
+      await maybeOfferAgentHooks();
+    }
   });
 
   // 1c. "Paste sanitized" among the editor's paste options, where the paste API exists (VS Code 1.97+).
@@ -1146,6 +1152,11 @@ function activate(context) {
         cmd: 'pasteshield.checkMcpConfigs'
       },
       {
+        label: '$(hubot) Protect AI Coding Agents (Hooks)',
+        description: 'Free · Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI, OpenCode',
+        cmd: 'pasteshield.protectAgents'
+      },
+      {
         label: '$(organization) Initialize Team .pasteshield.json & Pre-Commit Gate',
         description: isPro ? 'Team Policy Active' : 'Team Pack ($29 / 5 seats) or Pro ($9)',
         cmd: 'pasteshield.initTeamPolicy'
@@ -1162,7 +1173,7 @@ function activate(context) {
       }
     ];
     if (!isPro) {
-      items.splice(9, 0, {
+      items.splice(10, 0, {
         label: '$(rocket) Get PasteShield Pro ($9 Solo) / 5-Seat Team Pack ($29)',
         description: 'Zero subscription · Team .pasteshield.json, Context Packs & Git leak gate',
         url: TEAM_PORTAL_URL + '&utm_content=status_menu'
@@ -1325,7 +1336,99 @@ function activate(context) {
   var mcpOpenListener = vscode.workspace.onDidOpenTextDocument(noticeMcpConfig);
   var mcpSaveListener = vscode.workspace.onDidSaveTextDocument(noticeMcpConfig);
 
+  // 11. Agent hooks from the editor (#134): the CLI's own installer in a visible terminal, one copy of the hook logic.
+  function agentEnv() {
+    var folders = vscode.workspace.workspaceFolders || [];
+    return {
+      home: os.homedir(),
+      cwd: folders.length ? folders[0].uri.fsPath : '',
+      codexHome: process.env.CODEX_HOME,
+      copilotHome: process.env.COPILOT_HOME,
+      xdgConfigHome: process.env.XDG_CONFIG_HOME
+    };
+  }
+  function readTextFile(file) {
+    try {
+      return fs.readFileSync(file, 'utf8');
+    } catch (e) {
+      return null;
+    }
+  }
+  function agentStatus(project) {
+    return AgentHooks.status(agentEnv(), project, fs.existsSync, readTextFile);
+  }
+  function npxOnPath() {
+    var names = process.platform === 'win32' ? ['npx.cmd', 'npx.exe', 'npx'] : ['npx'];
+    return String(process.env.PATH || '').split(path.delimiter).some(function (dir) {
+      return dir && names.some(function (name) { return fs.existsSync(path.join(dir, name)); });
+    });
+  }
+
+  var protectAgentsCmd = vscode.commands.registerCommand('pasteshield.protectAgents', async function () {
+    if (!npxOnPath()) {
+      var help = await vscode.window.showErrorMessage(
+        'PasteShield: The agent hooks run with Node.js, and npx is not on your PATH. Install Node.js 16 or later, restart the editor and run this again.',
+        'Open Instructions'
+      );
+      if (help) await vscode.env.openExternal(vscode.Uri.parse(AGENT_HOOKS_README_URL));
+      return;
+    }
+    var root = agentEnv().cwd;
+    var modes = [{ label: '$(shield) Install for me', description: 'Every project on this machine', action: 'install', project: false }];
+    if (root) modes.push({ label: '$(repo) Install in this project', description: 'Shared with your team through ' + path.basename(root), action: 'install', project: true });
+    modes.push({ label: '$(trash) Remove for me', description: 'Removes only PasteShield\'s entries', action: 'uninstall', project: false });
+    if (root) modes.push({ label: '$(trash) Remove from this project', description: 'Removes only PasteShield\'s entries', action: 'uninstall', project: true });
+    var mode = await vscode.window.showQuickPick(modes, {
+      placeHolder: 'PasteShield agent hooks mask secrets in what AI coding agents read and restore them in what they write'
+    });
+    if (!mode) return;
+    var install = mode.action === 'install';
+    var items = agentStatus(mode.project).map(function (agent) {
+      return {
+        label: agent.name,
+        description: agent.installed ? 'installed' : agent.found ? 'not installed' : 'not found',
+        detail: tildePath(agent.file),
+        picked: install ? agent.found && !agent.installed : agent.installed,
+        agent: agent
+      };
+    });
+    var chosen = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      placeHolder: install ? 'Agents to protect (found ones are ticked)' : 'Agents to remove the PasteShield hooks from'
+    });
+    if (!chosen || !chosen.length) return;
+    var terminal = vscode.window.createTerminal({ name: 'PasteShield agent hooks', cwd: mode.project ? root : undefined });
+    terminal.show();
+    chosen.forEach(function (item) {
+      terminal.sendText(AgentHooks.cliCommand(PasteShieldCore.VERSION, mode.action, item.agent.id, mode.project));
+    });
+    var ids = chosen.map(function (item) { return item.agent.id; });
+    var notes = [];
+    if (install && ids.indexOf('codex') !== -1) notes.push('Codex runs them only after you trust them: open /hooks in Codex.');
+    if (ids.indexOf('opencode') !== -1) notes.push('Restart OpenCode to ' + (install ? 'load' : 'unload') + ' the plugin.');
+    vscode.window.showInformationMessage(['PasteShield: ' + (install ? 'Installing' : 'Removing') +
+      ' the agent hooks in the terminal; your other hooks are kept. Files: ' +
+      chosen.map(function (item) { return tildePath(item.agent.file); }).join(', ') + '.'].concat(notes).join(' '));
+  });
+
+  // After a sanitize masked something, offer the agent hooks once when an agent is here without them (one prompt per session).
+  async function maybeOfferAgentHooks() {
+    if (context.globalState.get(GLOBAL_AGENT_OFFER_KEY) !== undefined || otherPromptShown('agents')) return;
+    var unprotected = agentStatus(false).filter(function (agent) { return agent.found && !agent.installed; });
+    if (!unprotected.length) return;
+    promptsShown.agents = true;
+    await context.globalState.update(GLOBAL_AGENT_OFFER_KEY, 0);
+    var pick = await vscode.window.showInformationMessage(
+      'PasteShield can also mask the secrets ' + unprotected.map(function (agent) { return agent.name; }).join(', ') +
+        ' read from your files and commands, with free agent hooks.',
+      'Protect Agents…',
+      'Not now'
+    );
+    if (pick === 'Protect Agents…') await vscode.commands.executeCommand('pasteshield.protectAgents');
+  }
+
   context.subscriptions.push(
+    protectAgentsCmd,
     checkMcpConfigsCmd,
     mcpOpenListener,
     mcpSaveListener,

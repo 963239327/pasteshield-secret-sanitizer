@@ -29,7 +29,7 @@ export const BROWSER_ZIP = 'pasteshield-browser-extension-chromium.zip';
 export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'bin/pasteshield-mcp.js', 'bin/pasteshield-cli.js'];
 export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js',
   'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md',
-  'walkthrough/browser.md', 'walkthrough/mcp.md', 'mcp-config.js'];
+  'walkthrough/browser.md', 'walkthrough/mcp.md', 'walkthrough/agents.md', 'mcp-config.js', 'agent-hooks.js'];
 const SEMVER = '(\\d+\\.\\d+\\.\\d+)';
 
 export const vsixName = (version) => `pasteshield-ai-secret-sanitizer-${version}.vsix`;
