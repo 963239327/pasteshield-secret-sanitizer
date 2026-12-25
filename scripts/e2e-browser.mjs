@@ -235,6 +235,42 @@ try {
   }
   console.log('✓ settings page opens on install, every field has a name');
 
+  // #132: the welcome page's fake .env, drawn whole at phone and desktop widths, then pasted into a chat it links
+  for (const [width, height] of [[375, 812], [1280, 720]]) {
+    await options.setViewportSize({ width, height });
+    await options.getByRole('button', { name: 'Copy a sample .env' }).click();
+    await options.getByRole('status').filter({ hasText: 'Copied 4 fake secrets.' }).waitFor({ timeout: 3000 });
+    const drawn = await options.evaluate(() => ['#copySample', '#sample-status', '#sample-chats'].map((sel) => {
+      const el = document.querySelector(sel);
+      const r = el.getBoundingClientRect();
+      const ok = r.width > 0 && r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1;
+      return ok ? sel : `${sel} clipped: ${JSON.stringify({ left: r.left, right: r.right, sw: el.scrollWidth, cw: el.clientWidth })}`;
+    }).concat(document.documentElement.scrollWidth <= innerWidth ? [] : ['page scrolls sideways']));
+    assert.deepEqual(drawn, ['#copySample', '#sample-status', '#sample-chats'], `${width}px: the sample button, status and chats fit`);
+  }
+  assert.equal(await options.evaluate(() => navigator.clipboard.readText()), await options.evaluate(() => PasteShieldOptions.SAMPLE_ENV),
+    'the button copies the sample');
+  const [trial] = await Promise.all([context.waitForEvent('page'), options.getByRole('status').getByRole('link', { name: 'Claude' }).click()]);
+  trial.on('pageerror', (e) => errors.push(`sample: ${e.message}`));
+  await trial.waitForLoadState();
+  assert.equal(trial.url(), 'https://claude.ai/new');
+  await trial.waitForTimeout(300);
+  await trial.locator('[data-editor]').click();
+  await trial.keyboard.press('ControlOrMeta+V');
+  await trial.getByRole('status').filter({ hasText: 'PasteShield masked' }).waitFor({ timeout: 3000 });
+  const trialText = await editorText(trial);
+  for (const tag of ['<OPENAI_KEY_1>', '<AWS_ACCESS_KEY_1>', '<GITHUB_TOKEN_1>', '<DB_URI_1>']) assert.ok(trialText.includes(tag), `sample: ${tag} in the chat`);
+  assert.ok(!/Fake|AKIA/.test(trialText.replace(/^#.*$/m, '')), `sample: no fake value reaches the chat: ${JSON.stringify(trialText)}`);
+  await trial.evaluate(() => window.addReply('Your keys: <OPENAI_KEY_1> and <GITHUB_TOKEN_1>.'));
+  await trial.waitForTimeout(1200);
+  const trialCdp = await context.newCDPSession(trial);
+  const trialDom = JSON.stringify((await trialCdp.send('DOM.getDocument', { depth: -1, pierce: true })).root);
+  assert.ok(trialDom.includes('Fake0123456789abcdefghijklmnopqrstuv'), 'sample: the reply shows the real (fake) value on screen');
+  assert.equal(await trial.evaluate(() => window.drawnAt('.reply')), 'PASTESHIELD-OVERLAY', 'sample: drawn over the placeholder');
+  await trial.close();
+  await options.setViewportSize({ width: 1280, height: 720 });
+  console.log('✓ the welcome page copies a fake .env at 375 px and 1280 px; pasted into the Claude it links, it is masked and revealed (#132)');
+
   for (const [url, html] of Object.entries(FIXTURES)) {
     const p = await context.newPage();
     p.on('pageerror', (e) => errors.push(`${url}: ${e.message}`));

@@ -16,6 +16,16 @@
   <section id="welcome" aria-labelledby="welcome-title">
     <h2 id="welcome-title">How it works</h2>
     <p id="open-tabs" role="status" hidden></p>
+    <div id="try">
+      <p>Try it first with fake secrets: copy a sample <code>.env</code> and paste it into an AI chat.</p>
+      <button id="copySample" type="button">Copy a sample .env</button>
+      <p id="sample-status" role="status"></p>
+      <div id="sample-manual" hidden>
+        <label for="sample-text">Sample .env with fake secrets</label>
+        <textarea id="sample-text" rows="5" readonly spellcheck="false"></textarea>
+      </div>
+      <ul id="sample-chats" aria-label="AI chats PasteShield protects" hidden></ul>
+    </div>
     <ol>
       <li>Paste code, logs or a <code>.env</code> file into a supported AI chat as usual, or drop, attach or paste the file. Text files up to 5 MB are masked, including <code>credentials</code>, <code>id_rsa</code> and other files with no extension; images, PDFs and larger files go as they are.</li>
       <li>Secrets become placeholders such as <code>&lt;OPENAI_KEY_1&gt;</code> before the site sees them. A notice says what was masked and offers <strong>Paste original</strong>.</li>

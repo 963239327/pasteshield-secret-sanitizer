@@ -29,6 +29,43 @@
     failed: 'Reload AI chat tabs that were open before you installed PasteShield.'
   };
 
+  // a first masked paste without a real key (#132): the editor's fake .env (#41). The value lines equal SAMPLE_ENV in
+  // vscode-extension/extension.js (test); literals are split so secret scanners and push protection pass them.
+  var SAMPLE_ENV = [
+    '# PasteShield sample: every value below is fake. Paste it into an AI chat, then ask the AI to repeat it.',
+    'OPENAI_API_KEY=sk-' + 'proj-' + 'Fake1234567890abcdefFAKE1234567890abcdef',
+    'AWS_ACCESS_KEY_ID=AKIA' + 'FAKE1234567890AB',
+    'GITHUB_TOKEN=ghp_' + 'Fake' + '0123456789abcdefghijklmnopqrstuv',
+    'DATABASE_URL=postgres://app:' + 'FakePassw0rd' + '@10.0.0.12:5432/shop'
+  ].join('\n') + '\n';
+  var SAMPLE = {
+    copied: 'Copied 4 fake secrets. Paste them into ChatGPT, Claude or any chat below, then ask the AI to repeat them.',
+    manual: 'Your browser did not let PasteShield copy, so the sample is selected below. Press ⌘C or Ctrl+C, paste it into ChatGPT, ' +
+      'Claude or any chat below, then ask the AI to repeat it.'
+  };
+  // the chats PasteShield protects out of the box (test: each host is in custom-sites.js BUILT_IN_HOSTS)
+  var SAMPLE_CHATS = [['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new'], ['Gemini', 'https://gemini.google.com/app'],
+    ['Microsoft Copilot', 'https://copilot.microsoft.com/'], ['Perplexity', 'https://www.perplexity.ai/'], ['DeepSeek', 'https://chat.deepseek.com/'],
+    ['Grok', 'https://grok.com/'], ['Le Chat', 'https://chat.mistral.ai/chat']];
+
+  function chatLink(doc, chat) {
+    var a = doc.createElement('a');
+    a.href = chat[1];
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = chat[0];
+    return a;
+  }
+
+  /** Writes `text` into `el` with each chat it names as a link. */
+  function linkChats(doc, el, text) {
+    el.textContent = '';
+    text.split(/(ChatGPT|Claude)/).forEach(function (part) {
+      var chat = SAMPLE_CHATS.filter(function (c) { return c[0] === part; })[0];
+      el.appendChild(chat ? chatLink(doc, chat) : doc.createTextNode(part));
+    });
+  }
+
   /** Shows the install result once: the key is removed, so later visits to the settings page say nothing. */
   function showOpenTabs(ext, el) {
     return ext.storage.session.get('openTabs').then(function (r) {
@@ -269,6 +306,30 @@
       });
     }
 
+    /** Copies the fake .env from the click; a browser that refuses gets it selected in a read-only box instead. */
+    function copySample() {
+      var clipboard = env.clipboard;
+      var write = clipboard && clipboard.writeText ? clipboard.writeText(SAMPLE_ENV) : Promise.reject(new Error('no clipboard'));
+      return write.then(function () { return true; }, function () { return false; }).then(function (copied) {
+        var box = $('sample-text');
+        $('sample-manual').hidden = copied;
+        if (!copied) {
+          box.focus();
+          box.select();
+        }
+        linkChats(doc, $('sample-status'), copied ? SAMPLE.copied : SAMPLE.manual);
+        $('sample-chats').hidden = false;
+        return copied;
+      });
+    }
+
+    $('sample-text').value = SAMPLE_ENV;
+    SAMPLE_CHATS.forEach(function (chat) {
+      var li = doc.createElement('li');
+      li.appendChild(chatLink(doc, chat));
+      $('sample-chats').appendChild(li);
+    });
+
     var form = doc.querySelector('main');
     form.addEventListener('change', function (event) {
       if (event.target !== keyInput && event.target !== siteInput) save();
@@ -276,6 +337,7 @@
     $('activate').addEventListener('click', function () { activate(); });
     $('remove').addEventListener('click', function () { removeKey(); });
     $('addSite').addEventListener('click', function () { addSite(); });
+    $('copySample').addEventListener('click', function () { copySample(); });
     siteInput.addEventListener('keydown', function (event) {
       if (event.key === 'Enter') addSite();
     });
@@ -292,17 +354,19 @@
     });
     var openTabs = showOpenTabs(ext, $('open-tabs'));
     return { ready: ready, openTabs: openTabs, activate: activate, removeKey: removeKey, save: save, collect: collect, addSite: addSite,
-      removeSite: removeSite };
+      removeSite: removeSite, copySample: copySample };
   }
 
-  var api = { init: init, REASONS: REASONS, SITE_REASONS: SITE_REASONS, OPEN_TABS: OPEN_TABS };
+  var api = { init: init, REASONS: REASONS, SITE_REASONS: SITE_REASONS, OPEN_TABS: OPEN_TABS, SAMPLE_ENV: SAMPLE_ENV, SAMPLE: SAMPLE,
+    SAMPLE_CHATS: SAMPLE_CHATS };
   root.PasteShieldOptions = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  /* node:coverage ignore next 10 */ // runs only on the extension's options page; the e2e opens it in Chromium
+  /* node:coverage ignore next 11 */ // runs only on the extension's options page; the e2e opens it in Chromium
   } else {
     root.PasteShieldOptions.instance = init({
       document: document,
+      clipboard: navigator.clipboard,
       ext: typeof browser !== 'undefined' ? browser : chrome,
       core: root.PasteShieldCore,
       settings: root.PasteShieldSettings,

@@ -812,11 +812,59 @@ test('options: the welcome page says once whether the chat tabs open at install 
   }
 });
 
+test('options: the welcome page copies a fake .env the engine masks into 4 placeholders (#132)', async function () {
+  var masked = core.createVault().sanitize(Options.SAMPLE_ENV, Settings.toSanitizerOptions(Settings.normalize({})));
+  assert.deepEqual(masked.countsByCategory, { OPENAI_KEY: 1, AWS_ACCESS_KEY: 1, GITHUB_TOKEN: 1, DB_URI: 1 });
+  var values = Options.SAMPLE_ENV.split('\n').filter(function (l) { return l && l[0] !== '#'; }).map(function (l) { return l.slice(l.indexOf('=') + 1); });
+  assert.equal(values.length, 4);
+  values.forEach(function (v) { assert.ok(!masked.sanitizedText.includes(v), 'masked: ' + v); });
+
+  var writes = [];
+  var o = await startOptions({}, { clipboard: { writeText: function (t) { writes.push(t); return Promise.resolve(); } } });
+  assert.equal(o.$('sample-chats').hidden, true);
+  assert.equal(o.$('sample-text').value, Options.SAMPLE_ENV);
+  o.$('copySample').click();
+  await wait(0);
+  assert.deepEqual(writes, [Options.SAMPLE_ENV]);
+  assert.equal(o.$('sample-status').textContent, Options.SAMPLE.copied);
+  assert.equal(o.$('sample-status').getAttribute('role'), 'status');
+  assert.deepEqual([].map.call(o.$('sample-status').querySelectorAll('a'), function (a) { return [a.textContent, a.href, a.target]; }),
+    [['ChatGPT', 'https://chatgpt.com/', '_blank'], ['Claude', 'https://claude.ai/new', '_blank']]);
+  assert.equal(o.$('sample-manual').hidden, true);
+  assert.equal(o.$('sample-chats').hidden, false);
+  assert.equal(o.$('sample-chats').querySelectorAll('a[target="_blank"][rel="noopener"]').length, Options.SAMPLE_CHATS.length);
+  assert.equal(o.ext.store.enabled, undefined, 'copying saves no setting');
+  await o.win.happyDOM.close();
+
+  for (var clipboard of [{ writeText: function () { return Promise.reject(new Error('denied')); } }, {}, undefined]) {
+    var off = await startOptions({}, { clipboard: clipboard });
+    assert.equal(await off.ui.copySample(), false);
+    assert.equal(off.$('sample-manual').hidden, false);
+    assert.equal(off.win.document.activeElement, off.$('sample-text'));
+    assert.equal(off.$('sample-text').readOnly, true);
+    assert.equal(off.$('sample-text').selectionEnd - off.$('sample-text').selectionStart, Options.SAMPLE_ENV.length, 'all of it selected');
+    assert.equal(off.$('sample-status').textContent, Options.SAMPLE.manual);
+    assert.equal(off.$('sample-chats').hidden, false);
+    await off.win.happyDOM.close();
+  }
+});
+
+test('options: the browser sample keeps the editor sample\'s fake values, and its chats are the built-in ones (#132)', function () {
+  var src = fs.readFileSync(path.join(__dirname, '..', 'vscode-extension', 'extension.js'), 'utf8');
+  var editor = new Function(src.match(/var SAMPLE_ENV = \[[\s\S]*?\]\.join\('\\n'\) \+ '\\n';/)[0] + ' return SAMPLE_ENV;')();
+  var body = function (text) { return text.split('\n').filter(function (l) { return l[0] !== '#'; }).join('\n'); };
+  assert.equal(body(Options.SAMPLE_ENV), body(editor));
+  assert.match(Options.SAMPLE_ENV.split('\n')[0], /^# .*fake/);
+  Options.SAMPLE_CHATS.forEach(function (chat) {
+    assert.ok(Sites.BUILT_IN_HOSTS.indexOf(new URL(chat[1]).hostname) !== -1, chat[0] + ' is a protected chat');
+  });
+});
+
 async function startOptions(stored, opts) {
   var win = new Window({ url: 'chrome-extension://pasteshield/options.html' });
   win.document.write(OPTIONS_HTML);
   var ext = fakeExt(stored, opts);
-  var ui = Options.init({ document: win.document, ext: ext, core: core, settings: Settings, sites: Sites });
+  var ui = Options.init({ document: win.document, ext: ext, core: core, settings: Settings, sites: Sites, clipboard: opts && opts.clipboard });
   await ui.ready;
   var $ = function (id) { return win.document.getElementById(id); };
   return { win: win, ext: ext, ui: ui, $: $ };

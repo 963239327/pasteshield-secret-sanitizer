@@ -17,3 +17,6 @@ code { overflow-wrap: anywhere; }
 #siteList { list-style: none; padding: 0; margin: 8px 0; }
 #siteList li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 0; }
 #siteList code { flex: 1 1 200px; }
+#try { margin: 8px 0 16px; }
+#sample-status:empty { display: none; }
+#sample-chats { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; margin: 4px 0; }
