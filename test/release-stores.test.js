@@ -132,7 +132,7 @@ test('release-stores: the hash ignores the version; notes fill in the version', 
   assert.ok(rs.notesFor(listing.replace('cws-test-instructions (500 characters max)', 'cws-test-instructions'), 'cws-test-instructions', VERSION).length <= 500);
 });
 
-test('release-stores: reviewer texts name every manifest permission and the install-time injection into open chat tabs (#124)', async function () {
+test('release-stores: reviewer texts name every manifest permission, the install-time injection and the popup\'s Protect this site (#124, #127)', async function () {
   var rs = await load();
   var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
   var manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension', 'manifest.json'), 'utf8'));
@@ -150,6 +150,16 @@ test('release-stores: reviewer texts name every manifest permission and the inst
   assert.match(scripting, /Every user, once at install: .*scripting\.executeScript/);
   assert.match(scripting, /Pro only: .*scripting\.registerContentScripts/);
   assert.match(rs.notesFor(listing, 'cws-edge-host-justification', VERSION), /host permissions, used once at install/);
+  // #127: the popup asks for a site and the worker injects into its open tabs, so every text that names them says so
+  var popup = fs.readFileSync(path.join(ROOT, 'browser-extension', 'src', 'popup.js'), 'utf8');
+  assert.match(popup, /permissions\.request/);
+  assert.match(background.slice(background.indexOf('function addPendingSite')), /inject\(/);
+  ['amo-reviewer-notes', 'edge-certification-notes', 'cws-edge-scripting-justification', 'cws-edge-host-justification'].forEach(function (k) {
+    var text = rs.notesFor(listing, k, VERSION);
+    assert.match(text, /Protect this site in the toolbar popup/, k);
+    assert.match(text, /After Protect this site .*scripting\.executeScript|after the popup click also injected into its open tabs/, k);
+    assert.doesNotMatch(text, /Nothing else is injected/, k);
+  });
 });
 
 test('release-stores: refuses unknown stores, missing or stale zips and a changed package under a sent version', async function () {
