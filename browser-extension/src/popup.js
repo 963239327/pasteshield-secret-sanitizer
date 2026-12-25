@@ -68,8 +68,11 @@
       if (site.kind === 'open') head = 'Not protected on ' + site.host + '.';
       else if (site.kind === 'needs_pro') head = 'Off on ' + site.host + ': your own AI sites need Pro.';
       else if (site.kind !== 'other') {
-        head = current.enabled ? 'Protected on ' + site.host + '.' : TEXT.off;
-        detail = !status ? TEXT.reload : status.on ? masked(status.masked) : TEXT.needsPro;
+        var covered = !status || status.covered;
+        head = !current.enabled ? TEXT.off : covered ? 'Protected on ' + site.host + '.' : 'Not protected on ' + site.host + '.';
+        // the switch is this popup's own; the tab only says whether its site is covered (#128)
+        if (!current.enabled) detail = status ? masked(status.masked) : '';
+        else detail = !status ? TEXT.reload : covered ? masked(status.masked) : TEXT.needsPro;
       }
       $('state').textContent = head;
       $('detail').textContent = detail;

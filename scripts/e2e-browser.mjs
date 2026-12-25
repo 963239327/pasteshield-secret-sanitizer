@@ -503,15 +503,17 @@ try {
   popup.on('pageerror', (e) => errors.push(`popup: ${e.message}`));
   await popup.goto(`chrome-extension://${extId}/popup.html`);
   await popup.waitForFunction(() => document.getElementById('state').textContent.length > 0, null, { timeout: 5000 });
-  const tabStatus = await popup.evaluate(async (match) => {
+  const askTab = () => popup.evaluate(async (match) => {
     const [t] = await chrome.tabs.query({ url: match });
     return chrome.tabs.sendMessage(t.id, { type: 'pasteshield:status' });
   }, OWN_SITE + '*');
-  assert.ok(tabStatus.on && tabStatus.masked >= 1, `popup: the tab reports its masked count (${JSON.stringify(tabStatus)})`);
-  assert.deepEqual(Object.keys(tabStatus).sort(), ['masked', 'on'], 'popup: no value or placeholder leaves the tab');
+  const tabStatus = await askTab();
+  assert.ok(tabStatus.covered && tabStatus.masked >= 1, `popup: the tab reports its masked count (${JSON.stringify(tabStatus)})`);
+  assert.deepEqual(Object.keys(tabStatus).sort(), ['covered', 'masked'], 'popup: no value or placeholder leaves the tab');
   const toggle = popup.getByLabel('Mask secrets when I paste into an AI chat');
   await toggle.uncheck();
   assert.equal((await popup.evaluate(() => chrome.storage.local.get('enabled'))).enabled, false, 'popup: the switch turns masking off');
+  assert.deepEqual(await askTab(), tabStatus, 'popup: the switch is not the tab\'s to report, so a licensed site stays covered (#128)');
   await toggle.check();
   assert.equal((await popup.evaluate(() => chrome.storage.local.get('enabled'))).enabled, true);
   await popup.close();

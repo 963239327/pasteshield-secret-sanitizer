@@ -982,10 +982,11 @@
       // the rating counter is no setting: its writes reload nothing
       if (area === 'managed' || area === 'local' && Object.keys(changes).some(function (k) { return RATING_KEYS.indexOf(k) === -1; })) loadSettings();
     });
-    // the toolbar popup's status line (#120): a count only, never a value or a placeholder
+    // the toolbar popup's status line (#120): a count only, never a value or a placeholder. `covered` leaves the main
+    // switch out: the popup knows it first, while this tab may not have reloaded its settings yet (#128)
     function onStatus(message, _sender, sendResponse) {
       if (!message || message.type !== STATUS_MESSAGE) return false;
-      sendResponse({ masked: vault.size(), on: settings.enabled && !siteOff() });
+      sendResponse({ masked: vault.size(), covered: !siteOff() });
       return false;
     }
     ext.runtime.onMessage.addListener(onStatus);

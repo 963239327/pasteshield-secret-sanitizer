@@ -1857,7 +1857,7 @@ async function startPopup(stored, url, opts) {
 }
 
 test('popup: a chat tab shows its masked count from the tab, never a value; the switch turns masking off (#120)', async function () {
-  var p = await startPopup({}, 'https://chatgpt.com/c/1', { tabStatus: { masked: 2, on: true } });
+  var p = await startPopup({}, 'https://chatgpt.com/c/1', { tabStatus: { masked: 2, covered: true } });
   assert.deepEqual(p.ext.queried, [{ active: true, currentWindow: true }]);
   assert.deepEqual(p.ext.sentTo, [[7, { type: Popup.STATUS }]]);
   assert.equal(p.text('state'), 'Protected on chatgpt.com.');
@@ -1877,11 +1877,28 @@ test('popup: a chat tab shows its masked count from the tab, never a value; the 
   assert.equal(p.ext.opened, 1);
   await p.win.happyDOM.close();
 
+  // #128: with the switch off, a free user's built-in site never hears about a licence key, reopened or switched back
+  // on while the tab still answers from before the change
+  var off = await startPopup({ enabled: false }, 'https://chatgpt.com/c/1', { tabStatus: { masked: 1, covered: true } });
+  assert.equal(off.text('state'), Popup.TEXT.off);
+  assert.equal(off.text('detail'), '1 secret masked in this tab.');
+  off.$('enabled').checked = true;
+  off.$('enabled').dispatchEvent(new off.win.Event('change'));
+  assert.equal(off.text('state'), 'Protected on chatgpt.com.');
+  await wait(0);
+  assert.equal(off.text('detail'), '1 secret masked in this tab.');
+  await off.win.happyDOM.close();
+  var none = await startPopup({ enabled: false }, 'https://claude.ai/new');
+  assert.equal(none.text('state'), Popup.TEXT.off);
+  assert.equal(none.text('detail'), null, 'off and no script in the tab: no reload request either');
+  await none.win.happyDOM.close();
+
   assert.equal(Popup.masked(0), 'No secrets masked in this tab yet.');
   assert.equal(Popup.masked(1), '1 secret masked in this tab.');
-  for (var [status, line] of [[undefined, Popup.TEXT.reload], [null, Popup.TEXT.reload], [{}, Popup.TEXT.reload], [{ masked: 1, on: false }, Popup.TEXT.needsPro]]) {
+  for (var [status, line] of [[undefined, Popup.TEXT.reload], [null, Popup.TEXT.reload], [{}, Popup.TEXT.reload], [{ masked: 1, covered: false }, Popup.TEXT.needsPro]]) {
     var q = await startPopup({}, 'https://claude.ai/new', status === undefined ? {} : { tabStatus: status });
     assert.equal(q.text('detail'), line, 'a tab without PasteShield yet (opened before the install) asks for a reload');
+    assert.equal(q.text('state'), line === Popup.TEXT.needsPro ? 'Not protected on claude.ai.' : 'Protected on claude.ai.');
     await q.win.happyDOM.close();
   }
 });
@@ -1915,7 +1932,7 @@ test('popup: another site offers Pro, or for a Pro user one click to protect it 
   assert.notEqual(noKey.text('pro'), null);
   await noKey.win.happyDOM.close();
 
-  var own = await startPopup({ customSites: ['https://ai.example.com/*'], licenseKey: 'K' }, 'https://ai.example.com/chat', { tabStatus: { masked: 0, on: true } });
+  var own = await startPopup({ customSites: ['https://ai.example.com/*'], licenseKey: 'K' }, 'https://ai.example.com/chat', { tabStatus: { masked: 0, covered: true } });
   assert.equal(own.text('state'), 'Protected on ai.example.com.');
   assert.equal(own.text('detail'), 'No secrets masked in this tab yet.');
   await own.win.happyDOM.close();
@@ -1991,7 +2008,7 @@ test('background: adds the site the popup left once the browser grants it, one c
   assert.deepEqual(order, [1, 2]);
 });
 
-test('content: tells the popup how many secrets this tab masked and whether it is on, nothing else (#120)', async function () {
+test('content: tells the popup how many secrets this tab masked and whether its site is covered, nothing else (#120, #128)', async function () {
   var t = await startContent('<textarea id="box"></textarea>');
   var reply = null;
   var answer = function (r) { reply = r; };
@@ -2000,15 +2017,15 @@ test('content: tells the popup how many secrets this tab masked and whether it i
   assert.equal(t.cs.onStatus({ type: 'other' }, {}, answer), false);
   assert.equal(reply, null);
   t.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
-  assert.deepEqual(reply, { masked: 0, on: true });
+  assert.deepEqual(reply, { masked: 0, covered: true });
   paste(t.win, t.doc.getElementById('box'), ENV_TEXT);
   t.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
-  assert.deepEqual(reply, { masked: 1, on: true });
+  assert.deepEqual(reply, { masked: 1, covered: true });
   await done(t);
   assert.equal(t.ext.listeners.message.length, 0, 'stop removes the listener');
 
   var own = await startContent('', { customSites: ['https://ai.example.com/*'] }, { url: 'https://ai.example.com/' });
   own.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
-  assert.deepEqual(reply, { masked: 0, on: false }, 'an own site without Pro is off');
+  assert.deepEqual(reply, { masked: 0, covered: false }, 'an own site without Pro is off');
   await done(own);
 });
