@@ -65,6 +65,14 @@
         "type": "string"
       }
     },
+    "namesToMask": {
+      "title": "Names and words to mask",
+      "description": "Client, colleague or project names, one per entry; each becomes <NAME_n>. Free users get the first 3, Pro all.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "customPatterns": {
       "title": "Custom patterns",
       "description": "Masked with Pro, each as LABEL::regular expression.",

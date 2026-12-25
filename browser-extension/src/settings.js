@@ -20,6 +20,7 @@
     licenseKey: '',
     customPatterns: [],
     companyDomains: [],
+    namesToMask: [],
     customSites: []
   };
   // the match pattern of one of the user's own AI sites (#89), as custom-sites.js stores it
@@ -34,7 +35,7 @@
   var FLAGS = ['enabled', 'revealReplies', 'restoreCopies', 'maskFiles', 'checkTyped', 'redactEmails', 'redactInternalIps', 'entropyDetection',
     'redactPersonalData', 'redactPhones', 'allowPasteOriginal'];
   // what an administrator can set for every user through managed storage (#109; managed_schema.json)
-  var MANAGED_KEYS = FLAGS.concat(['licenseKey', 'companyDomains', 'customPatterns']);
+  var MANAGED_KEYS = FLAGS.concat(['licenseKey', 'companyDomains', 'customPatterns', 'namesToMask']);
 
   function cleanList(value) {
     if (!Array.isArray(value)) return [];
@@ -55,6 +56,7 @@
     out.licenseKey = typeof src.licenseKey === 'string' ? src.licenseKey.trim() : '';
     out.customPatterns = cleanList(src.customPatterns);
     out.companyDomains = cleanList(src.companyDomains);
+    out.namesToMask = cleanList(src.namesToMask);
     out.customSites = cleanList(src.customSites).filter(function (p) { return SITE_PATTERN_RE.test(p); });
     return out;
   }
@@ -96,7 +98,8 @@
       redactPersonalData: s.redactPersonalData,
       redactPhones: s.redactPhones,
       customPatterns: s.customPatterns,
-      companyDomains: s.companyDomains
+      companyDomains: s.companyDomains,
+      namesToMask: s.namesToMask
     };
   }
 

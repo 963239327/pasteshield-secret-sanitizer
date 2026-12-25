@@ -467,12 +467,27 @@ try {
   }
   console.log('✓ a composer the page focused on load is checked on a Send click (#102)');
 
+  // #129: a free user's first 3 names are masked; a 4th offers Pro and is left alone
+  const namesField = options.getByLabel('Names and words to mask, one per line, for example Acme Corp');
+  await namesField.fill('Project Falcon\nAcme Corp\nJane Doe\nDee');
+  await namesField.blur();
+  await options.getByText('Without Pro only your first 3 names are masked; Pro masks all 4.').waitFor({ timeout: 5000 });
+  const named = await context.newPage();
+  await named.goto('https://claude.ai/new');
+  await named.waitForTimeout(800);
+  await pasteFromClipboard(named, "Ask Acme Corp's Jane Doe about Dee");
+  await named.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('<NAME_2>'), null, { timeout: 5000 });
+  assert.equal((await editorText(named)).trim(), "Ask <NAME_1>'s <NAME_2> about Dee");
+  await named.close();
+  console.log('✓ names to mask: a free user\'s first 3 are masked, the 4th offers Pro (#129)');
+
   // Pro: a verified key applies company domains (the content script relays the check through the worker)
   await options.getByLabel('Company domains, one per line').fill('corp.example');
   await options.getByLabel('Company domains, one per line').blur();
   await options.getByLabel('Gumroad licence key').fill('TESTKEY-1234-ABCD-5678');
   await options.getByRole('button', { name: 'Activate' }).click();
   await options.getByText('PasteShield Pro is active').waitFor({ timeout: 5000 });
+  assert.equal(await options.locator('#names-pro').isHidden(), true, 'Pro covers every name (#129)');
   const pro = await context.newPage();
   await pro.goto('https://claude.ai/new');
   await pro.waitForTimeout(800);

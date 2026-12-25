@@ -901,6 +901,46 @@ test.describe('sanitize: Pro custom rules', function () {
   });
 });
 
+test.describe('sanitize: names and words to mask (#129)', function () {
+  test('whole words only, any case, any whitespace between words; the same name twice keeps one placeholder', function () {
+    var vault = Core.createVault();
+    var res = vault.sanitize('Ask Acme Corp about Acmeville and AcmeCorp; ACME\n corp and Acme Corp agree', {
+      namesToMask: ['Acme Corp', 'Acme']
+    });
+    assert.equal(res.sanitizedText, 'Ask <NAME_1> about Acmeville and AcmeCorp; <NAME_2> and <NAME_1> agree');
+    assert.deepEqual(res.countsByCategory, { NAME: 3 });
+    assert.equal(Core.CATEGORY_SEVERITY.NAME, 'MEDIUM');
+    assert.equal(vault.restore(res.sanitizedText).restoredText, 'Ask Acme Corp about Acmeville and AcmeCorp; ACME\n corp and Acme Corp agree');
+  });
+
+  test('non-ASCII names, regex characters, names written without spaces and a name next to an e-mail address', function () {
+    var vault = Core.createVault();
+    var input = 'ZOË MÜLLER, Zoë Müllers, 请问王小明今天, the C++ Team, C++Teams, Jane <jane@example.com>';
+    var res = vault.sanitize(input, { namesToMask: ['Zoë Müller', '王小明', 'C++ Team'] });
+    assert.equal(res.sanitizedText, '<NAME_1>, Zoë Müllers, 请问<NAME_3>今天, the <NAME_2>, C++Teams, Jane <<EMAIL_1>>');
+    var reply = vault.restore('Tell <NAME_3> that <NAME_1> agrees');
+    assert.equal(reply.restoredText, 'Tell 王小明 that ZOË MÜLLER agrees');
+  });
+
+  test('a name never matches inside a placeholder; a symbol at an edge needs no word boundary', function () {
+    var res = Core.createVault().sanitize('OPENAI <OPENAI_KEY_1> <NAME_9> NAME #team!', { namesToMask: ['OPENAI', 'NAME', '#team!'] });
+    assert.equal(res.sanitizedText, '<NAME_1> <OPENAI_KEY_1> <NAME_9> <NAME_3> <NAME_2>');
+  });
+
+  test('free: the first three distinct entries apply and the rest count as gated; Pro applies all', async function () {
+    var input = 'Ann, Bob, Cy, Dee and Eve';
+    var names = [' ann ', '', null, 'Bob', 'ANN', 'Cy', 'Dee', 'Eve'];
+    var free = Core.createVault().sanitize(input, { namesToMask: names });
+    assert.equal(Core.FREE_NAMES_TO_MASK, 3);
+    assert.equal(free.sanitizedText, '<NAME_1>, <NAME_2>, <NAME_3>, Dee and Eve');
+    assert.equal(free.proGatedCustomRules, 2);
+    var pro = (await proVault()).sanitize(input, { namesToMask: names });
+    assert.equal(pro.totalRedactions, 5);
+    assert.equal(pro.proGatedCustomRules, 0);
+    assert.equal(Core.createVault().sanitize(input, { namesToMask: 'Ann' }).totalRedactions, 0);
+  });
+});
+
 test.describe('restore', function () {
   test('restores known placeholders and reports unknown ones once', function () {
     var vault = Core.createVault();

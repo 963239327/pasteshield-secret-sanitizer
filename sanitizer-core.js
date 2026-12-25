@@ -97,7 +97,8 @@
     CARD_NUMBER: 'HIGH',
     IBAN: 'HIGH',
     SSN: 'HIGH',
-    PHONE: 'MEDIUM'
+    PHONE: 'MEDIUM',
+    NAME: 'MEDIUM'
   };
 
   // Personal data (#90): every rule is checked beyond its shape, so ids, versions and order numbers stay readable.
@@ -630,6 +631,54 @@
     return candidate;
   };
 
+  // Names and words to mask (#129): free users get the first few, Pro all of them
+  var FREE_NAMES_TO_MASK = 3;
+  var NAME_WORD_CHAR = '\\p{L}\\p{M}\\p{N}_';
+  var NAME_WORD_RE = new RegExp('[' + NAME_WORD_CHAR + ']', 'u');
+  // scripts written without spaces between words: a name there may touch the next word
+  var NAME_NO_SPACE_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+  var PLACEHOLDER_SPLIT_RE = /(<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>)/;
+
+  /** Trimmed, non-empty entries, each once whatever its case, in the user's order. */
+  function cleanNames(list) {
+    var seen = Object.create(null);
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (entry) {
+      var name = String(entry == null ? '' : entry).trim().replace(/\s+/g, ' ');
+      var key = name.toLowerCase();
+      if (!name || seen[key]) return;
+      seen[key] = true;
+      out.push(name);
+    });
+    return out;
+  }
+
+  function nameNeedsEdge(ch) {
+    return NAME_WORD_RE.test(ch) && !NAME_NO_SPACE_RE.test(ch);
+  }
+
+  /**
+   * One regex per name: the literal text, any run of whitespace between its words, case-insensitive, and whole words
+   * where the name starts or ends with a letter or digit. The lead is captured rather than looked behind (agent traps:
+   * Node 22 tries a leading lookbehind at every position).
+   */
+  function compileNameRules(names) {
+    return names.slice().sort(function (a, b) { return b.length - a.length; }).map(function (name) {
+      var chars = Array.from(name);
+      var body = name.split(' ').map(escapeRegex).join('\\s+');
+      var lead = nameNeedsEdge(chars[0]) ? '(^|[^' + NAME_WORD_CHAR + '])' : '()';
+      var tail = nameNeedsEdge(chars[chars.length - 1]) ? '(?![' + NAME_WORD_CHAR + '])' : '';
+      return new RegExp(lead + '(' + body + ')' + tail, 'giu');
+    });
+  }
+
+  /** Applies `replacer` to the text between placeholders, so a name never matches inside one. */
+  function replaceOutsidePlaceholders(text, regex, replacer) {
+    return text.split(PLACEHOLDER_SPLIT_RE).map(function (part, i) {
+      return i % 2 ? part : part.replace(regex, replacer);
+    }).join('');
+  }
+
   function compileCustomRules(options) {
     var compiled = [];
     var customPatterns = (options && Array.isArray(options.customPatterns)) ? options.customPatterns : [];
@@ -914,6 +963,14 @@
       ((Array.isArray(options.customPatterns) ? options.customPatterns.length : 0) +
         (Array.isArray(options.companyDomains) ? options.companyDomains.length : 0));
     var proGatedCustomRules = 0;
+    var names = cleanNames(options.namesToMask);
+    var namesInForce = proActive ? names : names.slice(0, FREE_NAMES_TO_MASK);
+
+    compileNameRules(namesInForce).forEach(function (regex) {
+      text = replaceOutsidePlaceholders(text, regex, function (full, lead, name) {
+        return lead + recordMatch('NAME', name);
+      });
+    });
 
     if (requestedCustomRules > 0) {
       if (proActive) {
@@ -931,6 +988,7 @@
         proGatedCustomRules = requestedCustomRules;
       }
     }
+    proGatedCustomRules += names.length - namesInForce.length;
 
     // 10. RFC1918 & CGNAT/Tailscale Internal IPv4 Addresses
     if (options.redactInternalIps !== false) {
@@ -1452,6 +1510,7 @@
     VERSION: '1.2.23',
     ALLOWED_PREFIXES: ALLOWED_PREFIXES,
     CATEGORY_SEVERITY: CATEGORY_SEVERITY,
+    FREE_NAMES_TO_MASK: FREE_NAMES_TO_MASK,
     normalizeLicenseKey: normalizeLicenseKey,
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,

@@ -192,8 +192,9 @@ test('settings: normalize fills defaults, keeps typed values and drops junk', fu
   assert.equal(Settings.normalize({ licenseKey: 5 }).licenseKey, '');
   assert.deepEqual(Settings.toSanitizerOptions({ redactEmails: false }), {
     redactEmails: false, redactInternalIps: true, entropyDetection: true, redactPersonalData: true, redactPhones: false,
-    customPatterns: [], companyDomains: []
+    customPatterns: [], companyDomains: [], namesToMask: []
   });
+  assert.deepEqual(Settings.toSanitizerOptions({ namesToMask: [' Acme Corp ', '', 7] }).namesToMask, ['Acme Corp', '7'], '#129');
   assert.deepEqual(Settings.parseLines(' a \r\n\nb\n'), ['a', 'b']);
   assert.deepEqual(Settings.parseLines(undefined), []);
 });
@@ -662,7 +663,29 @@ test('content: a licence check that never reached Gumroad is tried again; Pro ru
     assert.equal(await Promise.race([t3.cs.held().then(function () { return 'done'; }), wait(50).then(function () { return 'waiting'; })]),
       'waiting', 'a check that hangs is waited for at most a few seconds');
     await done(t3);
+
+    // #129: up to the free names nothing waits for the licence; one more is a Pro rule and waits like the others
+    net.hang = false;
+    var t4 = await startContent('<textarea id="box"></textarea>', { licenseKey: KEYS.PRO, namesToMask: ['Ann', 'Bob', 'Cy'] }, opts);
+    var box4 = t4.doc.getElementById('box');
+    assert.equal(paste(t4.win, box4, 'Ann').defaultPrevented, true, 'free names are masked as pasted');
+    assert.equal(box4.value, '<NAME_1>');
+    t4.cs.applySettings({ licenseKey: KEYS.PRO, namesToMask: ['Ann', 'Bob', 'Cy', 'Dee'] });
+    box4.value = '';
+    paste(t4.win, box4, 'Ann and Dee');
+    await t4.cs.held();
+    assert.equal(box4.value, '<NAME_1> and Dee', 'still offline: the free names only');
+    await done(t4);
   });
+});
+
+test('content: names to mask are masked for a free user and come back in the vault (#129)', async function () {
+  var t = await startContent('<textarea id="box"></textarea>', { namesToMask: ['Jane Doe', 'Acme Corp'] });
+  var box = t.doc.getElementById('box');
+  paste(t.win, box, "Ask Acme Corp's Jane Doe about the renewal");
+  assert.equal(box.value, "Ask <NAME_1>'s <NAME_2> about the renewal");
+  assert.equal(t.cs.vault.restore('Write to <NAME_2> at <NAME_1>').restoredText, 'Write to Jane Doe at Acme Corp');
+  await done(t);
 });
 
 test('content: a Pro key is checked through the worker and turns company domains on', async function () {
@@ -821,6 +844,41 @@ test('options: shows stored settings and saves each change', async function () {
   var fresh = await startOptions({});
   assert.equal(fresh.$('license-status').textContent, '');
   await fresh.win.happyDOM.close();
+});
+
+test('options: names to mask past the free ones offer Pro until a checked licence covers them (#129)', async function () {
+  await h.withFetch(gumroad.createFakeGumroad().fetch, async function () {
+    var o = await startOptions({ namesToMask: ['Acme Corp', 'Jane Doe'] });
+    assert.equal(o.$('namesToMask').value, 'Acme Corp\nJane Doe');
+    assert.equal(o.$('names-pro').hidden, true);
+    o.$('namesToMask').value = 'Acme Corp\nJane Doe\n\nProject Falcon\nZoë Müller';
+    await o.ui.save();
+    assert.deepEqual(o.ext.store.namesToMask, ['Acme Corp', 'Jane Doe', 'Project Falcon', 'Zoë Müller']);
+    assert.equal(o.$('names-pro').hidden, false);
+    assert.equal(o.$('names-note').textContent, 'Without Pro only your first 3 names are masked; Pro masks all 4.');
+    assert.match(o.$('names-pro').querySelector('a').href, /utm_content=browser_names/);
+    o.$('licenseKey').value = KEYS.PRO;
+    await o.ui.activate();
+    assert.equal(o.$('names-pro').hidden, true);
+    await o.ui.removeKey();
+    assert.equal(o.$('names-pro').hidden, false);
+    await o.win.happyDOM.close();
+
+    var pro = await startOptions({ licenseKey: KEYS.PRO, namesToMask: ['A', 'B', 'C', 'D'] });
+    assert.equal(pro.$('names-pro').hidden, true, 'a saved key is checked once');
+    await pro.win.happyDOM.close();
+    var bad = await startOptions({ licenseKey: KEYS.UNKNOWN, namesToMask: ['A', 'B', 'C', 'D'] });
+    assert.equal(bad.$('names-pro').hidden, false);
+    await bad.win.happyDOM.close();
+  });
+
+  var team = await startOptions({ namesToMask: ['mine'] }, { managed: { namesToMask: ['Client One'] } });
+  assert.equal(team.$('namesToMask').value, 'Client One');
+  assert.equal(team.$('namesToMask').disabled, true);
+  assert.match(team.win.document.querySelector('label[for="namesToMask"]').textContent, /Set by your organization/);
+  await team.ui.save();
+  assert.deepEqual(team.ext.store.namesToMask, ['mine'], 'the administrator\'s list is never saved as the user\'s');
+  await team.win.happyDOM.close();
 });
 
 test('options: settings an administrator set are shown locked and never saved (#109)', async function () {

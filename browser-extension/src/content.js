@@ -689,7 +689,7 @@
     }
 
     function hasProRules() {
-      return settings.customPatterns.length + settings.companyDomains.length > 0;
+      return settings.customPatterns.length + settings.companyDomains.length > 0 || settings.namesToMask.length > core.FREE_NAMES_TO_MASK;
     }
 
     function waitAtMost(promise, ms) {

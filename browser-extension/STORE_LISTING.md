@@ -25,13 +25,14 @@ How it works
 • Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
 • PII is masked too: email addresses, card numbers, IBANs and US Social Security numbers.
+• Names you choose: clients, colleagues, projects. List them in the settings (3 free) and each becomes a placeholder such as <NAME_1>.
 • Options: also mask private IP addresses, phone numbers and random-looking tokens.
 
 Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
 
 Paid features (optional)
-Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds your company domains, your own custom patterns (for example ticket IDs or customer keys) and your own AI chat sites (a company AI portal or a self-hosted chat): you add a site in the settings and the browser asks for access to that site only. Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. The domain and pattern rules are the same as in the PasteShield VS Code extension.
+Masking of the built-in secret types and of up to 3 names is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds as many names as you like, your company domains, your own custom patterns (for example ticket IDs or customer keys) and your own AI chat sites (a company AI portal or a self-hosted chat): you add a site in the settings and the browser asks for access to that site only. Enter the licence key in the extension's settings; Firefox asks your consent before the key is sent to Gumroad (api.gumroad.com) to check it. The domain and pattern rules are the same as in the PasteShield VS Code extension.
 
 Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /amo-description -->
@@ -93,13 +94,14 @@ How it works
 • Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
 • PII is masked too: email addresses, card numbers, IBANs and US Social Security numbers.
+• Names you choose: clients, colleagues, projects. List them in the settings (3 free) and each becomes a placeholder such as <NAME_1>.
 • Options: also mask private IP addresses, phone numbers and random-looking tokens.
 
 Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
 
 Paid features (optional)
-Masking of the built-in secret types is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds your company domains, your own custom patterns (for example ticket IDs or customer keys) and your own AI chat sites (a company AI portal or a self-hosted chat): you add a site in the settings and the browser asks for access to that site only. Enter the licence key in the extension's settings; it is sent to Gumroad (api.gumroad.com) only to check it. The domain and pattern rules are the same as in the PasteShield VS Code extension.
+Masking of the built-in secret types and of up to 3 names is free. PasteShield Pro ($9 one-time) or the CraftLeaf All-Access pass ($19 one-time, sold on Gumroad) adds as many names as you like, your company domains, your own custom patterns (for example ticket IDs or customer keys) and your own AI chat sites (a company AI portal or a self-hosted chat): you add a site in the settings and the browser asks for access to that site only. Enter the licence key in the extension's settings; it is sent to Gumroad (api.gumroad.com) only to check it. The domain and pattern rules are the same as in the PasteShield VS Code extension.
 
 Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /chrome-description -->

@@ -169,10 +169,22 @@
       });
     }
 
+    /** Past the free names (#129): says which ones apply until a checked Pro licence covers them all. */
+    function updateNamesNote() {
+      var count = current.namesToMask.length;
+      var free = core.FREE_NAMES_TO_MASK;
+      var check = count > free && current.licenseKey ? checkPro(current.licenseKey) : Promise.resolve({ valid: count <= free });
+      return check.then(function (result) {
+        $('names-pro').hidden = result.valid;
+        $('names-note').textContent = result.valid ? '' : 'Without Pro only your first ' + free + ' names are masked; Pro masks all ' + count + '.';
+      });
+    }
+
     function render(s) {
       for (var i = 0; i < FLAGS.length; i++) $(FLAGS[i]).checked = s[FLAGS[i]];
       $('companyDomains').value = s.companyDomains.join('\n');
       $('customPatterns').value = s.customPatterns.join('\n');
+      $('namesToMask').value = s.namesToMask.join('\n');
       keyInput.value = s.licenseKey;
     }
 
@@ -181,6 +193,7 @@
       for (var i = 0; i < FLAGS.length; i++) out[FLAGS[i]] = $(FLAGS[i]).checked;
       out.companyDomains = Settings.parseLines($('companyDomains').value);
       out.customPatterns = Settings.parseLines($('customPatterns').value);
+      out.namesToMask = Settings.parseLines($('namesToMask').value);
       managed.forEach(function (key) { delete out[key]; });
       return out;
     }
@@ -203,7 +216,12 @@
     }
 
     function save() {
-      return ext.storage.local.set(collect()).then(function () { saved.textContent = 'Saved.'; });
+      var out = collect();
+      if (out.namesToMask) current.namesToMask = out.namesToMask;
+      return ext.storage.local.set(out).then(function () {
+        saved.textContent = 'Saved.';
+        return updateNamesNote();
+      });
     }
 
     /** Firefox shows a consent prompt; it must be asked from the click itself, before anything awaits. */
@@ -230,6 +248,8 @@
           return ext.storage.local.set({ licenseKey: key }).then(syncSites).then(function () {
             say(result.tier === 'all-access' ? 'CraftLeaf All-Access is active: Pro rules apply in every open AI chat tab.' :
               'PasteShield Pro is active: Pro rules apply in every open AI chat tab.', '');
+            return updateNamesNote();
+          }).then(function () {
             return result;
           });
         }
@@ -243,7 +263,10 @@
       keyInput.value = '';
       vault.deactivateLicense();
       current.licenseKey = '';
-      return ext.storage.local.set({ licenseKey: '' }).then(syncSites).then(function () { say('Licence key removed.', ''); });
+      return ext.storage.local.set({ licenseKey: '' }).then(syncSites).then(function () {
+        say('Licence key removed.', '');
+        return updateNamesNote();
+      });
     }
 
     var form = doc.querySelector('main');
@@ -265,7 +288,7 @@
       lockManaged();
       if (managed.indexOf('licenseKey') !== -1) say('Your organization set the licence key: Pro rules apply in every AI chat tab.', '');
       else if (s.licenseKey) say('A licence key is saved. Click Activate to check it again.', '');
-      return syncSites().then(function () { return s; });
+      return syncSites().then(updateNamesNote).then(function () { return s; });
     });
     var openTabs = showOpenTabs(ext, $('open-tabs'));
     return { ready: ready, openTabs: openTabs, activate: activate, removeKey: removeKey, save: save, collect: collect, addSite: addSite,
