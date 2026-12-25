@@ -64,7 +64,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 17);
+  assert.equal(app.context.subscriptions.length, 20);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -332,7 +332,7 @@ test('sanitize clipboard: works without an editor, and restore brings the origin
 
 test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
   var app = await start({ pasteApi: true });
-  assert.equal(app.context.subscriptions.length, 18);
+  assert.equal(app.context.subscriptions.length, 21);
   var reg = app.vscode.pasteProviders[0];
   assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
   assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
@@ -1192,7 +1192,8 @@ test('clear vault and the status bar menu', async function () {
   });
   await app.vscode.run('pasteshield.showMenu');
   var freeMenu = app.vscode.shown.picks.pop();
-  assert.equal(freeMenu.items.length, 11);
+  assert.equal(freeMenu.items.length, 12);
+  assert.equal(freeMenu.items[7].cmd, 'pasteshield.checkMcpConfigs');
   assert.equal(freeMenu.items[0].cmd, 'pasteshield.sanitizeClipboard');
   assert.match(freeMenu.options.placeHolder, /^PasteShield \(Free\) — 0 secret/);
   assert.match(app.vscode.shown.external.pop(), /utm_campaign=pasteshield_team_v120&utm_content=status_menu$/);
@@ -1208,8 +1209,8 @@ test('clear vault and the status bar menu', async function () {
   pro.vscode.answers.pick.push(undefined);
   await pro.vscode.run('pasteshield.showMenu');
   var proMenu = pro.vscode.shown.picks.pop();
-  assert.equal(proMenu.items.length, 10);
-  assert.match(proMenu.items[8].label, /Manage \/ Change Pro License Key/);
+  assert.equal(proMenu.items.length, 11);
+  assert.match(proMenu.items[9].label, /Manage \/ Change Pro License Key/);
   assert.match(proMenu.options.placeHolder, /^PasteShield \(Pro\)/);
 });
 
@@ -1393,4 +1394,172 @@ test('Open a sample shows a fake .env whose every value the clipboard step masks
   await app.vscode.run('pasteshield.sanitizeClipboard');
   values.forEach(function (v) { assert.equal(app.vscode.clipboard.text.indexOf(v), -1, v); });
   assert.equal((app.vscode.clipboard.text.match(/<[A-Z_]+_1>/g) || []).length, 4);
+});
+
+/** Runs `fn` with `home` as the home folder (MCP configs, #133) and no CODEX_HOME or APPDATA. */
+async function withHome(home, fn) {
+  var saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CODEX_HOME: process.env.CODEX_HOME, APPDATA: process.env.APPDATA };
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  delete process.env.CODEX_HOME;
+  delete process.env.APPDATA;
+  try {
+    return await fn();
+  } finally {
+    Object.keys(saved).forEach(function (k) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    });
+  }
+}
+
+function mcpJson(group, env) {
+  return JSON.stringify({ [group]: { github: { command: 'npx', env: env } } }, null, 2) + '\n';
+}
+
+/** Every message and pick shown, without the user's own files opened in the editor. */
+function shownText(app) {
+  var s = app.vscode.shown;
+  return JSON.stringify({ info: s.info, warning: s.warning, error: s.error, picks: s.picks }, function (k, v) { return k === 'items' ? v.map(function (i) { return [i.label, i.description, i.detail]; }) : v; });
+}
+
+test('MCP config check (#133): reports no files, clean files and files it cannot parse', async function () {
+  var home = folder('mcp-home-empty');
+  await withHome(home, async function () {
+    var app = await start();
+    await app.vscode.run('pasteshield.checkMcpConfigs');
+    assert.match(app.vscode.shown.info.pop(), /No MCP config files found for VS Code, Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI or Codex/);
+    h.writeTree(home, {
+      '.cursor/mcp.json': mcpJson('mcpServers', { GITHUB_TOKEN: '${env:GITHUB_TOKEN}', DEBUG: '1' }),
+      '.gemini/settings.json': '{ "mcpServers": ',
+      '.claude.json': '{"x": "' + 'a'.repeat(1024 * 1024) + '"}'
+    });
+    await app.vscode.run('pasteshield.checkMcpConfigs');
+    assert.equal(app.vscode.shown.info.pop(), 'PasteShield: Checked 1 MCP config file(s): no keys written as plain text. Not checked (could not parse): ' +
+      path.join('~', '.gemini', 'settings.json') + '.');
+    fs.rmSync(path.join(home, '.gemini'), { recursive: true });
+    await app.vscode.run('pasteshield.checkMcpConfigs');
+    assert.equal(app.vscode.shown.info.pop(), 'PasteShield: Checked 1 MCP config file(s): no keys written as plain text.');
+  });
+});
+
+test('MCP config check (#133): lists every key masked, opens it, and the VS Code fix writes inputs after a diff and a .bak', async function () {
+  var home = folder('mcp-home-hits');
+  var ws = folder('mcp-ws-hits');
+  var vscodeFile = path.join(ws, '.vscode', 'mcp.json');
+  var original = '{\n  // my servers\n' + mcpJson('servers', { GITHUB_TOKEN: F.GITHUB_PAT, DEBUG: '1' }).slice(2);
+  h.writeTree(ws, { '.vscode/mcp.json': original });
+  h.writeTree(home, {
+    '.claude.json': JSON.stringify({ projects: { '/p': { mcpServers: { openai: { env: { OPENAI_API_KEY: F.OPENAI_KEY } } } } } }),
+    'profile/User/mcp.json': mcpJson('servers', { K: F.OPENAI_KEY })
+  });
+  await withHome(home, async function () {
+    var app = await start({ workspaceFolders: [{ uri: uri(ws) }] });
+    app.context.globalStorageUri = uri(path.join(home, 'profile', 'User', 'globalStorage', 'craftleaf-studio.pasteshield'));
+    var items;
+    app.vscode.answers.pick.push(function (list) {
+      items = list;
+      return list.filter(function (i) { return i.finding && i.finding.client === 'Claude Code'; })[0];
+    });
+    await app.vscode.run('pasteshield.checkMcpConfigs');
+    assert.deepEqual(items.map(function (i) { return i.label; }), [
+      '$(wrench) Fix 1 key(s) in ' + path.join('~', 'profile', 'User', 'mcp.json'), '$(key) github · env.K',
+      '$(key) openai · env.OPENAI_API_KEY',
+      '$(wrench) Fix 1 key(s) in ' + vscodeFile, '$(key) github · env.GITHUB_TOKEN'
+    ]);
+    assert.match(items[2].detail, /^Claude Code · ~.\.claude\.json:1 · Claude Code expands/);
+    assert.match(items[4].description, /^gh•+[A-Za-z0-9]{2} · GITHUB_TOKEN$/);
+    assert.match(app.vscode.shown.picks[0].options.placeHolder, /3 MCP server key\(s\) written as plain text in 3 file\(s\)/);
+    assert.equal(app.vscode.shown.documents.length, 1, 'the picked key opens its file');
+
+    var diffs = [];
+    app.vscode.commands.registerCommand('vscode.diff', function (left, right, title) { diffs.push([left.fsPath, title]); });
+    app.vscode.answers.pick.push(function (list) { return list[3]; });
+    app.vscode.answers.warning.push(function (msg, opts) { assert.deepEqual(opts, { modal: true }); return 'Apply Fix'; });
+    await app.vscode.run('pasteshield.checkMcpConfigs');
+    assert.deepEqual(diffs, [[vscodeFile, 'PasteShield: mcp.json (current ↔ fixed)']]);
+    assert.equal(fs.readFileSync(vscodeFile + '.bak', 'utf8'), original);
+    var fixed = fs.readFileSync(vscodeFile, 'utf8');
+    assert.equal(fixed.indexOf(F.GITHUB_PAT), -1);
+    assert.match(fixed, /\/\/ my servers/);
+    assert.match(fixed, /"GITHUB_TOKEN": "\$\{input:github-env-github-token\}"/);
+    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Moved 1 key\(s\) out of .*mcp\.json\. VS Code asks for each value the next time the server starts and keeps it in secure storage: github-env-github-token\. Delete mcp\.json\.bak once/);
+    var shown = shownText(app);
+    [F.GITHUB_PAT, F.OPENAI_KEY].forEach(function (v) { assert.equal(shown.indexOf(v), -1, 'nothing shown unmasked'); });
+  });
+});
+
+test('MCP config check (#133): Cursor keys move to ${env:NAME}; declined, stale, unfixable and unconfirmed fixes leave the file', async function () {
+  var home = folder('mcp-home-fix');
+  var cursorFile = path.join(home, '.cursor', 'mcp.json');
+  var cursorText = mcpJson('mcpServers', { GITHUB_TOKEN: F.GITHUB_PAT });
+  h.writeTree(home, { '.cursor/mcp.json': cursorText });
+  await withHome(home, async function () {
+    var app = await start();
+    app.vscode.commands.registerCommand('vscode.diff', function () {});
+    function fix(answer) {
+      app.vscode.answers.pick.push(function (list) { return list[0]; });
+      app.vscode.answers.warning.push(answer);
+      return app.vscode.run('pasteshield.checkMcpConfigs');
+    }
+    await fix(undefined);
+    assert.equal(fs.readFileSync(cursorFile, 'utf8'), cursorText);
+    await fix(function () { fs.writeFileSync(cursorFile, cursorText + ' '); return 'Apply Fix'; });
+    assert.match(app.vscode.shown.warning.pop(), /changed since the check, so it was not touched/);
+    assert.equal(fs.existsSync(cursorFile + '.bak'), false);
+    await h.withReplaced(fs, 'writeFileSync', function () {}, function () { return fix('Apply Fix'); });
+    assert.match(app.vscode.shown.error.pop(), /does not read back as fixed\. Compare it with mcp\.json\.bak/);
+    await fix('Apply Fix');
+    assert.equal(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).mcpServers.github.env.GITHUB_TOKEN, '${env:GITHUB_TOKEN}');
+    assert.match(app.vscode.shown.info.pop(), /Set these variables in your environment, then restart Cursor: GITHUB_TOKEN\./);
+
+    var ws = folder('mcp-ws-bad-inputs', { '.vscode/mcp.json': '{"inputs": {}, "servers": {"a": {"env": {"K": "' + F.GITHUB_PAT + '"}}}}' });
+    var other = await start({ workspaceFolders: [{ uri: uri(ws) }] });
+    other.vscode.answers.pick.push(function (list) { return list[0]; });
+    await other.vscode.run('pasteshield.checkMcpConfigs');
+    assert.match(other.vscode.shown.warning.pop(), /No fix keeps .*mcp\.json valid, so it was not changed/);
+    other.vscode.answers.pick.push(undefined);
+    await other.vscode.run('pasteshield.checkMcpConfigs');
+  });
+});
+
+test('MCP config notice (#133): opening or saving a config with a plain-text key warns once per file, within the one-prompt rule', async function () {
+  var home = folder('mcp-home-notice');
+  var ws = folder('mcp-ws-notice', {
+    '.vscode/mcp.json': mcpJson('servers', { GITHUB_TOKEN: F.GITHUB_PAT }),
+    '.mcp.json': mcpJson('mcpServers', { GITHUB_TOKEN: F.GITHUB_PAT }),
+    '.cursor/mcp.json': mcpJson('mcpServers', { DEBUG: '1' })
+  });
+  function doc(rel, scheme) {
+    var file = path.join(ws, rel);
+    return { uri: { fsPath: file, scheme: scheme || 'file' }, getText: function () { return fs.readFileSync(file, 'utf8'); } };
+  }
+  await withHome(home, async function () {
+    var app = await start({ workspaceFolders: [{ uri: uri(ws) }] });
+    await app.vscode.fireDocument('open', { getText: function () { return ''; } });
+    await app.vscode.fireDocument('open', doc('.vscode/mcp.json', 'untitled'));
+    await app.vscode.fireDocument('open', doc('.cursor/mcp.json'));
+    h.writeTree(ws, { 'README.md': 'x' });
+    await app.vscode.fireDocument('open', doc('README.md'));
+    assert.deepEqual(app.vscode.shown.warning, []);
+    var buttons = [];
+    app.vscode.answers.warning.push(function (msg, button) { buttons.push(button); return 'Fix…'; });
+    app.vscode.answers.pick.push(undefined);
+    await app.vscode.fireDocument('save', doc('.vscode/mcp.json'));
+    assert.deepEqual(app.vscode.shown.warning, ['PasteShield: mcp.json holds 1 MCP server key(s) as plain text (github). Any tool or AI agent that reads this file gets them.']);
+    assert.equal(app.vscode.shown.picks.length, 1, 'Fix… runs the check');
+    await app.vscode.fireDocument('open', doc('.vscode/mcp.json'));
+    app.vscode.answers.warning.push(function (msg, button) { buttons.push(button); return undefined; });
+    await app.vscode.fireDocument('open', doc('.mcp.json'));
+    assert.deepEqual(buttons, ['Fix…', 'Show Keys']);
+    assert.equal(app.vscode.shown.warning.length, 2);
+    assert.equal(app.vscode.shown.picks.length, 1);
+
+    var busy = await start({ workspaceFolders: [{ uri: uri(ws) }] }, { globalState: NO_OFFER });
+    busy.vscode.answers.info.push(undefined, 'Not now');
+    await sanitizeClipboard(busy, SECRET_TEXT);
+    assert.equal(browserOffers(busy).length, 1);
+    await busy.vscode.fireDocument('open', doc('.vscode/mcp.json'));
+    assert.deepEqual(busy.vscode.shown.warning, [], 'another prompt kind was shown this session');
+  });
 });

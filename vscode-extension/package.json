@@ -35,8 +35,9 @@
     "clipboard",
     "prompt",
     "ai",
-    "llm",
     "mcp",
+    "mcp security",
+    "mcp config",
     "copilot",
     "chatgpt",
     "claude",
@@ -145,6 +146,11 @@
         "category": "PasteShield"
       },
       {
+        "command": "pasteshield.checkMcpConfigs",
+        "title": "PasteShield: Check MCP Configs for Exposed Keys",
+        "category": "PasteShield"
+      },
+      {
         "command": "pasteshield.openSample",
         "title": "PasteShield: Open a Sample .env with Fake Secrets",
         "category": "PasteShield"
@@ -176,6 +182,13 @@
             "description": "List the secrets already sitting in your files or uncommitted changes, masked, before an AI agent or a commit picks them up.\n[Scan Workspace](command:pasteshield.scanSecretLeaks)",
             "media": { "markdown": "walkthrough/scan.md" },
             "completionEvents": ["onCommand:pasteshield.scanSecretLeaks"]
+          },
+          {
+            "id": "mcp",
+            "title": "Find API keys in your MCP configs",
+            "description": "MCP server keys often sit as plain text in mcp.json, where any tool or agent that reads the file gets them. Check the configs of VS Code, Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex, and move VS Code and Cursor keys out in one click. Free, local.\n[Check MCP Configs](command:pasteshield.checkMcpConfigs)",
+            "media": { "markdown": "walkthrough/mcp.md" },
+            "completionEvents": ["onCommand:pasteshield.checkMcpConfigs"]
           },
           {
             "id": "chat",

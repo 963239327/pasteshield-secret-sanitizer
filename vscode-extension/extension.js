@@ -5,7 +5,9 @@ var fs = require('fs');
 var path = require('path');
 var cp = require('child_process');
 var crypto = require('crypto');
+var os = require('os');
 var PasteShieldCore = require('./sanitizer-core');
+var McpConfig = require('./mcp-config');
 
 var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
 var GLOBAL_PROTECTED_COUNT_KEY = 'pasteshield.totalProtectedCount';
@@ -1139,6 +1141,11 @@ function activate(context) {
         cmd: 'pasteshield.scanSecretLeaks'
       },
       {
+        label: '$(plug) Check MCP Configs for Exposed Keys',
+        description: 'Free · VS Code, Cursor, Claude, Gemini CLI, Codex, Windsurf',
+        cmd: 'pasteshield.checkMcpConfigs'
+      },
+      {
         label: '$(organization) Initialize Team .pasteshield.json & Pre-Commit Gate',
         description: isPro ? 'Team Policy Active' : 'Team Pack ($29 / 5 seats) or Pro ($9)',
         cmd: 'pasteshield.initTeamPolicy'
@@ -1155,7 +1162,7 @@ function activate(context) {
       }
     ];
     if (!isPro) {
-      items.splice(8, 0, {
+      items.splice(9, 0, {
         label: '$(rocket) Get PasteShield Pro ($9 Solo) / 5-Seat Team Pack ($29)',
         description: 'Zero subscription · Team .pasteshield.json, Context Packs & Git leak gate',
         url: TEAM_PORTAL_URL + '&utm_content=status_menu'
@@ -1178,7 +1185,150 @@ function activate(context) {
     await vscode.window.showTextDocument(doc);
   });
 
+  // 10. MCP config check (#133): free and local; files are only written when the user applies a fix.
+  function mcpCandidates() {
+    var storage = context.globalStorageUri && context.globalStorageUri.fsPath;
+    return McpConfig.candidateFiles({
+      home: os.homedir(),
+      platform: process.platform,
+      appData: process.env.APPDATA,
+      codexHome: process.env.CODEX_HOME,
+      userDataDir: storage ? path.dirname(path.dirname(storage)) : undefined,
+      workspaceRoots: (vscode.workspace.workspaceFolders || []).map(function (f) { return f.uri.fsPath; })
+    });
+  }
+
+  // Keys only: an internal URL or an e-mail in a server config is not something to move out.
+  function mcpScanOptions() {
+    return Object.assign(getSanitizerOptions(vault), { redactEmails: false, redactInternalIps: false, redactPersonalData: false, redactPhones: false });
+  }
+
+  function readMcpConfig(candidate) {
+    var text;
+    try {
+      if (fs.statSync(candidate.file).size > 1024 * 1024) return null;
+      text = fs.readFileSync(candidate.file, 'utf8');
+    } catch (_e) {
+      return null;
+    }
+    return Object.assign(McpConfig.scanConfig(text, candidate, mcpScanOptions()), { text: text, candidate: candidate });
+  }
+
+  function tildePath(file) {
+    var home = os.homedir();
+    return file.indexOf(home + path.sep) === 0 ? '~' + file.slice(home.length) : file;
+  }
+
+  async function applyMcpFix(result) {
+    var c = result.candidate;
+    var plan = McpConfig.planFix(result.text, c, result.findings);
+    if (!plan) {
+      vscode.window.showWarningMessage('PasteShield: No fix keeps ' + tildePath(c.file) + ' valid, so it was not changed. Move the keys by hand.');
+      return;
+    }
+    var proposed = await vscode.workspace.openTextDocument({ language: 'jsonc', content: plan.text });
+    await vscode.commands.executeCommand('vscode.diff', vscode.Uri.file(c.file), proposed.uri, 'PasteShield: ' + path.basename(c.file) + ' (current ↔ fixed)');
+    var where = c.fix === 'input' ? 'VS Code inputs kept in secure storage' : 'environment variables';
+    var pick = await vscode.window.showWarningMessage(
+      'PasteShield: Move ' + result.findings.length + ' key(s) in ' + tildePath(c.file) + ' to ' + where + '? The current file is kept as ' + path.basename(c.file) + '.bak.',
+      { modal: true },
+      'Apply Fix'
+    );
+    if (pick !== 'Apply Fix') return;
+    if (fs.readFileSync(c.file, 'utf8') !== result.text) {
+      vscode.window.showWarningMessage('PasteShield: ' + tildePath(c.file) + ' changed since the check, so it was not touched. Run the check again.');
+      return;
+    }
+    fs.copyFileSync(c.file, c.file + '.bak');
+    fs.writeFileSync(c.file, plan.text);
+    var after = McpConfig.scanConfig(fs.readFileSync(c.file, 'utf8'), c, mcpScanOptions());
+    if (!after.findings || after.findings.length) {
+      vscode.window.showErrorMessage('PasteShield: ' + tildePath(c.file) + ' does not read back as fixed. Compare it with ' + path.basename(c.file) + '.bak.');
+      return;
+    }
+    vscode.window.showInformationMessage('PasteShield: Moved ' + result.findings.length + ' key(s) out of ' + tildePath(c.file) + '. ' +
+      (c.fix === 'input'
+        ? 'VS Code asks for each value the next time the server starts and keeps it in secure storage: ' + plan.names.join(', ') + '.'
+        : 'Set these variables in your environment, then restart Cursor: ' + plan.names.join(', ') + '.') +
+      ' Delete ' + path.basename(c.file) + '.bak once the server works: it still holds the old keys.');
+  }
+
+  var checkMcpConfigsCmd = vscode.commands.registerCommand('pasteshield.checkMcpConfigs', async function () {
+    var results = mcpCandidates().map(readMcpConfig).filter(Boolean);
+    if (!results.length) {
+      vscode.window.showInformationMessage('PasteShield: No MCP config files found for VS Code, Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI or Codex.');
+      return;
+    }
+    var broken = results.filter(function (r) { return r.error; });
+    var skipped = broken.length ? ' Not checked (could not parse): ' + broken.map(function (r) { return tildePath(r.candidate.file); }).join(', ') + '.' : '';
+    var hits = results.filter(function (r) { return r.findings && r.findings.length; });
+    if (!hits.length) {
+      vscode.window.showInformationMessage('PasteShield: Checked ' + (results.length - broken.length) + ' MCP config file(s): no keys written as plain text.' + skipped);
+      return;
+    }
+    var items = [];
+    var total = 0;
+    hits.forEach(function (r) {
+      var c = r.candidate;
+      total += r.findings.length;
+      if (c.fix) {
+        items.push({
+          label: '$(wrench) Fix ' + r.findings.length + ' key(s) in ' + tildePath(c.file),
+          description: c.fix === 'input' ? 'Move to ${input:…} (VS Code secure storage)' : 'Move to ${env:NAME}',
+          detail: 'Shows the change first and keeps a .bak copy',
+          result: r
+        });
+      }
+      r.findings.forEach(function (f) {
+        items.push({
+          label: '$(key) ' + f.server + ' · ' + f.field,
+          description: f.masked + ' · ' + f.categories.join(', '),
+          detail: c.client + ' · ' + tildePath(c.file) + ':' + (f.line + 1) + ' · ' + c.note,
+          finding: f
+        });
+      });
+    });
+    var picked = await vscode.window.showQuickPick(items, {
+      placeHolder: 'PasteShield: ' + total + ' MCP server key(s) written as plain text in ' + hits.length + ' file(s). Pick one to open it.' + skipped,
+      matchOnDescription: true,
+      matchOnDetail: true
+    });
+    if (!picked) return;
+    if (picked.result) {
+      await applyMcpFix(picked.result);
+      return;
+    }
+    var doc = await vscode.workspace.openTextDocument(vscode.Uri.file(picked.finding.file));
+    var at = new vscode.Range(picked.finding.line, 0, picked.finding.line, 0);
+    await vscode.window.showTextDocument(doc, { selection: at, preview: false });
+  });
+
+  // Opening or saving an MCP config with a literal key warns once per file (one prompt kind per session).
+  var mcpNoticeShown = {};
+  async function noticeMcpConfig(doc) {
+    var file = doc.uri && doc.uri.scheme === 'file' ? doc.uri.fsPath : '';
+    if (!file || mcpNoticeShown[file] || otherPromptShown('mcp')) return;
+    var candidate = McpConfig.candidateFor(file, mcpCandidates());
+    if (!candidate) return;
+    var res = McpConfig.scanConfig(doc.getText(), candidate, mcpScanOptions());
+    if (!res.findings || !res.findings.length) return;
+    mcpNoticeShown[file] = true;
+    promptsShown.mcp = true;
+    var servers = res.findings.map(function (f) { return f.server; }).filter(function (s, i, all) { return all.indexOf(s) === i; });
+    var pick = await vscode.window.showWarningMessage(
+      'PasteShield: ' + path.basename(file) + ' holds ' + res.findings.length + ' MCP server key(s) as plain text (' + servers.join(', ') +
+        '). Any tool or AI agent that reads this file gets them.',
+      candidate.fix ? 'Fix…' : 'Show Keys'
+    );
+    if (pick) await vscode.commands.executeCommand('pasteshield.checkMcpConfigs');
+  }
+  var mcpOpenListener = vscode.workspace.onDidOpenTextDocument(noticeMcpConfig);
+  var mcpSaveListener = vscode.workspace.onDidSaveTextDocument(noticeMcpConfig);
+
   context.subscriptions.push(
+    checkMcpConfigsCmd,
+    mcpOpenListener,
+    mcpSaveListener,
     openSampleCmd,
     copySanitizedCmd,
     sanitizeClipboardCmd,

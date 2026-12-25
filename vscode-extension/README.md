@@ -64,10 +64,17 @@
 | `PasteShield: Restore Placeholders from Session Vault` | Command Palette | Command Palette | Free |
 | `PasteShield: Export Multi-File Sanitized AI Markdown Context Pack` | Explorer / Palette | Explorer / Palette | **Pro** |
 | `PasteShield: Scan Workspace / Git Diff for Secret Leaks` | Command Palette | Command Palette | Free preview · **Pro** report |
+| `PasteShield: Check MCP Configs for Exposed Keys` | Command Palette / shield menu | Command Palette / shield menu | Free |
 | `PasteShield: Activate Pro License Key` | Command Palette | Command Palette | **Pro** |
 | `PasteShield: Protect AI Chats in Your Browser` (opens the free browser extension's store page; also the last Get Started step) | Command Palette | Command Palette | Free |
 
 **`@pasteshield` in Copilot Chat** (VS Code 1.90+ with GitHub Copilot; Free): ask `@pasteshield why does this fail? #file:.env` and your question, attached files, selections and earlier turns go to the model you picked with secrets replaced by placeholders (`<OPENAI_KEY_1>`). The reply streams back with your real values already restored, so no copy, paste or Restore step; **Copy reply with placeholders** under it gives the shareable version. `/fix` asks for corrected code (Apply writes your real values), `/scan` lists the secrets found, masked, without calling a model; `pasteshield.chat.restoreReplies` keeps placeholders in the chat view instead. Editors without VS Code's chat API (Cursor, Windsurf) use the commands above or the MCP server.
+
+---
+
+## MCP Security: Find API Keys in Your MCP Configs (Free)
+
+MCP server keys often sit as plain text in `mcp.json`, where any tool or AI agent that reads the file gets them. **PasteShield: Check MCP Configs for Exposed Keys** reads the MCP config files of VS Code (workspace `.vscode/mcp.json` and your user profile), Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex on macOS, Windows and Linux, and lists every key in a server's `env`, `headers`, `args` or URL with its file, line and a masked preview. One click moves VS Code keys to `${input:…}` prompts kept in secure storage and Cursor keys to `${env:NAME}`; each fix shows the change first and keeps a `.bak` copy. Opening or saving an MCP config with a plain-text key warns you once. Everything runs locally.
 
 ---
 

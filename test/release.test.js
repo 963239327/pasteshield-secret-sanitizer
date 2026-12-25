@@ -232,7 +232,7 @@ test('the Get Started walkthrough runs only declared commands and ships its medi
   var declared = manifest.contributes.commands.map(function (c) { return c.command; });
   var builtIn = ['workbench.action.chat.open'];
   var steps = manifest.contributes.walkthroughs[0].steps;
-  assert.equal(steps.length, 5);
+  assert.equal(steps.length, 6);
   steps.forEach(function (step) {
     var used = step.completionEvents.map(function (e) { return e.replace(/^onCommand:/, ''); })
       .concat((step.description.match(/\(command:([\w.]+)/g) || []).map(function (m) { return m.slice('(command:'.length); }));

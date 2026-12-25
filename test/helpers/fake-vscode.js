@@ -53,6 +53,7 @@ function createVscode(setup) {
   var clipboard = { text: setup.clipboard || '' };
   var config = setup.config || {};
   var configListeners = [];
+  var docListeners = { open: [], save: [] };
 
   function answer(queue, args) {
     var next = answers[queue].shift();
@@ -160,6 +161,14 @@ function createVscode(setup) {
         configListeners.push(listener);
         return { config: true };
       },
+      onDidOpenTextDocument: function (listener) {
+        docListeners.open.push(listener);
+        return { open: true };
+      },
+      onDidSaveTextDocument: function (listener) {
+        docListeners.save.push(listener);
+        return { save: true };
+      },
       findFiles: async function (pattern, exclude, max) {
         return setup.findFiles ? setup.findFiles(pattern, exclude, max) : [];
       },
@@ -175,6 +184,10 @@ function createVscode(setup) {
     }
   };
   vscode.ConfigurationTarget = { Global: 1, Workspace: 2 };
+  /** Tells the extension a document was opened ('open') or saved ('save'). */
+  vscode.fireDocument = function (kind, doc) {
+    return Promise.all(docListeners[kind].map(function (listener) { return listener(doc); }));
+  };
   vscode.configUpdates = [];
   /** Sets a setting the way the Settings editor does and tells the listeners. */
   vscode.changeConfig = function (fullKey, value) {
