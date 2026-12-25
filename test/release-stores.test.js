@@ -162,6 +162,18 @@ test('release-stores: reviewer texts name every manifest permission, the install
   });
 });
 
+test('release-stores: the storage reason, single purpose and privacy policy disclose the stored names list (#129)', async function () {
+  var rs = await load();
+  var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
+  var options = fs.readFileSync(path.join(ROOT, 'browser-extension', 'src', 'options.js'), 'utf8');
+  assert.match(options, /out\.namesToMask = /);
+  assert.match(rs.notesFor(listing, 'cws-edge-storage-justification', VERSION), /names the user lists to mask/);
+  assert.match(rs.notesFor(listing, 'cws-edge-single-purpose', VERSION), /personal data \(.*names the user lists\)/);
+  var policy = rs.notesFor(listing, 'amo-privacy-policy', VERSION);
+  assert.match(policy, /What is stored: .*the names you list to mask/);
+  assert.match(policy, /What is stored: .*the AI sites you add yourself/);
+});
+
 test('release-stores: refuses unknown stores, missing or stale zips and a changed package under a sent version', async function () {
   var rs = await load();
   var root = await setup({ firefox: null });

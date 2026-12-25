@@ -46,11 +46,11 @@ Network: only the optional Pro licence check, a POST to https://api.gumroad.com/
 <!-- /amo-reviewer-notes -->
 
 <!-- amo-privacy-policy -->
-PasteShield privacy policy (CraftLeaf Studio, last updated 2026-12-22). Full text: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
+PasteShield privacy policy (CraftLeaf Studio, last updated 2026-12-24). Full text: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
 
 Your secrets stay on your device. Masking runs entirely on your computer. The text you paste, the secrets found in it and their placeholders are never sent to us or to anyone else by PasteShield. The list that maps placeholders to real values lives in the memory of the open tab and is gone when you close it. Real values shown in replies are drawn on your screen only. When you copy a reply, PasteShield writes the real values to your clipboard itself; the chat page never receives them. The chat site receives what is in its input when you send it: the masked text, or the original if you choose Paste original or Keep original.
 
-What is stored: your switches, your Pro rules (company domains and custom patterns), if you enter one your licence key, and a count of masked pastes (a number only, used once to ask whether you would rate PasteShield), in the browser's extension storage on this device. Removing the extension deletes them.
+What is stored: your switches, the names you list to mask, your Pro rules (company domains and custom patterns), the AI sites you add yourself, if you enter one your licence key, and a count of masked pastes (a number only, used once to ask whether you would rate PasteShield), in the browser's extension storage on this device. Removing the extension deletes them.
 
 The one network call: if you enter a PasteShield Pro or CraftLeaf All-Access licence key, PasteShield sends that key to Gumroad (api.gumroad.com), the store that sold it, to check that it is valid. Nothing else is sent with it. Firefox asks for your consent before the first check.
 
@@ -107,11 +107,11 @@ Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /chrome-description -->
 
 <!-- cws-edge-single-purpose -->
-Masks secrets (API keys, access tokens, passwords, database URLs, private keys) in text the user pastes into an AI chat page, and shows the real values in that page's replies on the user's screen only.
+Masks secrets (API keys, access tokens, passwords, database URLs, private keys) and personal data (email addresses, card numbers, names the user lists) in text the user pastes into an AI chat page, and shows the real values in that page's replies on the user's screen only.
 <!-- /cws-edge-single-purpose -->
 
 <!-- cws-edge-storage-justification -->
-Keeps the user's settings (which extra types to mask), the optional Pro rules (company domains, custom patterns, the user's own AI sites), the Pro licence key if the user enters one, and a count of masked pastes (a number only, for a one-time rating link), in extension storage on this device. Nothing is synced or sent anywhere.
+Keeps the user's settings (which extra types to mask and the names the user lists to mask), the optional Pro rules (company domains, custom patterns, the user's own AI sites), the Pro licence key if the user enters one, and a count of masked pastes (a number only, for a one-time rating link), in extension storage on this device. Nothing is synced or sent anywhere.
 <!-- /cws-edge-storage-justification -->
 
 <!-- cws-edge-activetab-justification -->
