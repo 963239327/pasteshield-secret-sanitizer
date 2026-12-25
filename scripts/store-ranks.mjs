@@ -3,7 +3,7 @@
 // Usage: node scripts/store-ranks.mjs ["query" ...]
 const ID = 'craftleaf-studio.pasteshield-ai-secret-sanitizer';
 const QUERIES = ['secret', 'secrets', 'api key', 'env secrets', 'mask secrets', 'leak', 'secret scanner', 'copilot secrets',
-  'prompt secrets', 'redact', 'sanitize', '.env', 'dotenv', 'api keys', 'dlp'];
+  'prompt secrets', 'redact', 'sanitize', '.env', 'dotenv', 'api keys', 'dlp', 'pii', 'data loss prevention'];
 
 async function marketplace(q) {
   const res = await fetch('https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery', {

@@ -1,6 +1,6 @@
 # PasteShield — Redact API Keys & .env Secrets for AI
 
-**Stop leaking production `.env` secrets, API keys, JWTs, database URIs, and internal corporate endpoints into ChatGPT, Claude, Cursor, or Copilot prompts.**
+**Stop leaking production `.env` secrets, API keys, JWTs, database URIs, internal corporate endpoints and PII (emails, card numbers, IBANs) into ChatGPT, Claude, Cursor, or Copilot prompts.**
 
 ![PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/demo-sanitize-restore.png)
 

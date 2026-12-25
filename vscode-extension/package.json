@@ -1,7 +1,7 @@
 {
   "name": "pasteshield-ai-secret-sanitizer",
   "displayName": "PasteShield — Redact API Keys & .env Secrets for AI",
-  "description": "Redact API keys, tokens, passwords and .env secrets before you paste code into ChatGPT, Claude, Copilot or Cursor, then restore the real values in the AI reply. Secrets stay on your machine; no telemetry.",
+  "description": "Redact API keys, tokens, passwords, .env secrets and PII (emails, card numbers, IBANs) before you paste code into ChatGPT, Claude, Copilot or Cursor, then restore the real values in the AI reply. Secrets stay on your machine; no telemetry.",
   "version": "1.2.24",
   "publisher": "craftleaf-studio",
   "license": "MIT",
@@ -30,11 +30,7 @@
     "codex",
     "password",
     "agent hooks",
-    "security",
     "privacy",
-    "clipboard",
-    "prompt",
-    "ai",
     "mcp",
     "mcp security",
     "mcp config",
@@ -42,7 +38,11 @@
     "chatgpt",
     "claude",
     "cursor",
-    "windsurf"
+    "windsurf",
+    "pii",
+    "personal data",
+    "dlp",
+    "data loss prevention"
   ],
   "homepage": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
   "repository": {

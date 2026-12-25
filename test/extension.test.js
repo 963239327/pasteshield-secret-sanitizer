@@ -280,6 +280,10 @@ test('store listing uses the words people search for, within Marketplace limits 
   assert.match(manifest.description, /^Redact API keys/);
   assert.match(manifest.description, /\.env secrets/);
   assert.match(manifest.description, /restore the real values/);
+  // #135: the 'pii' and 'data loss prevention' searches find the editor listing too
+  ['pii', 'personal data', 'dlp', 'data loss prevention'].forEach(function (k) { assert.ok(kw.indexOf(k) !== -1, k); });
+  assert.match(manifest.description, /\bPII \(emails, card numbers, IBANs\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'vscode-extension', 'README.md'), 'utf8').split('\n')[2], /\bPII\b/);
 });
 
 test('display name keeps the brand first and carries the searched words; store page and changelog quote it (#126)', function () {
