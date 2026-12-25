@@ -14,7 +14,7 @@ The text each store shows, character for character (#65). Name and summary come 
 - Privacy policy page: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
 
 <!-- amo-description -->
-Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.
+Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs, private keys and PII such as email addresses and card numbers with placeholders such as <OPENAI_KEY_1> before the site sees them.
 
 How it works
 • Works on eight popular AI chat sites, and on no other page.
@@ -24,8 +24,8 @@ How it works
 • Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
 • Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
-• Also masks card numbers, IBANs and US Social Security numbers.
-• Options: also mask email addresses, private IP addresses, phone numbers and random-looking tokens.
+• PII is masked too: email addresses, card numbers, IBANs and US Social Security numbers.
+• Options: also mask private IP addresses, phone numbers and random-looking tokens.
 
 Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.
@@ -78,10 +78,11 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
 
 Chrome rejects lists of site or brand names as keyword spam (Yellow Argon), so this description names no chat site; keep it that way.
 The Chrome and Edge name carries exactly one brand, ChatGPT, as the search phrase (#107); the pack audit fails on a second
-brand in the name or summary. Firefox keeps `PasteShield: Mask API Keys in AI Chats` (AMO caps names at 45 characters).
+brand in the name or summary. Firefox keeps `PasteShield: Mask API Keys & PII in AI Chats` (AMO caps names at 45 characters). Both names and the
+summary say "PII": PII searches are where rivals get their users (#130); the summary names only types masked by default.
 
 <!-- chrome-description -->
-Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs and private keys with placeholders such as <OPENAI_KEY_1> before the site sees them.
+Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs, private keys and PII such as email addresses and card numbers with placeholders such as <OPENAI_KEY_1> before the site sees them.
 
 How it works
 • Works in the most popular AI chat sites.
@@ -91,8 +92,8 @@ How it works
 • Copy a reply or a code block and your clipboard gets the real values, ready for your editor.
 • Drop or attach a .env, a log or a config file and the chat gets a copy with placeholders.
 • The placeholder list lives in the tab's memory and is gone when you close it.
-• Also masks card numbers, IBANs and US Social Security numbers.
-• Options: also mask email addresses, private IP addresses, phone numbers and random-looking tokens.
+• PII is masked too: email addresses, card numbers, IBANs and US Social Security numbers.
+• Options: also mask private IP addresses, phone numbers and random-looking tokens.
 
 Privacy
 No analytics, no telemetry, no remote code. Your text never leaves your device through PasteShield. The only network call is the optional licence check below.

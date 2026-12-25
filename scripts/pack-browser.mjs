@@ -26,7 +26,7 @@ export const PAGE_WORLD_JS = 'page-clipboard.js';
 // Store reviewers read a list of brands as keyword spam (L-0100): one, in the name, is the search phrase (#107)
 const BRANDS_RE = /\b(?:ChatGPT|OpenAI|Claude|Anthropic|Gemini|Google|Copilot|Cursor)\b/gi;
 // AMO caps names at 45 characters, so Firefox keeps the short name (#107)
-export const FIREFOX_NAME = 'PasteShield: Mask API Keys in AI Chats';
+export const FIREFOX_NAME = 'PasteShield: Mask API Keys & PII in AI Chats';
 const FORBIDDEN_JS = [
   [/\.innerHTML\b/, 'innerHTML'],
   [/\.outerHTML\s*=/, 'outerHTML assignment'],

@@ -1,6 +1,6 @@
 {
   "extName": {
-    "message": "PasteShield: Mask API Keys & Secrets in ChatGPT & AI Chats",
+    "message": "PasteShield: Mask API Keys, Secrets & PII in ChatGPT & AI Chats",
     "description": "Edge Add-ons lists only the languages a package declares; the manifest keeps its literal strings."
   }
 }

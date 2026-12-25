@@ -60,6 +60,14 @@ test('pack-browser: builds both targets clean and byte-identical', async functio
   assert.deepEqual(Object.keys(schema.properties).sort(), require('../browser-extension/src/settings.js').MANAGED_KEYS.slice().sort());
   assert.equal(fs.existsSync(path.join(again.results[1].dir, 'managed_schema.json')), true);
   assert.ok(firefox.name.length <= 45);
+  // #130: PII searches find us too; every store's name carries both terms and the summary says PII
+  for (var m of [chromium, firefox]) {
+    assert.match(m.name, /API Keys/);
+    assert.match(m.name, /\bPII\b/);
+    assert.match(m.description, /\bPII\b/);
+    assert.ok(m.description.length <= 132, m.description);
+  }
+  assert.ok(chromium.name.length <= 75);
   assert.equal(fs.readFileSync(path.join(again.results[0].dir, 'sanitizer-core.js'), 'utf8'),
     fs.readFileSync(path.join(ROOT, 'sanitizer-core.js'), 'utf8'), 'the shared engine ships unchanged');
 

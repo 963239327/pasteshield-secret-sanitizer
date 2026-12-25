@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "PasteShield: Mask API Keys & Secrets in ChatGPT & AI Chats",
+  "name": "PasteShield: Mask API Keys, Secrets & PII in ChatGPT & AI Chats",
   "short_name": "PasteShield",
   "version": "1.2.23",
   "default_locale": "en",
-  "description": "Masks API keys, passwords, card numbers and personal data as you paste into AI chats, then shows real values in replies to you only.",
+  "description": "Masks API keys, passwords and PII such as emails and card numbers as you paste into AI chats; real values return only to you.",
   "homepage_url": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
   "icons": {
     "16": "icons/icon-16.png",
