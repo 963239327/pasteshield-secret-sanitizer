@@ -2,6 +2,22 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.24] - 2026-12-25
+
+### Added
+- **Names and words to mask** (browser extension): list client, colleague or project names in the settings and PasteShield masks them as `<NAME_1>`, `<NAME_2>`… when you paste into an AI chat, whole words only and ignoring case; 3 entries free, unlimited with Pro ([#129](https://github.com/963239327/pasteshield-secret-sanitizer/issues/129))
+- **Try it without a real key** (browser extension): the welcome page offers a sample `.env` with fake keys to copy, plus links to the protected chats, so your first masked paste needs no real secret ([#132](https://github.com/963239327/pasteshield-secret-sanitizer/issues/132))
+- **Find API keys in your MCP configs** (VS Code extension, free): *PasteShield: Check MCP Configs for Exposed Keys* lists every key written as plain text in the MCP configs of VS Code, Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex, masked, and moves VS Code keys to secure `${input:…}` prompts and Cursor keys to `${env:NAME}` in one click, after showing the change and keeping a `.bak` copy ([#133](https://github.com/963239327/pasteshield-secret-sanitizer/issues/133))
+- **Protect AI coding agents from the editor** (VS Code extension, free): *PasteShield: Protect AI Coding Agents* finds Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and OpenCode and installs or removes PasteShield's agent hooks for you or the project in a terminal you can watch, keeping your other hooks ([#134](https://github.com/963239327/pasteshield-secret-sanitizer/issues/134))
+
+### Changed
+- **Easier to find in the browser stores**: the extension is now called "PasteShield: Mask API Keys, Secrets & PII in ChatGPT & AI Chats", and its store texts say which personal data (PII) it masks by default ([#130](https://github.com/963239327/pasteshield-secret-sanitizer/issues/130))
+
+### Fixed
+- **Switching masking off in the toolbar popup** no longer tells a free user to check their licence; the popup shows whether the tab is protected and owns the on/off switch ([#128](https://github.com/963239327/pasteshield-secret-sanitizer/issues/128))
+- Store reviewer notes now describe the popup's Protect this site, which also starts PasteShield in that site's open tabs ([#127](https://github.com/963239327/pasteshield-secret-sanitizer/issues/127))
+- CLI and MCP server: version bump only, no changes.
+
 ## [1.2.23] - 2026-12-24
 
 ### Added
