@@ -2,6 +2,14 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.25] - 2026-12-26
+
+### Fixed
+- **Names and words to mask no longer un-mask secrets** (browser extension): a listed name inside a password or token (`DB_PASSWORD=phoenix-…`) used to leave the rest of the value in clear; names, Pro custom rules and company domains now run after every secret rule, so a list only ever adds masking ([#137](https://github.com/963239327/pasteshield-secret-sanitizer/issues/137))
+
+### Changed
+- **Easier to find in the editor marketplaces**: the listing now says it masks PII (emails, card numbers, IBANs), with the keywords `pii`, `personal data`, `dlp` and `data loss prevention` ([#135](https://github.com/963239327/pasteshield-secret-sanitizer/issues/135))
+
 ## [1.2.24] - 2026-12-25
 
 ### Added

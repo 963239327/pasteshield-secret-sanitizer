@@ -957,39 +957,6 @@
       });
     }
 
-    // 9. Pro Custom Regex & Company Domain Rules (gated by verified Pro license)
-    var proActive = this.isPro(options.licenseKey);
-    var requestedCustomRules =
-      ((Array.isArray(options.customPatterns) ? options.customPatterns.length : 0) +
-        (Array.isArray(options.companyDomains) ? options.companyDomains.length : 0));
-    var proGatedCustomRules = 0;
-    var names = cleanNames(options.namesToMask);
-    var namesInForce = proActive ? names : names.slice(0, FREE_NAMES_TO_MASK);
-
-    compileNameRules(namesInForce).forEach(function (regex) {
-      text = replaceOutsidePlaceholders(text, regex, function (full, lead, name) {
-        return lead + recordMatch('NAME', name);
-      });
-    });
-
-    if (requestedCustomRules > 0) {
-      if (proActive) {
-        var customCompiled = compileCustomRules(options);
-        for (var c = 0; c < customCompiled.length; c++) {
-          var rule = customCompiled[c];
-          text = text.replace(rule.regex, function (matchStr) {
-            if (!matchStr || matchStr.length === 0 || hasExistingPlaceholder(matchStr)) {
-              return matchStr;
-            }
-            return recordMatch(rule.category, matchStr);
-          });
-        }
-      } else {
-        proGatedCustomRules = requestedCustomRules;
-      }
-    }
-    proGatedCustomRules += names.length - namesInForce.length;
-
     // 10. RFC1918 & CGNAT/Tailscale Internal IPv4 Addresses
     if (options.redactInternalIps !== false) {
       text = text.replace(
@@ -1102,6 +1069,41 @@
         }
       );
     }
+
+    // 9. Names to mask, then Pro Custom Regex & Company Domain Rules (gated by verified Pro license). They run after
+    // every secret step: a name or rule match inside a secret value would otherwise make steps 11-12 skip the value
+    // as already masked and send the rest of it in clear (#137).
+    var proActive = this.isPro(options.licenseKey);
+    var requestedCustomRules =
+      ((Array.isArray(options.customPatterns) ? options.customPatterns.length : 0) +
+        (Array.isArray(options.companyDomains) ? options.companyDomains.length : 0));
+    var proGatedCustomRules = 0;
+    var names = cleanNames(options.namesToMask);
+    var namesInForce = proActive ? names : names.slice(0, FREE_NAMES_TO_MASK);
+
+    compileNameRules(namesInForce).forEach(function (regex) {
+      text = replaceOutsidePlaceholders(text, regex, function (full, lead, name) {
+        return lead + recordMatch('NAME', name);
+      });
+    });
+
+    if (requestedCustomRules > 0) {
+      if (proActive) {
+        var customCompiled = compileCustomRules(options);
+        for (var c = 0; c < customCompiled.length; c++) {
+          var rule = customCompiled[c];
+          text = text.replace(rule.regex, function (matchStr) {
+            if (!matchStr || matchStr.length === 0 || hasExistingPlaceholder(matchStr)) {
+              return matchStr;
+            }
+            return recordMatch(rule.category, matchStr);
+          });
+        }
+      } else {
+        proGatedCustomRules = requestedCustomRules;
+      }
+    }
+    proGatedCustomRules += names.length - namesInForce.length;
 
     return {
       sanitizedText: text,
@@ -1507,7 +1509,7 @@
   }
 
   var PasteShieldCore = {
-    VERSION: '1.2.24',
+    VERSION: '1.2.25',
     ALLOWED_PREFIXES: ALLOWED_PREFIXES,
     CATEGORY_SEVERITY: CATEGORY_SEVERITY,
     FREE_NAMES_TO_MASK: FREE_NAMES_TO_MASK,

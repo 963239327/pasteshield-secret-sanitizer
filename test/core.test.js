@@ -939,6 +939,36 @@ test.describe('sanitize: names and words to mask (#129)', function () {
     assert.equal(pro.proGatedCustomRules, 0);
     assert.equal(Core.createVault().sanitize(input, { namesToMask: 'Ann' }).totalRedactions, 0);
   });
+
+  test('a name or custom rule inside a secret value never un-masks the rest of it (#137)', async function () {
+    // Tails are split so the repository holds no literal token.
+    var tails = ['7Hq2mZ9x' + 'V4kR8tW1yB6n', '3f9a8b7c6d5e' + '4f3a2b1c0d9e8f7a6b5c', '9fK2xQ7m' + 'L4vN8pR3tW6y',
+      'Y6nB3c' + 'D1fG5h', 'bPxRfiCY' + 'EXAMPLEKEYzz', 'q7Wm2Vb8' + 'Zt4Rn6Yp3Lc5', 'mT7xW4b' + 'R9yL1cH6'];
+    var rows = [
+      ['DB_PASSWORD=phoenix-' + tails[0], tails[0]],
+      ['api_key: "phoenix-' + tails[1] + '"', tails[1]],
+      ['export SECRET=Phoenix.' + tails[2], tails[2]],
+      ['token = "q7Zx9LmP2vR8tK4w-phoenix-' + tails[3] + '"', tails[3]],
+      ['aws_secret_access_key = wJalrXUtnFEMI/Phoenix/' + tails[4], tails[4]],
+      ['{"token": "Kx9-Phoenix-' + tails[5] + '"}', tails[5]],
+      ['https://cdn.example.com/f?sig=Pz8kQ2vN-Phoenix-' + tails[6], tails[6]],
+      ['export API_SECRET="Jane Doe ' + tails[0] + '"', tails[0]]
+    ];
+    var pro = await proVault();
+    rows.forEach(function (row) {
+      assert.equal(Core.createVault().sanitize(row[0]).sanitizedText.indexOf(row[1]), -1, 'masked without names: ' + row[0]);
+      var vault = Core.createVault();
+      var res = vault.sanitize(row[0], { namesToMask: ['Phoenix', 'Jane Doe'] });
+      assert.equal(res.sanitizedText.indexOf(row[1]), -1, 'masked with names: ' + res.sanitizedText);
+      assert.equal(vault.restore(res.sanitizedText).restoredText, row[0]);
+      var custom = pro.sanitize(row[0], { customPatterns: [{ name: 'PROJECT', pattern: 'phoenix|jane doe', flags: 'gi' }] });
+      assert.equal(custom.sanitizedText.indexOf(row[1]), -1, 'masked with a custom rule: ' + custom.sanitizedText);
+    });
+    var mixed = Core.createVault().sanitize('Ticket from Jane Doe at Phoenix.\nDB_PASSWORD=phoenix-' + tails[0], {
+      namesToMask: ['Phoenix', 'Jane Doe']
+    });
+    assert.equal(mixed.sanitizedText, 'Ticket from <NAME_1> at <NAME_2>.\nDB_PASSWORD=<ENV_SECRET_1>');
+  });
 });
 
 test.describe('restore', function () {
