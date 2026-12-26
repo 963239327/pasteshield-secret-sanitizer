@@ -17,9 +17,9 @@
   "chrome": {
     "item": "ijnbemfmajeojenchanlfcjkgoaidnde",
     "sent": {
-      "version": "1.2.21",
-      "sha256": "1649d2b820c5a1c47d2c38b41b4196ce1ff09b18104ec17b02eb57d980693384",
-      "date": "2026-12-23"
+      "version": "1.2.25",
+      "sha256": "6d9807c790e3e1938a4f0051eb17109cc46ed02558ea70aa912264183db89250",
+      "date": "2026-12-26"
     }
   }
 }
