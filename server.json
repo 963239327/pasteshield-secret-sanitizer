@@ -7,12 +7,12 @@
     "url": "https://github.com/963239327/pasteshield-secret-sanitizer",
     "source": "github"
   },
-  "version": "1.2.25",
+  "version": "1.2.26",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/963239327/pasteshield-secret-sanitizer/releases/download/v1.2.25/pasteshield-secret-sanitizer.mcpb",
-      "fileSha256": "a95b96ec8d891746a34383201ff3eaabe4ab21c21819c6da7ac2a6387790e0ba",
+      "identifier": "https://github.com/963239327/pasteshield-secret-sanitizer/releases/download/v1.2.26/pasteshield-secret-sanitizer.mcpb",
+      "fileSha256": "79fb2dac6f256b5ba2cd995451f2415d9e438617bd54bbc276f292a9184dca3d",
       "transport": {
         "type": "stdio"
       }
@@ -20,7 +20,7 @@
     {
       "registryType": "npm",
       "identifier": "pasteshield",
-      "version": "1.2.25",
+      "version": "1.2.26",
       "transport": {
         "type": "stdio"
       },

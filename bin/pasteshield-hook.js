@@ -210,15 +210,71 @@ function claudePreToolUse(event, opts) {
   return { hookSpecificOutput: out };
 }
 
+/** `@path`, `@"path with spaces"` or `@path\ with\ spaces` after a space or at the start; e-mail addresses never match. */
+var MENTION_RE = /(^|\s)@(?:"([^"\n]+)"|((?:\\ |[^\s"])+))/g;
+// Claude Code includes a referenced text file only up to 256 KB (common-workflows "Reference files and directories").
+var MENTION_MAX_BYTES = 256 * 1024;
+
+function mentionedFile(cwd, ref) {
+  var bare = ref.replace(/\\ /g, ' ');
+  var candidates = [bare, bare.replace(/[.,;:!?)\]}'"`]+$/, ''), bare.replace(/#[^#/]*$/, '')];
+  for (var i = 0; i < candidates.length; i++) {
+    var rel = candidates[i].replace(/^~(?=\/|$)/, os.homedir());
+    if (!rel) continue;
+    var abs = path.resolve(cwd, rel);
+    var st;
+    try {
+      st = fs.statSync(abs);
+    } catch (_e) {
+      continue;
+    }
+    return st.isFile() ? { path: abs, name: candidates[i], size: st.size } : null;
+  }
+  return null;
+}
+
+/**
+ * Files the prompt `@`-references that hold secrets. Claude Code puts their content in the conversation without a
+ * tool call, so no PreToolUse/PostToolUse hook ever sees them (#138).
+ */
+function mentionedSecrets(event, opts) {
+  var cwd = String(event.cwd || process.cwd());
+  var seen = {};
+  var found = [];
+  var m;
+  MENTION_RE.lastIndex = 0;
+  while ((m = MENTION_RE.exec(String(event.prompt || ''))) !== null) {
+    var file = mentionedFile(cwd, m[2] || m[3]);
+    if (!file || seen[file.path] || file.size > MENTION_MAX_BYTES) continue;
+    seen[file.path] = true;
+    var text = fs.readFileSync(file.path);
+    if (text.indexOf(0) !== -1) continue;
+    var scan = maskOnce(text.toString('utf8'), opts);
+    if (scan.count) found.push(file.name + ': ' + describe(scan.count, scan.categories));
+  }
+  return found;
+}
+
+function mentionNote(found) {
+  return 'Claude Code would send these @ files to the model as they are, and they hold secrets:\n' +
+    found.map(function (f) { return '- ' + f; }).join('\n') + '\n' +
+    'Ask Claude to read them instead (without @): PasteShield masks what its Read tool returns. ' +
+    'Or set CLAUDE_CODE_DISABLE_FILE_MENTIONS=1 in the env block of your user settings (Claude Code 2.1.299 or later), ' +
+    'so @ references always go through the Read tool.';
+}
+
 function claudeUserPromptSubmit(event, opts) {
   var masked = withSessionVault(event.session_id, function (vault) {
     return maskValue(vault, String(event.prompt || ''), opts);
   });
-  if (!masked.count) return null;
+  var found = mentionedSecrets(event, opts);
+  if (!masked.count && !found.length) return null;
+  var files = found.length ? mentionNote(found) : '';
   return {
     decision: 'block',
-    reason: 'PasteShield stopped this prompt: it contains ' + describe(masked.count, masked.categories) + '. ' +
-      'Send this masked copy instead; edits that use its placeholders get the real values back:\n\n' + masked.value,
+    reason: 'PasteShield stopped this prompt: ' + (masked.count ? 'it contains ' + describe(masked.count, masked.categories) + '. ' +
+      (files ? files + '\n' : '') +
+      'Send this masked copy instead; edits that use its placeholders get the real values back:\n\n' + masked.value : files),
     hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true }
   };
 }

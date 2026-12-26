@@ -134,6 +134,60 @@ test.describe('Claude Code events', function () {
     });
   });
 
+  test('a prompt that @-references a file with secrets is stopped, naming the file and kinds, never the values (#138)', function () {
+    return withAgentDir(function () {
+      var cwd = tmp('mention');
+      var home = tmp('mention-home');
+      h.writeTree(cwd, {
+        '.env': ENV_FILE,
+        'clean.txt': 'nothing secret here',
+        'example.com': 'token ' + GITHUB,
+        'my notes.md': 'token ' + GITHUB,
+        'src/app.js': 'const k = "' + GITHUB + '";\n',
+        'big.log': 'x'.repeat(256 * 1024 + 1) + OPENAI,
+        'blob.bin': Buffer.concat([Buffer.from([0]), Buffer.from(OPENAI)])
+      });
+      h.writeTree(home, { 'cfg.env': 'OPENAI_API_KEY=' + OPENAI });
+      return h.withEnv({ HOME: home, USERPROFILE: home }, function () {
+        function ask(prompt, fields) {
+          return hook.handleHookEvent(claude('UserPromptSubmit', Object.assign({ cwd: cwd, prompt: prompt }, fields)), {});
+        }
+        var out = ask('Fix the failing deploy, config is in @.env');
+        assert.equal(out.decision, 'block');
+        assert.deepEqual(out.hookSpecificOutput, { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true });
+        assert.match(out.reason, /^PasteShield stopped this prompt: Claude Code would send these @ files/);
+        assert.match(out.reason, /\n- \.env: 1 secret \(OPENAI_KEY\)\n/);
+        assert.match(out.reason, /CLAUDE_CODE_DISABLE_FILE_MENTIONS=1/);
+        assert.equal(out.reason.indexOf(OPENAI), -1);
+
+        [
+          'explain @clean.txt', 'about @nofile', 'what is in @src', 'summarize @big.log', 'see @blob.bin',
+          'look at @)', 'hi @'
+        ].forEach(function (p) { assert.equal(ask(p), null, p); });
+        assert.equal(hook.handleHookEvent(claude('UserPromptSubmit', { cwd: cwd, prompt: 'mail me@example.com' }), { redactEmails: false }), null);
+
+        var several = ask('compare @"my notes.md", @my\\ notes.md and @src/app.js#L1-2 with @' + path.join(cwd, '.env') + '. Also @.env');
+        assert.deepEqual(several.reason.split('\n').filter(function (l) { return l.indexOf('- ') === 0; }), [
+          '- my notes.md: 1 secret (GITHUB_TOKEN)', '- src/app.js: 1 secret (GITHUB_TOKEN)', '- ' + path.join(cwd, '.env') + ': 1 secret (OPENAI_KEY)'
+        ]);
+        assert.match(ask('read @~/cfg.env').reason, /- ~\/cfg\.env: 1 secret/);
+
+        var both = ask('deploy with ' + GITHUB + ' and @.env');
+        assert.match(both.reason, /^PasteShield stopped this prompt: it contains 1 secret \(GITHUB_TOKEN\)\. Claude Code would send/);
+        assert.ok(both.reason.endsWith('\n\ndeploy with <GITHUB_TOKEN_1> and @.env'));
+        assert.equal(both.reason.indexOf(OPENAI) + both.reason.indexOf(GITHUB), -2);
+
+        var prev = process.cwd();
+        process.chdir(cwd);
+        try {
+          assert.match(hook.handleHookEvent({ session_id: 's', hook_event_name: 'UserPromptSubmit', prompt: '@.env' }, {}).reason, /- \.env: 1 secret/);
+        } finally {
+          process.chdir(prev);
+        }
+      });
+    });
+  });
+
   test('SessionEnd deletes the session vault and vaults older than 7 days; other events are ignored', function () {
     return withAgentDir(function (dir) {
       readEnvOutput();

@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.26] - 2026-12-26
+
+### Fixed
+- **Claude Code: files you reference with `@` are checked** (agent hooks and Claude Code plugin): Claude Code puts an `@.env` file into the conversation without a tool call, so no tool hook could mask it and the real keys reached the model. PasteShield now checks every `@` file when you submit and stops the prompt if one holds secrets, naming the file and the kinds of secret, never the values; ask Claude to read the file instead, or set `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` in your user settings ([#138](https://github.com/963239327/pasteshield-secret-sanitizer/issues/138))
+
 ## [1.2.25] - 2026-12-26
 
 ### Fixed
