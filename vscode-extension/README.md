@@ -90,7 +90,7 @@ The hooks need Node.js 16 or later. They are the same as `pasteshield hook insta
 
 ## MCP Security: Find API Keys in Your MCP Configs (Free)
 
-MCP server keys often sit as plain text in `mcp.json`, where any tool or AI agent that reads the file gets them. **PasteShield: Check MCP Configs for Exposed Keys** reads the MCP config files of VS Code (workspace `.vscode/mcp.json` and your user profile), Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex on macOS, Windows and Linux, and lists every key in a server's `env`, `headers`, `args` or URL with its file, line and a masked preview. One click moves VS Code keys to `${input:…}` prompts kept in secure storage and Cursor keys to `${env:NAME}`; each fix shows the change first and keeps a `.bak` copy. Opening or saving an MCP config with a plain-text key warns you once. Everything runs locally.
+MCP server keys often sit as plain text in `mcp.json`, where any tool or AI agent that reads the file gets them. **PasteShield: Check MCP Configs for Exposed Keys** reads the MCP config files of VS Code (workspace `.vscode/mcp.json` and your user profile), Cursor, Windsurf, Claude Desktop, Claude Code, Gemini CLI and Codex on macOS, Windows and Linux, and lists every key in a server's `env`, `headers`, `args` or URL with its file, line and a masked preview. One click moves VS Code keys to `${input:…}` prompts kept in secure storage and Cursor keys to `${env:NAME}`; each fix shows the change first and keeps a backup, which for a project config goes to the extension's own storage, outside the project, so it never ends up in git. Opening or saving an MCP config with a plain-text key warns you once. Everything runs locally.
 
 ---
 

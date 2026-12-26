@@ -1454,7 +1454,14 @@ test('MCP config check (#133): reports no files, clean files and files it cannot
   });
 });
 
-test('MCP config check (#133): lists every key masked, opens it, and the VS Code fix writes inputs after a diff and a .bak', async function () {
+function filesUnder(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).reduce(function (all, e) {
+    var p = path.join(dir, e.name);
+    return all.concat(e.isDirectory() ? filesUnder(p) : [p]);
+  }, []);
+}
+
+test('MCP config check (#133, #150): lists every key masked, opens it, and the VS Code fix writes inputs after a diff, backed up outside the project', async function () {
   var home = folder('mcp-home-hits');
   var ws = folder('mcp-ws-hits');
   var vscodeFile = path.join(ws, '.vscode', 'mcp.json');
@@ -1466,7 +1473,8 @@ test('MCP config check (#133): lists every key masked, opens it, and the VS Code
   });
   await withHome(home, async function () {
     var app = await start({ workspaceFolders: [{ uri: uri(ws) }] });
-    app.context.globalStorageUri = uri(path.join(home, 'profile', 'User', 'globalStorage', 'craftleaf-studio.pasteshield'));
+    var storage = path.join(home, 'profile', 'User', 'globalStorage', 'craftleaf-studio.pasteshield');
+    app.context.globalStorageUri = uri(storage);
     var items;
     app.vscode.answers.pick.push(function (list) {
       items = list;
@@ -1478,6 +1486,8 @@ test('MCP config check (#133): lists every key masked, opens it, and the VS Code
       '$(key) openai · env.OPENAI_API_KEY',
       '$(wrench) Fix 1 key(s) in ' + vscodeFile, '$(key) github · env.GITHUB_TOKEN'
     ]);
+    assert.equal(items[0].detail, 'Shows the change first and keeps a backup');
+    assert.equal(items[3].detail, 'Shows the change first and keeps a backup outside the project');
     assert.match(items[2].detail, /^Claude Code · ~.\.claude\.json:1 · Claude Code expands/);
     assert.match(items[4].description, /^gh•+[A-Za-z0-9]{2} · GITHUB_TOKEN$/);
     assert.match(app.vscode.shown.picks[0].options.placeHolder, /3 MCP server key\(s\) written as plain text in 3 file\(s\)/);
@@ -1486,15 +1496,36 @@ test('MCP config check (#133): lists every key masked, opens it, and the VS Code
     var diffs = [];
     app.vscode.commands.registerCommand('vscode.diff', function (left, right, title) { diffs.push([left.fsPath, title]); });
     app.vscode.answers.pick.push(function (list) { return list[3]; });
-    app.vscode.answers.warning.push(function (msg, opts) { assert.deepEqual(opts, { modal: true }); return 'Apply Fix'; });
+    app.vscode.answers.warning.push(function (msg, opts) {
+      assert.deepEqual(opts, { modal: true });
+      assert.match(msg, /The current file is backed up to ~.profile.User.globalStorage.craftleaf-studio\.pasteshield.mcp-backups.mcp-ws-hits[^ ]*-vscode-mcp\.json\.bak, outside the project\.$/);
+      return 'Apply Fix';
+    });
+    var buttons;
+    app.vscode.answers.info.push(function (msg, show, del) {
+      buttons = [show, del];
+      var backups = fs.readdirSync(path.join(storage, 'mcp-backups'));
+      assert.equal(backups.length, 1);
+      assert.match(backups[0], /^mcp-ws-hits.*-[0-9a-f]{12}-vscode-mcp\.json\.bak$/);
+      var backup = path.join(storage, 'mcp-backups', backups[0]);
+      assert.equal(fs.readFileSync(backup, 'utf8'), original, 'the backup restores the original');
+      if (process.platform !== 'win32') assert.equal(fs.statSync(backup).mode & 0o777, 0o600);
+      filesUnder(ws).forEach(function (file) {
+        assert.equal(fs.readFileSync(file, 'utf8').indexOf(F.GITHUB_PAT), -1, file + ' holds the key');
+      });
+      return 'Delete Backup';
+    });
     await app.vscode.run('pasteshield.checkMcpConfigs');
     assert.deepEqual(diffs, [[vscodeFile, 'PasteShield: mcp.json (current ↔ fixed)']]);
-    assert.equal(fs.readFileSync(vscodeFile + '.bak', 'utf8'), original);
+    assert.deepEqual(buttons, ['Show Backup', 'Delete Backup']);
+    assert.deepEqual(fs.readdirSync(path.join(storage, 'mcp-backups')), []);
+    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Deleted ~.*-vscode-mcp\.json\.bak\.$/);
+    assert.equal(fs.existsSync(vscodeFile + '.bak'), false);
     var fixed = fs.readFileSync(vscodeFile, 'utf8');
     assert.equal(fixed.indexOf(F.GITHUB_PAT), -1);
     assert.match(fixed, /\/\/ my servers/);
     assert.match(fixed, /"GITHUB_TOKEN": "\$\{input:github-env-github-token\}"/);
-    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Moved 1 key\(s\) out of .*mcp\.json\. VS Code asks for each value the next time the server starts and keeps it in secure storage: github-env-github-token\. Delete mcp\.json\.bak once/);
+    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Moved 1 key\(s\) out of .*mcp\.json\. VS Code asks for each value the next time the server starts and keeps it in secure storage: github-env-github-token\. The old file is backed up at ~.*-vscode-mcp\.json\.bak: delete it once the server works/);
     var shown = shownText(app);
     [F.GITHUB_PAT, F.OPENAI_KEY].forEach(function (v) { assert.equal(shown.indexOf(v), -1, 'nothing shown unmasked'); });
   });
@@ -1519,10 +1550,33 @@ test('MCP config check (#133): Cursor keys move to ${env:NAME}; declined, stale,
     assert.match(app.vscode.shown.warning.pop(), /changed since the check, so it was not touched/);
     assert.equal(fs.existsSync(cursorFile + '.bak'), false);
     await h.withReplaced(fs, 'writeFileSync', function () {}, function () { return fix('Apply Fix'); });
-    assert.match(app.vscode.shown.error.pop(), /does not read back as fixed\. Compare it with mcp\.json\.bak/);
+    assert.match(app.vscode.shown.error.pop(), /does not read back as fixed\. Compare it with ~.\.cursor.mcp\.json\.bak\.$/);
+    var revealed = [];
+    app.vscode.commands.registerCommand('revealFileInOS', function (target) { revealed.push(target.fsPath); });
+    app.vscode.answers.info.push('Show Backup');
     await fix('Apply Fix');
     assert.equal(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).mcpServers.github.env.GITHUB_TOKEN, '${env:GITHUB_TOKEN}');
-    assert.match(app.vscode.shown.info.pop(), /Set these variables in your environment, then restart Cursor: GITHUB_TOKEN\./);
+    assert.match(app.vscode.shown.info.pop(), /Set these variables in your environment, then restart Cursor: GITHUB_TOKEN\. The old file is backed up at ~.\.cursor.mcp\.json\.bak:/);
+    assert.deepEqual(revealed, [cursorFile + '.bak']);
+    assert.equal(fs.readFileSync(cursorFile + '.bak', 'utf8'), cursorText + ' ', 'the file as it was before the fix');
+
+    // A project without extension storage backs up under ~/.pasteshield; a .bak an older version left is reported.
+    var cursorWs = folder('mcp-ws-cursor', { '.cursor/mcp.json': cursorText, '.cursor/mcp.json.bak': cursorText });
+    var plain = await start({ workspaceFolders: [{ uri: uri(cursorWs) }] });
+    plain.vscode.commands.registerCommand('vscode.diff', function () {});
+    var listed;
+    plain.vscode.answers.pick.push(function (list) {
+      listed = list;
+      return list.filter(function (i) { return i.result && i.result.candidate.file === path.join(cursorWs, '.cursor', 'mcp.json'); })[0];
+    });
+    plain.vscode.answers.warning.push('Apply Fix');
+    await plain.vscode.run('pasteshield.checkMcpConfigs');
+    var old = listed.filter(function (i) { return i.finding && i.finding.file === path.join(cursorWs, '.cursor', 'mcp.json.bak'); });
+    assert.equal(old.length, 1);
+    assert.match(old[0].detail, /PasteShield 1\.2\.27 or earlier left in your project/);
+    var fallback = fs.readdirSync(path.join(home, '.pasteshield', 'mcp-backups'));
+    assert.equal(fallback.length, 1);
+    assert.match(fallback[0], /^mcp-ws-cursor.*-cursor-mcp\.json\.bak$/);
 
     var ws = folder('mcp-ws-bad-inputs', { '.vscode/mcp.json': '{"inputs": {}, "servers": {"a": {"env": {"K": "' + F.GITHUB_PAT + '"}}}}' });
     var other = await start({ workspaceFolders: [{ uri: uri(ws) }] });

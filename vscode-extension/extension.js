@@ -1234,8 +1234,19 @@ function activate(context) {
     return file.indexOf(home + path.sep) === 0 ? '~' + file.slice(home.length) : file;
   }
 
+  // A .bak next to a project config is not covered by the project's .gitignore line for that config, so
+  // project backups go to the extension's own storage (#150). User-profile configs keep theirs alongside.
+  function mcpBackupFile(c) {
+    if (c.scope !== 'workspace') return c.file + '.bak';
+    var storage = context.globalStorageUri ? context.globalStorageUri.fsPath : path.join(os.homedir(), '.pasteshield');
+    var id = crypto.createHash('sha256').update(c.file).digest('hex').slice(0, 12);
+    var root = path.dirname(path.dirname(c.file));
+    return path.join(storage, 'mcp-backups', path.basename(root) + '-' + id + '-' + path.basename(path.dirname(c.file)).replace(/^\./, '') + '-' + path.basename(c.file) + '.bak');
+  }
+
   async function applyMcpFix(result) {
     var c = result.candidate;
+    var backup = mcpBackupFile(c);
     var plan = McpConfig.planFix(result.text, c, result.findings);
     if (!plan) {
       vscode.window.showWarningMessage('PasteShield: No fix keeps ' + tildePath(c.file) + ' valid, so it was not changed. Move the keys by hand.');
@@ -1245,7 +1256,7 @@ function activate(context) {
     await vscode.commands.executeCommand('vscode.diff', vscode.Uri.file(c.file), proposed.uri, 'PasteShield: ' + path.basename(c.file) + ' (current ↔ fixed)');
     var where = c.fix === 'input' ? 'VS Code inputs kept in secure storage' : 'environment variables';
     var pick = await vscode.window.showWarningMessage(
-      'PasteShield: Move ' + result.findings.length + ' key(s) in ' + tildePath(c.file) + ' to ' + where + '? The current file is kept as ' + path.basename(c.file) + '.bak.',
+      'PasteShield: Move ' + result.findings.length + ' key(s) in ' + tildePath(c.file) + ' to ' + where + '? The current file is backed up to ' + tildePath(backup) + (c.scope === 'workspace' ? ', outside the project.' : '.'),
       { modal: true },
       'Apply Fix'
     );
@@ -1254,18 +1265,29 @@ function activate(context) {
       vscode.window.showWarningMessage('PasteShield: ' + tildePath(c.file) + ' changed since the check, so it was not touched. Run the check again.');
       return;
     }
-    fs.copyFileSync(c.file, c.file + '.bak');
+    fs.mkdirSync(path.dirname(backup), { recursive: true, mode: 0o700 });
+    fs.copyFileSync(c.file, backup);
+    fs.chmodSync(backup, 0o600);
     fs.writeFileSync(c.file, plan.text);
     var after = McpConfig.scanConfig(fs.readFileSync(c.file, 'utf8'), c, mcpScanOptions());
     if (!after.findings || after.findings.length) {
-      vscode.window.showErrorMessage('PasteShield: ' + tildePath(c.file) + ' does not read back as fixed. Compare it with ' + path.basename(c.file) + '.bak.');
+      vscode.window.showErrorMessage('PasteShield: ' + tildePath(c.file) + ' does not read back as fixed. Compare it with ' + tildePath(backup) + '.');
       return;
     }
-    vscode.window.showInformationMessage('PasteShield: Moved ' + result.findings.length + ' key(s) out of ' + tildePath(c.file) + '. ' +
+    var next = await vscode.window.showInformationMessage('PasteShield: Moved ' + result.findings.length + ' key(s) out of ' + tildePath(c.file) + '. ' +
       (c.fix === 'input'
         ? 'VS Code asks for each value the next time the server starts and keeps it in secure storage: ' + plan.names.join(', ') + '.'
         : 'Set these variables in your environment, then restart Cursor: ' + plan.names.join(', ') + '.') +
-      ' Delete ' + path.basename(c.file) + '.bak once the server works: it still holds the old keys.');
+      ' The old file is backed up at ' + tildePath(backup) + ': delete it once the server works, it still holds the old keys.',
+      'Show Backup',
+      'Delete Backup'
+    );
+    if (next === 'Show Backup') {
+      await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(backup));
+    } else if (next === 'Delete Backup') {
+      fs.rmSync(backup, { force: true });
+      vscode.window.showInformationMessage('PasteShield: Deleted ' + tildePath(backup) + '.');
+    }
   }
 
   var checkMcpConfigsCmd = vscode.commands.registerCommand('pasteshield.checkMcpConfigs', async function () {
@@ -1290,7 +1312,7 @@ function activate(context) {
         items.push({
           label: '$(wrench) Fix ' + r.findings.length + ' key(s) in ' + tildePath(c.file),
           description: c.fix === 'input' ? 'Move to ${input:…} (VS Code secure storage)' : 'Move to ${env:NAME}',
-          detail: 'Shows the change first and keeps a .bak copy',
+          detail: 'Shows the change first and keeps a backup' + (c.scope === 'workspace' ? ' outside the project' : ''),
           result: r
         });
       }

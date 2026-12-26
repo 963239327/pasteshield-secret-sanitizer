@@ -6,6 +6,6 @@ PasteShield reads the MCP config files of VS Code (`.vscode/mcp.json` and your u
 - **Cursor**: Fix replaces each key with `${env:NAME}`; set `NAME` in your environment.
 - **Other agents**: PasteShield shows where the key is and how to move it out.
 
-Every fix shows the change first and keeps a `.bak` copy. Nothing leaves your machine.
+Every fix shows the change first and keeps a backup; for a project config it goes outside the project, so it never ends up in git. Nothing leaves your machine.
 
 Run it any time from the Command Palette: **PasteShield: Check MCP Configs for Exposed Keys**.

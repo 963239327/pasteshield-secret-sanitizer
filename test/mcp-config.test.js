@@ -28,6 +28,8 @@ test('MCP configs (#133): every client\'s user and project file on macOS, Window
     'Codex user /h/.codex/config.toml toml null',
     'VS Code workspace /w/.vscode/mcp.json json input',
     'Cursor workspace /w/.cursor/mcp.json json env',
+    'VS Code workspace /w/.vscode/mcp.json.bak json null',
+    'Cursor workspace /w/.cursor/mcp.json.bak json null',
     'Claude Code workspace /w/.mcp.json json null',
     'Gemini CLI workspace /w/.gemini/settings.json json null',
     'Codex workspace /w/.codex/config.toml toml null'

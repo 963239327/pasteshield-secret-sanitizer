@@ -13,7 +13,8 @@ var NOTES = {
   claudeCode: 'Claude Code expands ${NAME} in MCP configs: set NAME in your environment and reference it instead.',
   claudeDesktop: 'Claude Desktop has no variables here: move the key into the server\'s own env file or your OS keychain.',
   gemini: 'Gemini CLI expands $NAME in settings.json: set NAME in your environment and reference it instead.',
-  codex: 'Codex can forward a variable from your shell with env_vars = ["NAME"] (bearer_token_env_var for HTTP servers).'
+  codex: 'Codex can forward a variable from your shell with env_vars = ["NAME"] (bearer_token_env_var for HTTP servers).',
+  backup: 'A backup that PasteShield 1.2.27 or earlier left in your project when it fixed this file. It still holds the old keys, and a .gitignore line for the config does not cover it: delete it or move it out of the project.'
 };
 
 // Fields whose values a client passes to the server or the network.
@@ -44,6 +45,8 @@ function candidateFiles(env) {
   (env.workspaceRoots || []).forEach(function (root) {
     add('VS Code', path.join(root, '.vscode', 'mcp.json'), 'json', 'input', 'input', 'workspace');
     add('Cursor', path.join(root, '.cursor', 'mcp.json'), 'json', 'env', 'env', 'workspace');
+    add('VS Code', path.join(root, '.vscode', 'mcp.json.bak'), 'json', null, 'backup', 'workspace');
+    add('Cursor', path.join(root, '.cursor', 'mcp.json.bak'), 'json', null, 'backup', 'workspace');
     add('Claude Code', path.join(root, '.mcp.json'), 'json', null, 'claudeCode', 'workspace');
     add('Gemini CLI', path.join(root, '.gemini', 'settings.json'), 'json', null, 'gemini', 'workspace');
     add('Codex', path.join(root, '.codex', 'config.toml'), 'toml', null, 'codex', 'workspace');
