@@ -21,7 +21,7 @@
 
 [**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Chrome add-on (AI chat pages) →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde) · [**Edge add-on →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
 
-<img src="./assets/demo-sanitize-restore.png" alt="PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored" width="900" />
+<img src="./assets/editor-copy-sanitized.png" alt="PasteShield in VS Code: a sample .env with fake keys on the left and, on the right, the copy for the AI with placeholders such as OPENAI_KEY_1; the status bar shows PasteShield (4)" width="900" />
 
 </div>
 
@@ -74,6 +74,8 @@ export const checkoutEnv = {
   alertEmail: "secops@acme-fintech.example",
 };
 ```
+
+<img src="./assets/editor-restore-reply.png" alt="PasteShield in VS Code: an AI reply that uses placeholders such as OPENAI_KEY_1 on the left and, on the right, the same reply after Restore with the real values back" width="900" />
 
 ---
 
@@ -169,6 +171,8 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
 ### Option B: Instant Zero-Install Browser Playground
 Need to scrub a crash log or `.env` snippet right now without installing anything?
 👉 **[Open Live PasteShield Browser Playground](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/)** *(100% client-side JS, works offline after page load)*.
+
+<img src="./assets/demo-sanitize-restore.png" alt="PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored" width="900" />
 
 ### Option C: Quickstart CLI & JavaScript SDK (Node.js / Bun, 0 Dependencies)
 

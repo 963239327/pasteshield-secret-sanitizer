@@ -2,7 +2,7 @@
 
 **Stop leaking production `.env` secrets, API keys, JWTs, database URIs, internal corporate endpoints and PII (emails, card numbers, IBANs) into ChatGPT, Claude, Cursor, or Copilot prompts.**
 
-![PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/demo-sanitize-restore.png)
+![PasteShield in VS Code: a sample .env with fake keys on the left and, on the right, the copy for the AI with placeholders such as OPENAI_KEY_1; the status bar shows PasteShield (4)](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/editor-copy-sanitized.png)
 
 **PasteShield** is a **100% local-vault, zero-dependency, reversible** secret sanitizer for VS Code, Cursor, Windsurf, and VSCodium (verified on both [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) and [Open VSX Registry](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer)). Unlike destructive redaction tools that turn secrets into `***REDACTED***` (breaking AI code replies when you paste them back), PasteShield maps every unique credential to a **deterministic semantic placeholder** in local RAM (`<OPENAI_KEY_1>`, `<DB_URI_1>`, `<INTERNAL_IP_1>`) — and **restores real values in 1 click** when you copy the AI's solution back.
 
@@ -40,6 +40,8 @@ The hooks need Node.js 16 or later. They are the same as `pasteshield hook insta
 
 3. **Restore Original Values in 1 Click (`Cmd+Alt+R` / `Ctrl+Alt+R`)**
    Copy the AI's refactored code containing `<OPENAI_KEY_1>` and `<DB_URI_1>`, trigger **PasteShield: Restore Original Values from Clipboard / Selection**, and your real credentials are restored locally with zero manual editing.
+
+   ![PasteShield in VS Code: an AI reply that uses placeholders such as OPENAI_KEY_1 on the left and, on the right, the same reply after Restore with the real values back](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/editor-restore-reply.png)
 
 ---
 
@@ -101,6 +103,8 @@ Upgrade once with a lifetime Gumroad license key (from PasteShield Pro or the Cr
 - **Workspace & Git Diff Secret Leak Audit Report**: Scan uncommitted `git diff` lines or your entire workspace and generate a masked severity audit table before pushing commits. Free users can run the same scan and see how many secrets were found and in which files.
 
 Live Interactive Browser Playground & Pro Keys: [https://963239327.github.io/craftleaf-studio/extensions/pasteshield/](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/)
+
+![PasteShield in the browser playground: a .env file, the same text with placeholders such as OPENAI_KEY_1 for the AI, and the AI reply with the real values restored](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/demo-sanitize-restore.png)
 
 ---
 
