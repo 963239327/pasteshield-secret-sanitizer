@@ -11,7 +11,8 @@
  *   writes the clipboard itself, so the real value never enters the page's world.
  * - Drop, attach and paste files (#80, #85): dropped text is masked like a paste; dropped, attached or pasted text files
  *   up to 5 MB (files without a type, such as credentials or id_rsa, when they read as text: #84) reach the page as
- *   masked copies of the same name and type. Images, PDFs, other binary and larger files go as they are. A browser
+ *   masked copies of the same name, type and folder path (#149). Images, PDFs and other binary files go as they are;
+ *   a text file over 5 MB, too large to check, is held until the user picks "Attach unchecked" (#148). A browser
  *   whose paste events cannot carry files has a pasted text file stopped, never sent unmasked.
  * - The vault lives in this tab's memory only. The single network call is the optional Gumroad licence check,
  *   relayed through the background worker, which holds the only host permission for api.gumroad.com.
@@ -31,6 +32,7 @@
   var STATUS_MESSAGE = 'pasteshield:status';
   var COPY_EVENT = 'pasteshield:copy';
   var DONE_EVENT = 'pasteshield:copied';
+  var PATHS_EVENT = 'pasteshield:paths';
   var NOTICE_MS = 15000;
   var NOTICE_GAP = 16;
   // buttons that send a chat message (#95): submit buttons and the chat sites' labelled Send buttons; Perplexity's
@@ -56,6 +58,19 @@
   /** Files small enough to mask on the page's main thread (#47, #52, #61) that are or may be text; the rest go as they are. */
   function textLike(file) {
     return file.size <= FILE_LIMIT && (knownText(file) || UNKNOWN_TYPE_RE.test(file.type));
+  }
+
+  /** A text file too large to check (#148): never handed on unread without the user's say. */
+  function tooLarge(file) {
+    return file.size > FILE_LIMIT && knownText(file);
+  }
+
+  function screened(file) {
+    return textLike(file) || tooLarge(file);
+  }
+
+  function fileName(file) {
+    return file.name;
   }
 
   function isFileInput(el) {
@@ -107,6 +122,8 @@
     var vault = core.createVault();
     var settings = Settings.normalize({});
     var ownEvents = new WeakSet();
+    // masked copy -> its original's webkitRelativePath, which the File constructor cannot set (#149)
+    var relativePaths = new WeakMap();
     var redispatching = false;
     var lastPaste = null;
     var pending = [];
@@ -338,7 +355,7 @@
       }
       // a file copied in Finder or Explorer and pasted: chats attach it, so it is masked like a drop (#85)
       var files = masksDrops() ? Array.prototype.slice.call(event.clipboardData.files || []) : [];
-      if (files.some(textLike)) return pasteFiles(event, files);
+      if (files.some(screened)) return pasteFiles(event, files);
       var target = editableFrom(event.target);
       if (!target) return null;
       var text = event.clipboardData.getData('text/plain');
@@ -530,6 +547,7 @@
         var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
         if (!result.changed) return null;
         var copy = new win.File([result.sanitizedText], file.name, { type: file.type, lastModified: file.lastModified });
+        if (file.webkitRelativePath) relativePaths.set(copy, file.webkitRelativePath);
         return { file: copy, count: result.totalRedactions };
       }, function () { return null; });
     }
@@ -552,6 +570,26 @@
           return masked[i].file;
         });
         return total ? { data: transferOf(out), files: out, total: total, names: names } : null;
+      });
+    }
+
+    /** A file input's `files`; masked copies get their originals' folder paths from page-clipboard.js (#149). */
+    function setInputFiles(input, files) {
+      input.files = transferOf(files).files;
+      var paths = files.map(function (file) { return relativePaths.get(file) || ''; });
+      if (paths.some(Boolean)) input.dispatchEvent(new win.CustomEvent(PATHS_EVENT, { detail: JSON.stringify(paths) }));
+    }
+
+    /** Files that hold a text file too large to check wait for "Attach unchecked", which runs `attach` (#148). */
+    function holdTooLarge(files, target, attach) {
+      return maskFiles(files).then(function (masked) {
+        var out = masked ? masked.files : files;
+        showNotice(Settings.describeTooLarge(files.filter(tooLarge).map(fileName), masked ? masked.total : 0), target,
+          function () {
+            hideNotice();
+            attach(out);
+          }, 'Attach unchecked');
+        return false;
       });
     }
 
@@ -595,12 +633,15 @@
     }
 
     function dropFiles(event, files) {
-      if (!files.some(textLike)) return null;
+      if (!files.some(screened)) return null;
       // the files are read before the page sees the drop, so it gets our drop instead
       event.preventDefault();
       event.stopImmediatePropagation();
       var target = event.target;
       var point = { x: event.clientX, y: event.clientY };
+      if (files.some(tooLarge)) {
+        return holdTooLarge(files, target, function (out) { redispatchDrop(target, transferOf(out), point); });
+      }
       return maskFiles(files).then(function (masked) {
         if (!masked) return redispatchDrop(target, transferOf(files), point);
         redispatchDrop(target, masked.data, point);
@@ -618,7 +659,10 @@
       event.stopImmediatePropagation();
       var target = event.target;
       var text = event.clipboardData.getData('text/plain');
-      return maskFiles(files).then(function (masked) {
+      var held = files.some(tooLarge) && holdTooLarge(files, target, function (out) {
+        if (!redispatchPaste(target, out, text)) blockedPaste(target, files);
+      });
+      return (held || maskFiles(files).then(function (masked) {
         if (!masked) return redispatchPaste(target, files, text) || blockedPaste(target, files);
         if (!redispatchPaste(target, masked.files, text)) return blockedPaste(target, files);
         showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
@@ -626,7 +670,7 @@
           redispatchPaste(target, files, text);
         }, 'Attach original');
         return true;
-      }).then(null, function () { return blockedPaste(target, files); });
+      })).then(null, function () { return blockedPaste(target, files); });
     }
 
     /** Hands the page our own paste with `files`; false when this browser's paste events cannot carry files. */
@@ -662,7 +706,7 @@
 
     /** The paste is stopped, never sent as it is: this browser cannot hand the page a checked copy (#85). */
     function blockedPaste(target, files) {
-      showNotice(Settings.describeBlockedPaste(files.filter(textLike).map(function (f) { return f.name; })), target, null);
+      showNotice(Settings.describeBlockedPaste(files.filter(screened).map(fileName)), target, null);
       return false;
     }
 
@@ -671,17 +715,25 @@
       var input = event.target;
       if (!isFileInput(input) || ownEvents.has(event) || !masksDrops()) return null;
       var files = Array.prototype.slice.call(input.files || []);
-      if (!files.some(textLike)) return null;
+      if (!files.some(screened)) return null;
       // the page hears input and change again once the files are masked
       event.stopImmediatePropagation();
       if (event.type === 'input') return null;
+      if (files.some(tooLarge)) {
+        // nor may the page find the unchecked file in the input before the user's say
+        setInputFiles(input, []);
+        return holdTooLarge(files, input, function (out) {
+          setInputFiles(input, out);
+          fireFileEvents(input);
+        });
+      }
       return maskFiles(files).then(function (masked) {
-        if (masked) input.files = masked.data.files;
+        if (masked) setInputFiles(input, masked.files);
         fireFileEvents(input);
         if (!masked) return false;
         showMasked(Settings.describeFiles(masked.total, masked.names), input, function () {
           hideNotice();
-          input.files = transferOf(files).files;
+          setInputFiles(input, files);
           fireFileEvents(input);
         }, 'Attach original');
         return true;

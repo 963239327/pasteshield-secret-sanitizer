@@ -159,6 +159,14 @@
       'Drop or attach it instead, and the AI gets a copy with placeholders.';
   }
 
+  /** Text files too large to check (#148): held back, never sent unread; `total` secrets were masked in the others. */
+  function describeTooLarge(names, total) {
+    var one = names.length === 1;
+    return 'PasteShield held back ' + names.join(', ') + ': text files over 5 MB are too large to check for secrets. ' +
+      'Attach unchecked sends ' + (one ? 'it as it is' : 'them as they are') + ', or attach a smaller part' +
+      (total ? '; the other files go with ' + total + (total === 1 ? ' secret' : ' secrets') + ' masked.' : '.');
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
     RATING_AFTER: RATING_AFTER,
@@ -177,7 +185,8 @@
     describeSendMasking: describeSendMasking,
     describeSendOriginal: describeSendOriginal,
     describeFiles: describeFiles,
-    describeBlockedPaste: describeBlockedPaste
+    describeBlockedPaste: describeBlockedPaste,
+    describeTooLarge: describeTooLarge
   };
   root.PasteShieldSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

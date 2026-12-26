@@ -62,9 +62,10 @@ const editorScript = (selfHandled) => `
   });
   // an uploader like the chats' own: a file input and a drop zone that read what they get (#80)
   window.attached = [];
-  const keep = (files) => Promise.all([...files].map((f) => f.text().then((t) => ({ name: f.name, type: f.type, text: t }))))
+  const keep = (files) => Promise.all([...files].map((f) => f.text().then((t) => ({ name: f.name, type: f.type, rel: f.webkitRelativePath, text: t.slice(0, 100000) }))))
     .then((list) => window.attached.push(list));
   document.querySelector('#attach').addEventListener('change', (e) => keep(e.target.files));
+  document.querySelector('#dir').addEventListener('change', (e) => keep(e.target.files));
   const zone = document.querySelector('#dropzone');
   zone.addEventListener('dragover', (e) => e.preventDefault());
   zone.addEventListener('drop', (e) => { e.preventDefault(); keep(e.dataTransfer.files); });
@@ -119,7 +120,7 @@ const UPLOADERS = {
 };
 
 const page = (title, editorHtml, selfHandled, uploader) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head>
-<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><div id="dropzone">Drop files</div>${editorHtml}<button id="send" type="button" aria-label="Send message">↑</button>${uploader ? UPLOADERS[uploader][0] : ''}</main><script>${editorScript(selfHandled)}${uploader ? UPLOADERS[uploader][1] : ''}</script></body></html>`;
+<body><main><div id="replies"></div><button id="copy-reply" type="button">Copy</button><input id="attach" type="file" multiple><input id="dir" type="file" webkitdirectory><div id="dropzone">Drop files</div>${editorHtml}<button id="send" type="button" aria-label="Send message">↑</button>${uploader ? UPLOADERS[uploader][0] : ''}</main><script>${editorScript(selfHandled)}${uploader ? UPLOADERS[uploader][1] : ''}</script></body></html>`;
 
 const FIXTURES = {
   'https://chatgpt.com/': page('ChatGPT fixture', '<div id="prompt-textarea" class="ProseMirror" contenteditable="true" data-editor></div>', true, 'chatgpt'),
@@ -187,6 +188,11 @@ fs.writeFileSync(path.join(filesDir, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e,
 fs.writeFileSync(path.join(filesDir, 'credentials'), `[default]\nopenai_api_key = ${SECRET}\n`);
 fs.writeFileSync(path.join(filesDir, 'id_rsa'), ENV);
 fs.writeFileSync(path.join(filesDir, 'customers.csv'), CSV);
+fs.mkdirSync(path.join(filesDir, 'proj'));
+fs.writeFileSync(path.join(filesDir, 'proj', '.env'), ENV);
+fs.writeFileSync(path.join(filesDir, 'proj', 'app.js'), 'console.log(1);\n');
+// a log too large to check on the page's thread (#148), its key on the first line
+fs.writeFileSync(path.join(filesDir, 'big.log'), ENV + 'k'.repeat(6 * 1024 * 1024));
 const errors = [];
 let context;
 try {
@@ -387,6 +393,35 @@ try {
     assert.ok(picked.name === '.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_'), `${url}: a pasted file is masked`);
     await p.getByRole('status').filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
     await p.getByRole('button', { name: 'Dismiss' }).click();
+
+    if (url === 'https://chatgpt.com/') {
+      // a folder pick: the masked copy keeps its folder path in the page's world (#149)
+      await p.locator('#dir').setInputFiles(path.join(filesDir, 'proj'));
+      await p.waitForFunction(() => window.attached.length === 6, null, { timeout: 5000 });
+      const folder = (await p.evaluate(() => window.attached[5])).sort((a, b) => a.name.localeCompare(b.name));
+      assert.deepEqual(folder.map((f) => [f.name, f.rel]), [['.env', 'proj/.env'], ['app.js', 'proj/app.js']], `${url}: masked copies keep their folder path`);
+      assert.ok(folder[0].text.includes('<OPENAI_KEY_') && !folder[0].text.includes(SECRET), `${url}: the folder's .env is masked`);
+      await p.getByRole('status').filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
+      await p.getByRole('button', { name: 'Dismiss' }).click();
+      // a text file over 5 MB is held back until "Attach unchecked", attached or dropped; a large image goes at once (#148)
+      const held = p.getByRole('status').filter({ hasText: 'held back big.log: text files over 5 MB are too large to check' });
+      await p.locator('#attach').setInputFiles(path.join(filesDir, 'big.log'));
+      await held.waitFor({ timeout: 5000 });
+      assert.equal(await p.evaluate(() => window.attached.length + ' ' + document.querySelector('#attach').files.length), '6 0', `${url}: a large log is held back`);
+      await p.getByRole('button', { name: 'Attach unchecked' }).click();
+      await p.waitForFunction(() => window.attached.length === 7, null, { timeout: 5000 });
+      assert.ok((await p.evaluate(() => window.attached[6][0].text)).includes(SECRET), `${url}: Attach unchecked gives the file as it is`);
+      const zone = await p.locator('#dropzone').boundingBox();
+      const bigDrag = { x: zone.x + zone.width / 2, y: zone.y + zone.height / 2, data: { items: [], files: [path.join(filesDir, 'big.log')], dragOperationsMask: 1 } };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...bigDrag });
+      await held.waitFor({ timeout: 5000 });
+      await p.getByRole('button', { name: 'Dismiss' }).click();
+      await p.waitForTimeout(300);
+      assert.equal(await p.evaluate(() => window.attached.length), 7, `${url}: a dismissed large drop never reaches the page`);
+      await p.locator('#attach').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(6 * 1024 * 1024) });
+      await p.waitForFunction(() => window.attached.length === 8, null, { timeout: 5000 });
+      assert.equal(await held.count(), 0, `${url}: a large image goes without a word`);
+    }
 
     // the host's own uploader, through the browser's file chooser and a desktop drop of a real file (CDP) (#80)
     const host = Object.keys(UPLOADERS).find((k) => html.includes(UPLOADERS[k][0]));

@@ -1557,10 +1557,10 @@ test('content: dropped text files reach the page masked; images, large and binar
   assert.equal(t.cs.notice.panel.hidden, true);
 
   got.length = 0;
-  var big = new t.win.File(['k'.repeat(5 * 1024 * 1024 + 1)], 'big.log', { type: 'text/plain' });
-  assert.equal(drop(t.win, zone, transfer(t.win, [png, big])).defaultPrevented, true, 'no text file: the page drops them itself');
+  var bigShot = new t.win.File([new Uint8Array(5 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' });
+  assert.equal(drop(t.win, zone, transfer(t.win, [png, bigShot])).defaultPrevented, true, 'no text file: the page drops them itself');
   assert.equal(got.length, 1);
-  assert.equal(got[0][1], big, 'over 5 MB: untouched');
+  assert.equal(got[0][1], bigShot, 'a large image: untouched');
   got.length = 0;
   var clean = new t.win.File(['hello'], 'notes', { type: 'text/plain' });
   var binary = new t.win.File(['\u0000' + F.OPENAI_KEY], 'blob.txt', { type: '' });
@@ -1650,6 +1650,113 @@ test('content: secret files with no text type or extension are read and masked; 
   await wait(60);
   assert.match(t.cs.notice.status.textContent, /in credentials, id_rsa, \.npmrc\./);
   await done(t);
+});
+
+test('content: a text file over 5 MB is held back until "Attach unchecked", by drop, attach or paste (#148)', async function () {
+  var t = await startContent('<div id="zone"></div><input id="up" type="file" multiple><div id="ed" contenteditable="true"></div>');
+  dragSupport(t.win);
+  var zone = t.doc.getElementById('zone');
+  var up = t.doc.getElementById('up');
+  var ed = t.doc.getElementById('ed');
+  var got = [];
+  zone.addEventListener('drop', function (ev) {
+    got.push(Array.prototype.slice.call(ev.dataTransfer.files));
+    ev.preventDefault();
+  });
+  var big = new t.win.File(['GITHUB_TOKEN=' + F.GITHUB_PAT + '\n' + 'k'.repeat(5 * 1024 * 1024)], 'big.log', { type: '' });
+  var env = new t.win.File([ENV_TEXT], '.env', { type: '' });
+  assert.equal(drop(t.win, zone, transfer(t.win, [env, big])).defaultPrevented, true);
+  await wait(80);
+  assert.equal(got.length, 0, 'the page gets nothing yet');
+  assert.equal(t.cs.notice.status.textContent, 'PasteShield held back big.log: text files over 5 MB are too large to check for ' +
+    'secrets. Attach unchecked sends it as it is, or attach a smaller part; the other files go with 1 secret masked.');
+  assert.equal(t.cs.notice.original.textContent, 'Attach unchecked');
+  assert.equal(t.cs.notice.original.hidden, false);
+  t.cs.notice.original.click();
+  assert.equal(got.length, 1);
+  assert.equal(got[0][1], big, 'the large file as it is');
+  assert.match((await texts([got[0][0]]))[0], /^OPENAI_API_KEY=<OPENAI_KEY_\d+>\n/, 'the .env still masked');
+  assert.equal(t.cs.notice.panel.hidden, true);
+
+  var heard = [];
+  up.addEventListener('change', function () { heard.push(Array.prototype.slice.call(up.files)); });
+  up.files = transfer(t.win, [big]).files;
+  up.dispatchEvent(new t.win.Event('input', { bubbles: true }));
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  assert.equal(up.files.length, 0, 'nor can the page find it in the input');
+  await wait(80);
+  assert.deepEqual(heard, []);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log: .* sends it as it is, or attach a smaller part\.$/);
+  t.cs.notice.original.click();
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0][0], big);
+
+  var pasted = [];
+  ed.addEventListener('paste', function (ev) {
+    pasted.push(Array.prototype.slice.call(ev.clipboardData.files));
+    ev.preventDefault();
+  });
+  var json = new t.win.File(['k'.repeat(5 * 1024 * 1024 + 1)], 'b.json', { type: 'application/json' });
+  assert.equal(pasteFile(t.win, ed, [big, json]).defaultPrevented, true);
+  await wait(80);
+  assert.equal(pasted.length, 0);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log, b\.json: .* sends them as they are, or attach/);
+  t.cs.notice.original.click();
+  assert.deepEqual(pasted, [[big, json]]);
+  assert.match(Settings.describeTooLarge(['a.log'], 2), /; the other files go with 2 secrets masked\.$/);
+  await done(t);
+
+  // an administrator who requires masking (#109) gets no way to send it unchecked
+  t = await startContent('<div id="zone"></div>', {}, { managed: { allowPasteOriginal: false } });
+  dragSupport(t.win);
+  got.length = 0;
+  t.doc.getElementById('zone').addEventListener('drop', function (ev) { got.push(ev); });
+  drop(t.win, t.doc.getElementById('zone'), transfer(t.win, [big]));
+  await wait(80);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log/);
+  assert.equal(t.cs.notice.original.hidden, true);
+  assert.equal(got.length, 0);
+  await done(t);
+});
+
+test('content: masked copies from a folder pick keep their folder path in the page (#149)', async function () {
+  var t = await startContent('<input id="up" type="file" webkitdirectory multiple>');
+  Page.keepPaths(t.win);
+  var up = t.doc.getElementById('up');
+  var heard = [];
+  up.addEventListener('change', function () {
+    heard.push(Array.prototype.map.call(up.files, function (f) { return f.name + ' ' + f.webkitRelativePath; }));
+  });
+  var env = new t.win.File([ENV_TEXT], '.env', { type: '' });
+  var app = new t.win.File(['console.log(1)'], 'app.js', { type: 'text/javascript' });
+  Object.defineProperty(env, 'webkitRelativePath', { value: 'proj/.env' });
+  Object.defineProperty(app, 'webkitRelativePath', { value: 'proj/app.js' });
+  up.files = transfer(t.win, [env, app]).files;
+  up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
+  await wait(20);
+  assert.deepEqual(heard, [['.env proj/.env', 'app.js proj/app.js']]);
+  assert.notEqual(up.files[0], env, 'the masked copy');
+  assert.match(await up.files[0].text(), /<OPENAI_KEY_1>/);
+  await wait(60);
+  t.cs.notice.original.click();
+  assert.equal(up.files[0], env, '"Attach original": the files picked');
+  await done(t);
+});
+
+test('page world: keepPaths sets only folder paths it is given, in order (#149)', function () {
+  var win = page('<input id="up" type="file" multiple>');
+  Page.keepPaths(win);
+  var up = win.document.getElementById('up');
+  up.files = transfer(win, [new win.File(['a'], '.env'), new win.File(['b'], 'app.js')]).files;
+  function send(target, detail) {
+    target.dispatchEvent(new win.CustomEvent(Page.PATHS_EVENT, { detail: detail }));
+  }
+  send(up, JSON.stringify(['proj/.env', '', 'proj/extra']));
+  send(up, JSON.stringify([null, 7]));
+  send(up, JSON.stringify({ 0: 'x' }));
+  send(up, 'not json');
+  send(win, JSON.stringify(['x']));
+  assert.deepEqual(Array.prototype.map.call(up.files, function (f) { return f.webkitRelativePath || ''; }), ['proj/.env', '']);
 });
 
 /** A paste of files copied in Finder or Explorer: the browser's clipboardData holds the files and maybe their names. */
@@ -1745,6 +1852,15 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
   box.dispatchEvent(new Native('paste', { clipboardData: transfer(win, [new win.File(['hello'], 'a.txt', { type: '' })]), bubbles: true, cancelable: true }));
   await wait(20);
   assert.equal(heard.length, 0, 'a clean file is stopped too: it cannot be handed on either');
+  t.cs.notice.dismiss.click();
+  var big = new win.File(['k'.repeat(5 * 1024 * 1024 + 1)], 'big.log', { type: '' });
+  box.dispatchEvent(new Native('paste', { clipboardData: transfer(win, [big]), bubbles: true, cancelable: true }));
+  await wait(80);
+  assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log/);
+  t.cs.notice.original.click();
+  await wait(80);
+  assert.equal(heard.length, 0, '"Attach unchecked" cannot hand it on either (#148)');
+  assert.match(t.cs.notice.status.textContent, /^PasteShield stopped the paste of big\.log/);
 
   mode = 'throw';
   t.cs.notice.dismiss.click();

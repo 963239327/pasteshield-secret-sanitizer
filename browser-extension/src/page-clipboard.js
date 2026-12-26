@@ -5,12 +5,14 @@
  * `pasteshield:copy` event; the content script restores the values of placeholders its tab created, writes the
  * clipboard itself and cancels the event. No real value ever enters the page's JavaScript world or DOM: the page
  * only learns whether PasteShield wrote the clipboard. Otherwise the page's original call runs unchanged.
+ * It also gives masked copies in a file input their originals' folder paths (#149, keepPaths).
  */
 (function (root) {
   'use strict';
 
   var COPY_EVENT = 'pasteshield:copy';
   var DONE_EVENT = 'pasteshield:copied';
+  var PATHS_EVENT = 'pasteshield:paths';
   var HAS_PLACEHOLDER_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
   var WAIT_MS = 3000;
 
@@ -79,11 +81,28 @@
     return true;
   }
 
-  var api = { install: install, COPY_EVENT: COPY_EVENT, DONE_EVENT: DONE_EVENT, parse: parse };
+  /**
+   * A file input's masked copies (#149): the File constructor cannot set webkitRelativePath, and a property the content
+   * script defines lives in its own world only, so this world gives each copy its original's folder path.
+   */
+  function keepPaths(win) {
+    win.addEventListener(PATHS_EVENT, function (event) {
+      var files = event.target.files;
+      var paths = parse(event.detail);
+      if (!Array.isArray(paths) || !files) return;
+      for (var i = 0; i < paths.length && i < files.length; i++) {
+        if (typeof paths[i] !== 'string' || !paths[i]) continue;
+        Object.defineProperty(files[i], 'webkitRelativePath', { value: paths[i], configurable: true, enumerable: true });
+      }
+    }, true);
+  }
+
+  var api = { install: install, keepPaths: keepPaths, COPY_EVENT: COPY_EVENT, DONE_EVENT: DONE_EVENT, PATHS_EVENT: PATHS_EVENT, parse: parse };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  /* node:coverage ignore next 3 */ // runs only in a chat page's own world; the e2e loads it in Chromium
+  /* node:coverage ignore next 4 */ // runs only in a chat page's own world; the e2e loads it in Chromium
   } else {
     install(root);
+    keepPaths(root);
   }
 })(globalThis);
