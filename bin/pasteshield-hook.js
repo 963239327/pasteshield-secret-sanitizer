@@ -401,6 +401,8 @@ function geminiBeforeTool(event, opts) {
 var GEMINI_MENTION_RE = /(?<!\\)@("[^"\n\r]*"|(?:\\.|[^ \t\n\r,;!?()[\]{}."'`]|\.(?![ \t\n\r]|$))+)/g;
 var GEMINI_MENTION_MAX_FILES = 500;
 var GEMINI_MENTION_MAX_BYTES = 20 * 1024 * 1024;
+// Gemini CLI skips any file over MAX_FILE_SIZE_MB (20) without sending it (fileUtils.ts processSingleFileContent).
+var GEMINI_FILE_MAX_BYTES = 20 * 1024 * 1024;
 var GEMINI_SKIP_DIRS = { '.git': true, node_modules: true };
 
 /** Files under `dir` (whose name contains `part`, if given); false when there are more than the cap. */
@@ -457,7 +459,8 @@ function geminiMentionedSecrets(event, opts) {
       var file = ref.files[i];
       if (seen[file]) continue;
       seen[file] = true;
-      var text = readOrSkip(function () { return fs.readFileSync(file); });
+      // Size first: Gemini never sends these, and Node cannot read a file of 2 GiB or more at all (#142).
+      var text = readOrSkip(function () { return fs.statSync(file).size > GEMINI_FILE_MAX_BYTES ? null : fs.readFileSync(file); });
       if (!text) continue;
       bytes += text.length;
       if (bytes > GEMINI_MENTION_MAX_BYTES) {

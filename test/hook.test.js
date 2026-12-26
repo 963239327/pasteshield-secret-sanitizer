@@ -396,6 +396,24 @@ test.describe('Gemini CLI events (#81)', function () {
     });
   });
 
+  test('BeforeAgent skips @ files over 20 MB, which Gemini CLI never sends, even at 2 GiB or more (#142)', function () {
+    return withAgentDir(function () {
+      var cwd = tmp('gem-big');
+      h.writeTree(cwd, { 'models/weights.bin': '', 'data/big.csv': '', 'data/.env': 'OPENAI_API_KEY=' + OPENAI + '\n' });
+      // Sparse files: no disk space used.
+      fs.truncateSync(path.join(cwd, 'models', 'weights.bin'), 2200 * 1024 * 1024);
+      fs.truncateSync(path.join(cwd, 'data', 'big.csv'), 21 * 1024 * 1024);
+      function ask(prompt) {
+        return gemini('BeforeAgent', { cwd: cwd, prompt: prompt });
+      }
+      assert.equal(ask('what does @models contain'), null);
+      assert.equal(ask('read @models/weights.bin'), null);
+      var out = ask('summarize @data');
+      assert.equal(out.decision, 'deny');
+      assert.deepEqual(out.reason.split('\n').filter(function (l) { return l.indexOf('- ') === 0; }), ['- data/.env: 1 secret (OPENAI_KEY)']);
+    });
+  });
+
   test('geminiEntries use matcher groups: writes restored, reading tools and MCP tools masked', function () {
     var e = hook.geminiEntries('pasteshield hook gemini', {});
     assert.deepEqual(Object.keys(e), ['BeforeAgent', 'BeforeTool', 'AfterTool', 'SessionEnd']);
