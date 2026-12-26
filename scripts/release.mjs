@@ -26,7 +26,8 @@ export const VSCE = '@vscode/vsce@4.1.1';
 export const MCPB_NAME = 'pasteshield-secret-sanitizer.mcpb';
 // The Chromium store package under a version-free name, so releases/latest/download/ links never move (#98)
 export const BROWSER_ZIP = 'pasteshield-browser-extension-chromium.zip';
-export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'bin/pasteshield-mcp.js', 'bin/pasteshield-cli.js'];
+export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'bin/pasteshield-mcp.js', 'bin/pasteshield-cli.js',
+  'bin/editor-recommendation.js'];
 export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js',
   'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md',
   'walkthrough/browser.md', 'walkthrough/mcp.md', 'walkthrough/agents.md', 'mcp-config.js', 'agent-hooks.js'];
@@ -211,6 +212,8 @@ export function buildVsix(root, version, dist, run = spawnSync) {
     fs.copyFileSync(path.join(root, 'vscode-extension', f), path.join(stage, f));
   }
   fs.copyFileSync(path.join(root, 'sanitizer-core.js'), path.join(stage, 'sanitizer-core.js'));
+  // vscode-extension/editor-recommendation.js is a shim for the CLI's copy (#146)
+  fs.copyFileSync(path.join(root, 'bin/editor-recommendation.js'), path.join(stage, 'editor-recommendation.js'));
   const out = path.join(dist, vsixName(version));
   const res = run('npx', ['-y', VSCE, 'package', '--no-dependencies', '--out', out], { cwd: stage, stdio: 'inherit' });
   if (res.status !== 0) throw new Error(`vsce package failed (exit ${res.status})`);

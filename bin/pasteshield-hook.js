@@ -837,7 +837,15 @@ var HOOK_BLOCK_EXIT = 2;
 
 function runHook(opts) {
   var flags = hookFlags(opts.positionals);
-  if (flags.action) return runInstall(flags);
+  if (flags.action) {
+    var code = runInstall(flags);
+    // a project install is shared with the team, from the folder configPath() writes to: VS Code then offers
+    // teammates the editor extension too (#146)
+    if (code === 0 && flags.action === 'install' && flags.project && opts.editorRecommendation !== false) {
+      cli.recommendEditor(process.cwd());
+    }
+    return code;
+  }
   if (flags.host === 'opencode') {
     process.stderr.write('[PasteShield] OpenCode runs PasteShield as a plugin: `pasteshield hook install --opencode` [--project].\n');
     return 1;

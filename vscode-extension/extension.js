@@ -9,6 +9,7 @@ var os = require('os');
 var PasteShieldCore = require('./sanitizer-core');
 var McpConfig = require('./mcp-config');
 var AgentHooks = require('./agent-hooks');
+var EditorRecommendation = require('./editor-recommendation');
 
 var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
 var GLOBAL_PROTECTED_COUNT_KEY = 'pasteshield.totalProtectedCount';
@@ -791,11 +792,13 @@ function activate(context) {
       ]
     }, null, 2) + '\n';
     var wsFolder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+    var recommended = '';
     if (wsFolder && wsFolder.uri && wsFolder.uri.fsPath) {
       var policyTarget = path.join(wsFolder.uri.fsPath, '.pasteshield.json');
       if (!fs.existsSync(policyTarget)) {
         fs.writeFileSync(policyTarget, starterPolicy, 'utf8');
       }
+      recommended = EditorRecommendation.describe(EditorRecommendation.recommend(wsFolder.uri.fsPath));
       var doc = await vscode.workspace.openTextDocument(policyTarget);
       await vscode.window.showTextDocument(doc, { preview: false });
     } else {
@@ -803,7 +806,8 @@ function activate(context) {
       await vscode.window.showTextDocument(previewDoc, { preview: false });
     }
     vscode.window.showInformationMessage(
-      'PasteShield Team Policy initialized! Run `npx -y pasteshield init-policy --install-hook` in a terminal to add the Git pre-commit gate (husky and core.hooksPath included).'
+      'PasteShield Team Policy initialized! Run `npx -y pasteshield init-policy --install-hook` in a terminal to add the Git pre-commit gate (husky and core.hooksPath included).' +
+        (recommended ? ' ' + recommended : '')
     );
   });
 
@@ -1406,6 +1410,10 @@ function activate(context) {
     var notes = [];
     if (install && ids.indexOf('codex') !== -1) notes.push('Codex runs them only after you trust them: open /hooks in Codex.');
     if (ids.indexOf('opencode') !== -1) notes.push('Restart OpenCode to ' + (install ? 'load' : 'unload') + ' the plugin.');
+    if (install && mode.project) {
+      var recommended = EditorRecommendation.describe(EditorRecommendation.recommend(root));
+      if (recommended) notes.push(recommended);
+    }
     vscode.window.showInformationMessage(['PasteShield: ' + (install ? 'Installing' : 'Removing') +
       ' the agent hooks in the terminal; your other hooks are kept. Files: ' +
       chosen.map(function (item) { return tildePath(item.agent.file); }).join(', ') + '.'].concat(notes).join(' '));

@@ -774,11 +774,13 @@ test('team policy: Pro writes .pasteshield.json once, without a folder it opens 
   var policyFile = path.join(dir, '.pasteshield.json');
   assert.match(fs.readFileSync(policyFile, 'utf8'), /"blockPreCommitOnSecret": true/);
   assert.equal(pro.vscode.shown.documents[0].path, policyFile);
-  assert.match(pro.vscode.shown.info[0], /Team Policy initialized/);
+  assert.match(pro.vscode.shown.info[0], /Team Policy initialized! .*\(husky and core\.hooksPath included\)\. Recommended the VS Code extension to teammates: .*team.\.vscode.extensions\.json$/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.vscode', 'extensions.json'), 'utf8')), { recommendations: ['craftleaf-studio.pasteshield-ai-secret-sanitizer'] });
 
   fs.writeFileSync(policyFile, '{"teamName":"Mine"}');
   await pro.vscode.run('pasteshield.initTeamPolicy');
   assert.equal(fs.readFileSync(policyFile, 'utf8'), '{"teamName":"Mine"}');
+  assert.match(pro.vscode.shown.info[1], /\(husky and core\.hooksPath included\)\.$/, 'already recommended: nothing more to say');
 
   var noFolder = await start({}, { key: KEYS.PRO });
   await noFolder.vscode.run('pasteshield.initTeamPolicy');
@@ -1673,10 +1675,11 @@ test('agent hooks command (#134): project installs and removals run in the proje
 
     app.vscode.answers.pick.push(function (modes) { return modes[1]; }, function (items) { return [items[5]]; });
     await app.vscode.run('pasteshield.protectAgents');
-    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Installing .*Restart OpenCode to load the plugin\.$/);
+    assert.match(app.vscode.shown.info.pop(), /^PasteShield: Installing .*Restart OpenCode to load the plugin\. Recommended the VS Code extension to teammates: .*\.vscode.extensions\.json$/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ws, '.vscode', 'extensions.json'), 'utf8')).recommendations, ['craftleaf-studio.pasteshield-ai-secret-sanitizer']);
     app.vscode.answers.pick.push(function (modes) { return modes[0]; }, function (items) { return [items[4]]; });
     await app.vscode.run('pasteshield.protectAgents');
-    assert.match(app.vscode.shown.info.pop(), /Files: .*\.gemini.settings\.json\.$/);
+    assert.match(app.vscode.shown.info.pop(), /Files: .*\.gemini.settings\.json\.$/, 'a user-level install writes nothing into the repo');
   });
 });
 

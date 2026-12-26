@@ -121,7 +121,7 @@ test('Issue #24/#33: MCP server ($PASTESHIELD_LICENSE) activates Pro for sanitiz
 
 test('Issue #57: init-policy writes .pasteshield.json and sanitize --policy applies its custom patterns', function () {
   var policyPath = path.join(SCRATCH, '.pasteshield.json');
-  var init = h.runCli(['init-policy', '--policy', policyPath]);
+  var init = h.runCli(['init-policy', '--policy', policyPath, '--no-editor-recommendation']);
   assert.equal(init.status, 0);
   assert.ok(fs.existsSync(policyPath), 'init-policy wrote .pasteshield.json');
   var res = h.runCli(['sanitize', '--policy', policyPath, '--license', KEYS.PRO, '--quiet'], { input: 'TICKET=SEC-ABCD1234EFGH5678' });

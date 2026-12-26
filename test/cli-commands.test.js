@@ -60,6 +60,7 @@ test.describe('parseArgs', function () {
       customPatterns: [],
       policyPath: '',
       installHook: false,
+      editorRecommendation: true,
       licenseKey: '',
       gitDiff: false,
       json: false,
@@ -72,7 +73,8 @@ test.describe('parseArgs', function () {
   test('reads every flag', function () {
     assert.deepEqual(cli.parseArgs([
       'sanitize', 'in.txt', '--vault', 'v.json', '--no-emails', '--no-ips', '--no-entropy', '--no-personal-data', '--phones', '--domain', 'a.example', '--domain', 'b.example',
-      '--pattern', 'T::T\\d', '--policy', 'p.json', '--install-hook', '--license', 'KEY-1', '--git-diff', '--json', '-q', 'extra'
+      '--pattern', 'T::T\\d', '--policy', 'p.json', '--install-hook', '--license', 'KEY-1', '--git-diff', '--json', '-q', 'extra',
+      '--no-editor-recommendation'
     ]), {
       command: 'sanitize',
       positionals: ['in.txt', 'extra'],
@@ -86,6 +88,7 @@ test.describe('parseArgs', function () {
       customPatterns: ['T::T\\d'],
       policyPath: 'p.json',
       installHook: true,
+      editorRecommendation: false,
       licenseKey: 'KEY-1',
       gitDiff: true,
       json: true,
@@ -270,6 +273,7 @@ test.describe('team policy', function () {
     assert.equal(first.result, 0);
     assert.equal(first.stdout,
       '[PasteShield] Created team policy: ' + policyFile + '\n' +
+      '[PasteShield] Recommended the VS Code extension to teammates: ' + path.join(fs.realpathSync(dir), '.vscode', 'extensions.json') + '\n' +
       '[PasteShield] Installed Git pre-commit secret gate: ' + hookFile + '\n');
     var policy = Core.parsePolicyConfig(fs.readFileSync(policyFile, 'utf8'));
     assert.equal(policy.valid, true);
@@ -329,7 +333,8 @@ test.describe('team policy', function () {
       });
     });
     assert.equal(res.result, 1);
-    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + path.join(dir, '.pasteshield.json') + '\n');
+    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + path.join(dir, '.pasteshield.json') + '\n' +
+      '[PasteShield] Recommended the VS Code extension to teammates: ' + path.join(dir, '.vscode', 'extensions.json') + '\n');
     assert.equal(res.stderr, '[PasteShield] Not inside a Git checkout: no pre-commit hook installed. Run this again inside your repository.\n');
     assert.equal(fs.existsSync(path.join(dir, '.git')), false);
   });
@@ -384,8 +389,10 @@ test.describe('team policy', function () {
     var res = await withCwd(src, function () {
       return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy'])); });
     });
-    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + policyFile + '\n');
+    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + policyFile + '\n' +
+      '[PasteShield] Recommended the VS Code extension to teammates: ' + path.join(fs.realpathSync(top), '.vscode', 'extensions.json') + '\n');
     assert.equal(fs.existsSync(path.join(src, '.pasteshield.json')), false);
+    assert.equal(fs.existsSync(path.join(src, '.vscode')), false, 'the recommendation goes in the top folder too');
 
     fs.writeFileSync(policyFile, JSON.stringify({ entropy: false }));
     var o = args(['scan']);
@@ -397,6 +404,73 @@ test.describe('team policy', function () {
     await withCwd(src, function () { return cli.applyRepoPolicy(own); });
     assert.equal(own.redactEmails, false, 'a subfolder\'s own policy wins');
     assert.equal(own.entropyDetection, true);
+  });
+});
+
+test.describe('editor recommendation (#146)', function () {
+  var Rec = require('../bin/editor-recommendation');
+  var ID = 'craftleaf-studio.pasteshield-ai-secret-sanitizer';
+  var file = function (dir) { return path.join(dir, '.vscode', 'extensions.json'); };
+  var write = function (dir, text) { fs.mkdirSync(path.dirname(file(dir)), { recursive: true }); fs.writeFileSync(file(dir), text); };
+
+  test('creates the file, then leaves it alone on a second run', function () {
+    var dir = tmp('rec-new');
+    assert.deepEqual(Rec.recommend(dir), { status: 'created', file: file(dir) });
+    var once = fs.readFileSync(file(dir), 'utf8');
+    assert.equal(once, '{\n  "recommendations": [\n    "' + ID + '"\n  ]\n}\n');
+    assert.deepEqual(Rec.recommend(dir), { status: 'present', file: file(dir) });
+    assert.equal(fs.readFileSync(file(dir), 'utf8'), once);
+    assert.equal(Rec.describe({ status: 'present', file: file(dir) }), '');
+  });
+
+  test('merges into an existing file and keeps every other entry in order', function () {
+    var dir = tmp('rec-merge');
+    write(dir, JSON.stringify({ recommendations: ['dbaeumer.vscode-eslint', 'esbenp.prettier-vscode'], other: 1 }));
+    var res = Rec.recommend(dir);
+    assert.equal(res.status, 'added');
+    assert.equal(Rec.describe(res), 'Recommended the VS Code extension to teammates: ' + file(dir));
+    assert.deepEqual(JSON.parse(fs.readFileSync(file(dir), 'utf8')),
+      { recommendations: ['dbaeumer.vscode-eslint', 'esbenp.prettier-vscode', ID], other: 1 });
+    var noList = tmp('rec-nolist');
+    write(noList, '{"unwantedRecommendations":["ms-python.python"]}');
+    assert.equal(Rec.recommend(noList).status, 'added');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file(noList), 'utf8')), { unwantedRecommendations: ['ms-python.python'], recommendations: [ID] });
+  });
+
+  test('respects an ID already listed in any case, or listed as unwanted', function () {
+    var listed = tmp('rec-listed');
+    write(listed, '{"recommendations":["CraftLeaf-Studio.PasteShield-AI-Secret-Sanitizer"]}');
+    assert.equal(Rec.recommend(listed).status, 'present');
+    var unwanted = tmp('rec-unwanted');
+    var text = '{"recommendations":[],"unwantedRecommendations":["' + ID + '"]}';
+    write(unwanted, text);
+    assert.equal(Rec.recommend(unwanted).status, 'unwanted');
+    assert.equal(fs.readFileSync(file(unwanted), 'utf8'), text);
+  });
+
+  test('leaves a file it cannot read as plain JSON untouched and says what to add', function () {
+    ['{\n  // team picks\n  "recommendations": []\n}\n', '[]', 'null', '{"recommendations":"x"}'].forEach(function (text, i) {
+      var dir = tmp('rec-bad-' + i);
+      write(dir, text);
+      var res = Rec.recommend(dir);
+      assert.equal(res.status, 'unreadable', text);
+      assert.equal(fs.readFileSync(file(dir), 'utf8'), text);
+      assert.equal(Rec.describe(res), 'Left ' + file(dir) + ' unchanged (not plain JSON). To recommend PasteShield to teammates, add "' +
+        ID + '" to its "recommendations".');
+    });
+  });
+
+  test('init-policy --no-editor-recommendation writes only the policy', async function () {
+    var dir = tmp('rec-optout');
+    var notARepo = function () { throw new Error('fatal: not a git repository'); };
+    var res = await withCwd(dir, function () {
+      return withGit(notARepo, function () {
+        return h.captureOutput(function () { return cli.runInitPolicy(args(['init-policy', '--no-editor-recommendation'])); });
+      });
+    });
+    assert.equal(res.result, 0);
+    assert.equal(res.stdout, '[PasteShield] Created team policy: ' + path.join(dir, '.pasteshield.json') + '\n');
+    assert.equal(fs.existsSync(path.join(dir, '.vscode')), false);
   });
 });
 

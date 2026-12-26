@@ -745,7 +745,11 @@ test.describe('pasteshield hook (command)', function () {
     return h.withEnv({ HOME: home, PATH: '' }, function () {
       return h.withReplaced(process, 'cwd', function () { return project; }, async function () {
         var settings = path.join(project, '.claude', 'settings.json');
-        assert.equal((await run(['hook', 'install', '--claude', '--project'])).result, 0);
+        var first = await run(['hook', 'install', '--claude', '--project']);
+        assert.equal(first.result, 0);
+        var recommendations = path.join(project, '.vscode', 'extensions.json');
+        assert.match(first.stdout, new RegExp('\\[PasteShield\\] Recommended the VS Code extension to teammates: ' + recommendations.replace(/[.\\]/g, '\\$&') + '\\n$'), '#146');
+        assert.deepEqual(JSON.parse(fs.readFileSync(recommendations, 'utf8')).recommendations, ['craftleaf-studio.pasteshield-ai-secret-sanitizer']);
         var once = fs.readFileSync(settings, 'utf8');
         var r = await run(['hook', 'install', '--claude', '--project']);
         assert.match(r.stdout, /Installed the agent hooks in .*settings\.json/);
@@ -765,6 +769,7 @@ test.describe('pasteshield hook (command)', function () {
 
         r = await run(['hook', 'uninstall', '--claude', '--project']);
         assert.match(r.stdout, /Removed the agent hooks from/);
+        assert.doesNotMatch(r.stdout, /Recommended/);
         assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), existing);
 
         await run(['hook', 'install', '--cursor']);
@@ -863,6 +868,10 @@ test.describe('pasteshield hook (command)', function () {
       r = await run(['hook', 'install', '--claude', '--project']);
       assert.equal(r.result, 1);
       assert.match(r.stderr, /Left .*settings\.json unchanged: it is not valid JSON/);
+      assert.equal(fs.existsSync(path.join(project, '.vscode')), false, 'no recommendation when the install failed (#146)');
+      r = await run(['hook', 'install', '--copilot', '--project', '--no-editor-recommendation']);
+      assert.equal(r.result, 0);
+      assert.equal(fs.existsSync(path.join(project, '.vscode')), false, 'opted out (#146)');
       assert.equal(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'), '{ broken');
       r = await run(['hook', 'uninstall', '--cursor', '--project']);
       assert.match(r.stderr, /not a JSON object/);

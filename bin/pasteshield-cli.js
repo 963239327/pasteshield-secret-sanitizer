@@ -11,11 +11,12 @@ var fs = require('fs');
 var path = require('path');
 var childProcess = require('child_process');
 var PasteShieldCore = require('../sanitizer-core');
+var EditorRecommendation = require('./editor-recommendation');
 
 var PLAYGROUND_URL = 'https://963239327.github.io/craftleaf-studio/extensions/pasteshield/';
 var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=cli&utm_medium=terminal&utm_campaign=pasteshield_cli';
 // Store listings, not a sideloaded .vsix: only store installs count and auto-update (#144)
-var EXTENSION_ID = 'craftleaf-studio.pasteshield-ai-secret-sanitizer';
+var EXTENSION_ID = EditorRecommendation.EXTENSION_ID;
 var MARKETPLACE_URL = 'https://marketplace.visualstudio.com/items?itemName=' + EXTENSION_ID;
 var OPEN_VSX_URL = 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer';
 var HOOK_MARKER = '# PasteShield zero-cloud staged secret gate';
@@ -42,6 +43,7 @@ function printHelp() {
     '  pasteshield scan        [paths...] [--git-diff] [--policy <.pasteshield.json>] [--license <KEY>]',
     '  pasteshield pre-commit  [--license <KEY>]    Scan staged `git diff --cached` & block secret commits',
     '  pasteshield init-policy [--install-hook]     Create starter `.pasteshield.json` (+ Git pre-commit hook)',
+    '                            and recommend the VS Code extension in .vscode/extensions.json',
     '  pasteshield pack        <files...> --license <KEY> [--vault <vault.json>]',
     '  pasteshield hook install   --claude|--cursor|--copilot|--gemini|--codex|--opencode [--project] [--restore-shell]',
     '  pasteshield hook uninstall --claude|--cursor|--copilot|--gemini|--codex|--opencode [--project]',
@@ -64,6 +66,7 @@ function printHelp() {
     '  --pattern <RULE>     [Pro] Custom regex rule formatted as NAME::regex',
     '  --license <KEY>      [Pro] Gumroad License Key for PasteShield Pro or All-Access (or $PASTESHIELD_LICENSE)',
     '  --git-diff           Scan uncommitted `git diff` additions for accidental secret leaks',
+    '  --no-editor-recommendation  init-policy / hook install --project: leave .vscode/extensions.json alone',
     '  --json               Emit structured JSON summary (sanitize / scan)',
     '  -q, --quiet          Suppress stderr status summary',
     '  -v, --version        Print version',
@@ -93,6 +96,7 @@ function parseArgs(argv) {
     customPatterns: [],
     policyPath: '',
     installHook: false,
+    editorRecommendation: true,
     licenseKey: process.env.PASTESHIELD_LICENSE || '',
     gitDiff: false,
     json: false,
@@ -133,6 +137,8 @@ function parseArgs(argv) {
       opts.customPatterns.push(argv[++i]);
     } else if (arg === '--policy' && i + 1 < argv.length) {
       opts.policyPath = argv[++i];
+    } else if (arg === '--no-editor-recommendation') {
+      opts.editorRecommendation = false;
     } else if (arg === '--install-hook') {
       opts.installHook = true;
     } else if (arg === '--license' && i + 1 < argv.length) {
@@ -260,6 +266,12 @@ function runDemo() {
   return 0;
 }
 
+/** Recommends the editor extension to teammates in <folder>/.vscode/extensions.json and says what happened (#146). */
+function recommendEditor(folder) {
+  var line = EditorRecommendation.describe(EditorRecommendation.recommend(folder));
+  if (line) process.stdout.write('[PasteShield] ' + line + '\n');
+}
+
 /** The checkout's top folder, where git runs the pre-commit hook; null outside a checkout. */
 function gitTopLevel(cwd) {
   try {
@@ -327,6 +339,10 @@ function runInitPolicy(opts) {
     process.stdout.write('[PasteShield] Created team policy: ' + target + '\n');
   } else {
     process.stdout.write('[PasteShield] Policy already exists: ' + target + '\n');
+  }
+  if (opts.editorRecommendation !== false) {
+    var policyDir = path.dirname(path.resolve(target));
+    recommendEditor(gitTopLevel(policyDir) || policyDir);
   }
 
   if (opts.installHook) {
@@ -681,7 +697,8 @@ module.exports = {
   runRestore: runRestore,
   runScan: runScan,
   runPack: runPack,
-  pinnedCliCommand: pinnedCliCommand
+  pinnedCliCommand: pinnedCliCommand,
+  recommendEditor: recommendEditor
 };
 
 if (require.main === module) {
