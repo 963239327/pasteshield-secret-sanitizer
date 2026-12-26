@@ -142,6 +142,18 @@ test('--version prints the package version; --help and no arguments print usage'
   });
 });
 
+test('--help and demo send editor users to the Marketplace and Open VSX, never to a .vsix (#144)', function () {
+  var market = 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer';
+  var openVsx = 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer';
+  [['--help'], ['demo']].forEach(function (argv) {
+    var out = h.runCli(argv).stdout;
+    assert.ok(out.includes(market + '\n'), argv[0]);
+    assert.ok(out.includes(openVsx + '\n'), argv[0]);
+    assert.ok(out.includes('code --install-extension craftleaf-studio.pasteshield-ai-secret-sanitizer\n'), argv[0]);
+    assert.doesNotMatch(out, /\.vsix|releases\/download/i, argv[0]);
+  });
+});
+
 test('an unknown command prints usage and exits 1', function () {
   var res = h.runCli(['frobnicate']);
   assert.equal(res.status, 1);

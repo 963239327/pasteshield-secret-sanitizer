@@ -14,7 +14,10 @@ var PasteShieldCore = require('../sanitizer-core');
 
 var PLAYGROUND_URL = 'https://963239327.github.io/craftleaf-studio/extensions/pasteshield/';
 var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=cli&utm_medium=terminal&utm_campaign=pasteshield_cli';
-var VSIX_RELEASE_URL = 'https://github.com/963239327/pasteshield-secret-sanitizer/releases/download/v1.2.27/pasteshield-ai-secret-sanitizer-1.2.27.vsix';
+// Store listings, not a sideloaded .vsix: only store installs count and auto-update (#144)
+var EXTENSION_ID = 'craftleaf-studio.pasteshield-ai-secret-sanitizer';
+var MARKETPLACE_URL = 'https://marketplace.visualstudio.com/items?itemName=' + EXTENSION_ID;
+var OPEN_VSX_URL = 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer';
 var HOOK_MARKER = '# PasteShield zero-cloud staged secret gate';
 
 var SKIP_DIRS = {
@@ -67,9 +70,11 @@ function printHelp() {
     '  -h, --help           Show this help message',
     '',
     'LINKS:',
-    '  VS Code & Cursor Extension (.vsix): ' + VSIX_RELEASE_URL,
-    '  Live Browser Playground:            ' + PLAYGROUND_URL,
-    '  Unlock PasteShield Pro ($9):        ' + PRO_URL
+    '  VS Code extension (Marketplace):           ' + MARKETPLACE_URL,
+    '  Cursor / Windsurf / VSCodium (Open VSX):   ' + OPEN_VSX_URL,
+    '  Install from a terminal:                   code --install-extension ' + EXTENSION_ID,
+    '  Live Browser Playground:                   ' + PLAYGROUND_URL,
+    '  Unlock PasteShield Pro ($9):               ' + PRO_URL
   ].join('\n');
   process.stdout.write(help + '\n');
 }
@@ -246,8 +251,10 @@ function runDemo() {
     '----------------------------------------------------------------------',
     restored.restoredText,
     '',
-    'Install for VS Code / Cursor (.vsix): ' + VSIX_RELEASE_URL,
-    'Interactive Browser Playground:       ' + PLAYGROUND_URL
+    'Install for VS Code (Marketplace):         ' + MARKETPLACE_URL,
+    'Cursor / Windsurf / VSCodium (Open VSX):   ' + OPEN_VSX_URL,
+    'Or from a terminal:                        code --install-extension ' + EXTENSION_ID,
+    'Interactive Browser Playground:            ' + PLAYGROUND_URL
   ];
   process.stdout.write(lines.join('\n') + '\n');
   return 0;

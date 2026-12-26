@@ -43,12 +43,9 @@ export const VERSION_SITES = [
   { file: 'package-lock.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
   { file: 'package-lock.json', re: new RegExp(`^    "": \\{\\n      "name": "pasteshield",\\n      "version": "${SEMVER}"`, 'm') },
   { file: 'sanitizer-core.js', re: new RegExp(`VERSION: '${SEMVER}'`) },
-  { file: 'bin/pasteshield-cli.js', re: new RegExp(`pasteshield-ai-secret-sanitizer-${SEMVER}\\.vsix`) },
-  // download links name the tag, never releases/latest, so a shipped link keeps working (#31)
-  { file: 'bin/pasteshield-cli.js', re: new RegExp(`/releases/download/v${SEMVER}/`) },
   { file: 'README.md', re: new RegExp(`v${SEMVER}_(?:Live|Active)`, 'g') },
-  { file: 'README.md', re: new RegExp(`VSIX v${SEMVER}\\]`) },
-  { file: 'README.md', re: new RegExp(`Download_v${SEMVER}_\\.vsix`) },
+  // download links name the tag, never releases/latest, so a shipped link keeps working (#31);
+  // the CLI and the README's top links point at the stores instead (#144)
   { file: 'README.md', re: new RegExp(`pasteshield-ai-secret-sanitizer-${SEMVER}\\.vsix`, 'g') },
   { file: 'README.md', re: new RegExp(`/releases/download/v${SEMVER}/`, 'g') },
   { file: 'server.json', re: new RegExp(`^  "version": "${SEMVER}"`, 'm') },
