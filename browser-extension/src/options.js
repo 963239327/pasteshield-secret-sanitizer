@@ -238,6 +238,7 @@
     /** Locks each control an administrator set and says so next to it. */
     function lockManaged() {
       $('managed').hidden = !managed.length;
+      $('editors').hidden = !!managed.length; // a managed install was chosen by IT: no editor pitch (#145)
       managed.forEach(function (key) {
         var el = $(key);
         if (!el) return; // allowPasteOriginal has no control here

@@ -812,6 +812,19 @@ test('options: the welcome page says once whether the chat tabs open at install 
   }
 });
 
+test('options: the welcome page links the editor extension in both stores once, except on a managed install (#145)', async function () {
+  var o = await startOptions({});
+  assert.equal(o.$('editors').hidden, false);
+  assert.deepEqual([].map.call(o.$('editors').querySelectorAll('a'), function (a) { return [a.textContent, a.href, a.target, a.rel]; }), [
+    ['VS Code Marketplace', 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer', '_blank', 'noopener'],
+    ['Open VSX (Cursor, Windsurf, VSCodium)', 'https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer', '_blank', 'noopener']]);
+  assert.equal(o.win.document.querySelectorAll('a[href*="marketplace.visualstudio.com"]').length, 1);
+  await o.win.happyDOM.close();
+  var team = await startOptions({}, { managed: { redactEmails: true } });
+  assert.equal(team.$('editors').hidden, true);
+  await team.win.happyDOM.close();
+});
+
 test('options: the welcome page copies a fake .env the engine masks into 4 placeholders (#132)', async function () {
   var masked = core.createVault().sanitize(Options.SAMPLE_ENV, Settings.toSanitizerOptions(Settings.normalize({})));
   assert.deepEqual(masked.countsByCategory, { OPENAI_KEY: 1, AWS_ACCESS_KEY: 1, GITHUB_TOKEN: 1, DB_URI: 1 });

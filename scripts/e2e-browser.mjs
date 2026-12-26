@@ -271,6 +271,32 @@ try {
   await options.setViewportSize({ width: 1280, height: 720 });
   console.log('✓ the welcome page copies a fake .env at 375 px and 1280 px; pasted into the Claude it links, it is masked and revealed (#132)');
 
+  // #145: the welcome page links the editor extension in both stores, drawn whole and clear of its neighbours
+  for (const [width, height] of [[1280, 800], [400, 800]]) {
+    await options.setViewportSize({ width, height });
+    const editors = options.locator('#editors');
+    await editors.scrollIntoViewIfNeeded();
+    const links = editors.getByRole('link');
+    assert.deepEqual(await links.evaluateAll((as) => as.map((a) => [a.textContent, a.target, a.rel])),
+      [['VS Code Marketplace', '_blank', 'noopener'], ['Open VSX (Cursor, Windsurf, VSCodium)', '_blank', 'noopener']], `${width}px: editor links`);
+    const bad = await options.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect();
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const p = document.querySelector('#editors');
+      const out = [];
+      const [a, b] = [...p.querySelectorAll('a')].map((el) => [...el.getClientRects()]);
+      if (a.some((r) => b.some((s) => hit(r, s)))) out.push('links overlap');
+      for (const r of [...a, ...b]) if (r.width < 1 || r.left < 0 || r.right > innerWidth) out.push(`link outside: ${r.left}-${r.right}`);
+      for (const sib of [p.previousElementSibling, p.nextElementSibling]) if (hit(box(p), box(sib))) out.push(`overlaps ${sib.tagName}`);
+      if (document.documentElement.scrollWidth > innerWidth) out.push('page scrolls sideways');
+      return out;
+    });
+    assert.deepEqual(bad, [], `${width}px: editor links drawn clear`);
+    if (process.env.E2E_SHOTS) await options.screenshot({ path: `${process.env.E2E_SHOTS}/welcome-editors-${width}.png`, fullPage: true });
+  }
+  await options.setViewportSize({ width: 1280, height: 720 });
+  console.log('✓ the welcome page links VS Code Marketplace and Open VSX at 1280 and 400 px, nothing overlaps (#145)');
+
   for (const [url, html] of Object.entries(FIXTURES)) {
     const p = await context.newPage();
     p.on('pageerror', (e) => errors.push(`${url}: ${e.message}`));
