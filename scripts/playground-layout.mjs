@@ -8,7 +8,9 @@
 // field needs an accessible name that is not its placeholder (#29). The browser extension section must give a Chrome,
 // an Edge and a Firefox visitor exactly one primary button, theirs and first; store links must keep the visitor's
 // utm_campaign, and every link in the section must answer 200 (#98). The hero's first primary button is the visitor's
-// browser store on desktop Chrome and Edge, and the VS Code Marketplace on Firefox and phones (#116).
+// browser store on desktop Chrome and Edge, and the VS Code Marketplace on Firefox and phones (#116). After Restore
+// the playground ends in a row whose Marketplace button sits fully on screen at every size and language, also
+// without JS; its browser button goes to the visitor's store on desktop Chrome and Edge and is gone elsewhere (#152).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -94,6 +96,40 @@ const checkHero = (name, hero, expectName) => {
   else if (expectName && !hero.text.includes(expectName)) failures.push(`${name}: hero browser button reads "${hero.text}", expected ${expectName}`);
   else if (new URL(hero.href).searchParams.get('utm_campaign') !== 'pasteshield-ph') failures.push(`${name}: hero button drops utm_campaign: ${hero.href}`);
 };
+const MARKETPLACE = 'https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer';
+const playgroundEnd = (mp) => {
+  const row = document.getElementById('pgNext');
+  if (!row) return null;
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+  const market = [...row.querySelectorAll('a[href]')].find((a) => a.href.startsWith(mp) && visible(a));
+  const browserBtn = document.getElementById('pgNextBrowser');
+  return {
+    ready: row.classList.contains('is-ready'),
+    inPlayground: !!row.closest('#playground'),
+    market: market ? box(market) : null,
+    browser: browserBtn && visible(browserBtn) ? { href: browserBtn.href, text: browserBtn.innerText.trim() } : null,
+    links: [...row.querySelectorAll('a[href^="http"]')].filter(visible).map((a) => ({ href: a.href, ...box(a) })),
+    vw: document.documentElement.clientWidth,
+    vh: window.innerHeight
+  };
+};
+const checkPlaygroundEnd = (where, end, { afterRestore = true } = {}) => {
+  if (!end) return failures.push(`${where}: no #pgNext row after the playground`);
+  if (!end.inPlayground) failures.push(`${where}: #pgNext is outside #playground`);
+  if (afterRestore && !end.ready) failures.push(`${where}: Restore did not mark the install row ready`);
+  if (!end.market) return failures.push(`${where}: no visible Marketplace link (${MARKETPLACE}) in #pgNext`);
+  const m = end.market;
+  if (afterRestore && (m.left < 0 || m.right > end.vw || m.top < 0 || m.bottom > end.vh)) {
+    failures.push(`${where}: Marketplace button after Restore is not fully on screen (${Math.round(m.left)},${Math.round(m.top)}–${Math.round(m.right)},${Math.round(m.bottom)} in ${end.vw}×${end.vh})`);
+  }
+  for (const l of end.links) if (l.left < 0 || l.right > end.vw) failures.push(`${where}: #pgNext link runs off the screen: ${l.href}`);
+};
+const restoreDemo = async (page) => {
+  await page.locator('#runSanitizeBtn').click({ timeout: 3000 });
+  await page.locator('#runRestoreBtn').click({ timeout: 3000 });
+  await page.waitForTimeout(250);
+};
 const links = new Set();
 const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 const failures = [];
@@ -114,6 +150,8 @@ try {
       }
       const m = await page.evaluate(measure, width);
       const where = `${width}×${height} ${lang}`;
+      await restoreDemo(page).catch((e) => failures.push(`${where}: cannot run the playground (${e.message.split('\n')[0]})`));
+      checkPlaygroundEnd(where, await page.evaluate(playgroundEnd, MARKETPLACE));
       if (m.scrollWidth > width) failures.push(`${where}: page scrolls sideways (${m.scrollWidth} > ${width})`);
       for (const c of m.controls) failures.push(`${where}: ${c}`);
       for (const o of m.overflow) failures.push(`${where}: runs off the screen: ${o}`);
@@ -153,6 +191,13 @@ try {
     if (s.primary.length !== 1 || s.primary[0] !== name || s.first !== name) {
       failures.push(`${name}: browser extension primary button(s) [${s.primary}] (first: ${s.first}), expected only ${name}, first`);
     }
+    const end = await page.evaluate(playgroundEnd, MARKETPLACE);
+    checkPlaygroundEnd(`${name} UA`, end, { afterRestore: false });
+    const wantBrowser = { chrome: HERO_FIRST.chrome, edge: HERO_FIRST.edge }[name];
+    if (wantBrowser ? !(end && end.browser && end.browser.href.startsWith(wantBrowser) && end.browser.text.includes(name === 'edge' ? 'Edge' : 'Chrome')) : end && end.browser) {
+      failures.push(`${name}: playground browser button is ${end && end.browser ? end.browser.href : 'missing'}, expected ${wantBrowser || 'none'}`);
+    }
+    if (end) end.links.forEach((l) => links.add(l.href.replace(/[?&]utm_.*$/, '')));
     for (const href of s.stores) if (new URL(href).searchParams.get('utm_campaign') !== PH) failures.push(`${name}: store link drops utm_campaign: ${href}`);
     if (!s.stores.length) failures.push(`${name}: no store link carries data-store-link`);
     s.links.forEach((href) => links.add(href));
@@ -164,6 +209,15 @@ try {
     const page = await context.newPage();
     await page.goto(url + (url.includes('?') ? '&' : '?') + 'utm_source=producthunt&utm_campaign=pasteshield-ph', { waitUntil: 'load' });
     checkHero('phone', await page.evaluate(heroFirst));
+    const end = await page.evaluate(playgroundEnd, MARKETPLACE);
+    if (end && end.browser) failures.push(`phone: playground shows a desktop browser store button (${end.browser.href})`);
+    await context.close();
+  }
+  {
+    const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'load' });
+    checkPlaygroundEnd('390 no JS', await page.evaluate(playgroundEnd, MARKETPLACE), { afterRestore: false });
     await context.close();
   }
 } finally {
@@ -172,7 +226,7 @@ try {
 
 for (const href of links) {
   const res = await fetch(href, { redirect: 'follow', headers: { 'user-agent': USER_AGENTS.chrome } }).catch((e) => ({ status: e.message }));
-  if (res.status !== 200) failures.push(`browser extension section: ${href} answers ${res.status}`);
+  if (res.status !== 200) failures.push(`store link: ${href} answers ${res.status}`);
   if (res.body) await res.body.cancel();
 }
 
@@ -180,4 +234,4 @@ if (failures.length) {
   console.error(`❌ playground layout: ${failures.length} problem(s) on ${url}\n  ` + failures.join('\n  '));
   process.exit(1);
 }
-console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese; the hero and the browser extension section give Chrome, Edge, Firefox and phones their own first button and its ${links.size} links answer 200 (${url})`);
+console.log(`✅ playground layout: header fits, nothing runs off the screen and every text field is named at ${SIZES.map((s) => s.join('×')).join(', ')} in English and Chinese; the hero and the browser extension section give Chrome, Edge, Firefox and phones their own first button and its ${links.size} links answer 200; after Restore the Marketplace button is on screen, also without JS (${url})`);
