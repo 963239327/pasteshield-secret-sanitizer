@@ -659,10 +659,50 @@ test.describe('pasteshield hook (command)', function () {
       var quiet = await run(['hook'], 'null');
       assert.deepEqual([quiet.result, quiet.stdout], [0, '']);
       var bad = await run(['hook', 'claude'], 'not json');
-      assert.equal(bad.result, 1);
+      assert.equal(bad.result, 2);
       assert.match(bad.stderr, /expected one JSON hook event on stdin/);
     });
   });
+
+  test('an unreadable @ file or folder is skipped and the pasted key is still stopped; any other failure exits 2, never 1 (#140)',
+    { skip: process.getuid && process.getuid() === 0 ? 'root reads mode-000 files' : false }, function () {
+      return withAgentDir(async function () {
+        var cwd = tmp('unreadable');
+        h.writeTree(cwd, { 'pgdata/base/k.txt': OPENAI, 'secret.txt': OPENAI, 'src/app.js': 'ok' });
+        fs.chmodSync(path.join(cwd, 'pgdata'), 0);
+        fs.chmodSync(path.join(cwd, 'secret.txt'), 0);
+        var prompt = 'why does ' + GITHUB + ' fail? ask ops@example.com, see @pgdata and @secret.txt';
+        try {
+          for (var host of ['claude', 'gemini', 'codex']) {
+            var event = { hook_event_name: host === 'gemini' ? 'BeforeAgent' : 'UserPromptSubmit', session_id: 's-' + host, cwd: cwd, prompt: prompt };
+            var r = await run(['hook', host], JSON.stringify(event));
+            assert.deepEqual([r.result, r.stderr], [0, ''], host);
+            var out = JSON.parse(r.stdout);
+            assert.equal(out.decision, host === 'gemini' ? 'deny' : 'block', host);
+            assert.match(out.reason, /^PasteShield stopped this prompt: it contains 2 secrets \(GITHUB_TOKEN, EMAIL\)\. Send this masked copy/, host);
+            assert.ok(out.reason.endsWith('\n\nwhy does <GITHUB_TOKEN_1> fail? ask <EMAIL_1>, see @pgdata and @secret.txt'), host);
+          }
+          var fail = fs.readFileSync;
+          for (var thrown of [Object.assign(new Error('EIO: i/o error, No such file'), { code: 'EIO' }), new TypeError('x')]) {
+            fs.readFileSync = function (f) {
+              if (String(f).indexOf(cwd) === 0) throw thrown;
+              return fail.apply(fs, arguments);
+            };
+            try {
+              var stopped = await run(['hook', 'gemini'], JSON.stringify({ hook_event_name: 'BeforeAgent', session_id: 'g', cwd: cwd, prompt: 'see @src' }));
+            } finally {
+              fs.readFileSync = fail;
+            }
+            assert.deepEqual([stopped.result, stopped.stdout], [2, '']);
+            assert.match(stopped.stderr, new RegExp('^\\[PasteShield\\] Stopped: this could not be checked for secrets \\(' + (thrown.code || 'TypeError') + '\\)'));
+            assert.doesNotMatch(stopped.stderr, /no such file|can't open/i);
+          }
+        } finally {
+          fs.chmodSync(path.join(cwd, 'pgdata'), 0o755);
+          fs.chmodSync(path.join(cwd, 'secret.txt'), 0o644);
+        }
+      });
+    });
 
   test('install merges into existing settings, is idempotent, and uninstall restores them', function () {
     var home = tmp('home');

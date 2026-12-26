@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.27] - 2026-12-26
+
+### Fixed
+- **Agent hooks no longer let a prompt through when a file cannot be read** (Claude Code, Codex and Gemini CLI): since 1.2.26, one unreadable file or folder in the project (a Docker volume, for example) made the `@` check crash, and the agent then sent the prompt with the pasted key in clear. Unreadable files and folders are now skipped, since the agent cannot send them either, and any other failure stops the prompt instead of letting it through ([#140](https://github.com/963239327/pasteshield-secret-sanitizer/issues/140))
+
 ## [1.2.26] - 2026-12-26
 
 ### Fixed

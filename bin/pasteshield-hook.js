@@ -215,6 +215,18 @@ var MENTION_RE = /(^|\s)@(?:"([^"\n]+)"|((?:\\ |[^\s"])+))/g;
 // Claude Code includes a referenced text file only up to 256 KB (common-workflows "Reference files and directories").
 var MENTION_MAX_BYTES = 256 * 1024;
 
+// An @ path the user cannot read is skipped: the agent cannot send it either (#140). Other errors stop the prompt.
+var UNREADABLE = { EACCES: true, EPERM: true, ENOENT: true, ENOTDIR: true, ELOOP: true };
+
+function readOrSkip(read) {
+  try {
+    return read();
+  } catch (e) {
+    if (UNREADABLE[e.code]) return null;
+    throw e;
+  }
+}
+
 function mentionedFile(cwd, ref) {
   var bare = ref.replace(/\\ /g, ' ');
   var candidates = [bare, bare.replace(/[.,;:!?)\]}'"`]+$/, ''), bare.replace(/#[^#/]*$/, '')];
@@ -247,8 +259,8 @@ function mentionedSecrets(event, opts) {
     var file = mentionedFile(cwd, m[2] || m[3]);
     if (!file || seen[file.path] || file.size > MENTION_MAX_BYTES) continue;
     seen[file.path] = true;
-    var text = fs.readFileSync(file.path);
-    if (text.indexOf(0) !== -1) continue;
+    var text = readOrSkip(function () { return fs.readFileSync(file.path); });
+    if (!text || text.indexOf(0) !== -1) continue;
     var scan = maskOnce(text.toString('utf8'), opts);
     if (scan.count) found.push(file.name + ': ' + describe(scan.count, scan.categories));
   }
@@ -393,7 +405,7 @@ var GEMINI_SKIP_DIRS = { '.git': true, node_modules: true };
 
 /** Files under `dir` (whose name contains `part`, if given); false when there are more than the cap. */
 function walkFiles(dir, out, part) {
-  var entries = fs.readdirSync(dir, { withFileTypes: true });
+  var entries = readOrSkip(function () { return fs.readdirSync(dir, { withFileTypes: true }); }) || [];
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i];
     var abs = path.join(dir, e.name);
@@ -445,7 +457,8 @@ function geminiMentionedSecrets(event, opts) {
       var file = ref.files[i];
       if (seen[file]) continue;
       seen[file] = true;
-      var text = fs.readFileSync(file);
+      var text = readOrSkip(function () { return fs.readFileSync(file); });
+      if (!text) continue;
       bytes += text.length;
       if (bytes > GEMINI_MENTION_MAX_BYTES) {
         found.push(ref.name + ': more than 20 MB in all, not checked');
@@ -808,6 +821,12 @@ function installOpenCode(flags) {
   return 0;
 }
 
+/**
+ * Any other non-zero exit lets the agent go ahead with the original prompt or tool output (#140); exit 2 stops it in
+ * Claude Code, Codex, Gemini CLI and Cursor.
+ */
+var HOOK_BLOCK_EXIT = 2;
+
 function runHook(opts) {
   var flags = hookFlags(opts.positionals);
   if (flags.action) return runInstall(flags);
@@ -819,10 +838,18 @@ function runHook(opts) {
   try {
     event = JSON.parse(cli.readStdinSync());
   } catch (e) {
-    process.stderr.write('[PasteShield] hook: expected one JSON hook event on stdin (' + e.message + ').\n');
-    return 1;
+    process.stderr.write('[PasteShield] hook: expected one JSON hook event on stdin (' + e.message + '); stopped it unchecked.\n');
+    return HOOK_BLOCK_EXIT;
   }
-  var answer = handleHookEvent(event || {}, Object.assign({}, opts, { host: flags.host, event: flags.event, restoreShell: flags.restoreShell }));
+  var answer;
+  try {
+    answer = handleHookEvent(event || {}, Object.assign({}, opts, { host: flags.host, event: flags.event, restoreShell: flags.restoreShell }));
+  } catch (e) {
+    // Only the error code: Claude Code reads a plugin prompt hook's exit 2 as a missing script when stderr says "No such file".
+    process.stderr.write('[PasteShield] Stopped: this could not be checked for secrets (' + (e.code || e.name) + '). ' +
+      'Try again; if it keeps failing, run `pasteshield hook uninstall` for this agent and report it.\n');
+    return HOOK_BLOCK_EXIT;
+  }
   if (answer) process.stdout.write(JSON.stringify(answer) + '\n');
   return 0;
 }
