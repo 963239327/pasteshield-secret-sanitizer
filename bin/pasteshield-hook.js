@@ -385,13 +385,92 @@ function geminiBeforeTool(event, opts) {
   return { hookSpecificOutput: { hookEventName: 'BeforeTool', tool_input: r.value } };
 }
 
+// Gemini CLI's own `@` parser (AT_COMMAND_PATH_REGEX_SOURCE in its atCommandProcessor.ts): any `@` not after a backslash.
+var GEMINI_MENTION_RE = /(?<!\\)@("[^"\n\r]*"|(?:\\.|[^ \t\n\r,;!?()[\]{}."'`]|\.(?![ \t\n\r]|$))+)/g;
+var GEMINI_MENTION_MAX_FILES = 500;
+var GEMINI_MENTION_MAX_BYTES = 20 * 1024 * 1024;
+var GEMINI_SKIP_DIRS = { '.git': true, node_modules: true };
+
+/** Files under `dir` (whose name contains `part`, if given); false when there are more than the cap. */
+function walkFiles(dir, out, part) {
+  var entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (var i = 0; i < entries.length; i++) {
+    var e = entries[i];
+    var abs = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (!GEMINI_SKIP_DIRS[e.name] && !walkFiles(abs, out, part)) return false;
+    } else if (e.isFile() && (!part || e.name.indexOf(part) !== -1)) {
+      out.push(abs);
+      if (out.length > GEMINI_MENTION_MAX_FILES) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * What Gemini CLI would read for one `@` path: the file, every file under a directory, or, when the path does not
+ * exist, the workspace files whose name contains its last part (Gemini sends the first match; we check them all).
+ */
+function geminiMentionFiles(cwd, ref) {
+  var name = ref.charAt(0) === '"' ? ref.slice(1, -1) : ref.replace(/\\(.)/g, '$1');
+  var files = [];
+  if (!name) return { name: name, files: files, complete: true };
+  try {
+    var abs = path.resolve(cwd, name);
+    if (fs.statSync(abs).isFile()) return { name: name, files: [abs], complete: true };
+    return { name: name, files: files, complete: walkFiles(abs, files) };
+  } catch (_e) {
+    if (path.isAbsolute(name) || name.indexOf('..') !== -1 || /[\r\n\t\0{}*?[\]]/.test(name)) {
+      return { name: name, files: files, complete: true };
+    }
+    return { name: name, files: files, complete: walkFiles(cwd, files, path.basename(name)) };
+  }
+}
+
+/** Files a Gemini CLI prompt `@`-references that hold secrets, or that are too many to check (#139). */
+function geminiMentionedSecrets(event, opts) {
+  var cwd = String(event.cwd || process.cwd());
+  var seen = {};
+  var found = [];
+  var bytes = 0;
+  var m;
+  GEMINI_MENTION_RE.lastIndex = 0;
+  while ((m = GEMINI_MENTION_RE.exec(String(event.prompt || ''))) !== null) {
+    var ref = geminiMentionFiles(cwd, m[1]);
+    if (!ref.complete) {
+      found.push(ref.name + ': more than ' + GEMINI_MENTION_MAX_FILES + ' files, not checked');
+      continue;
+    }
+    for (var i = 0; i < ref.files.length; i++) {
+      var file = ref.files[i];
+      if (seen[file]) continue;
+      seen[file] = true;
+      var text = fs.readFileSync(file);
+      bytes += text.length;
+      if (bytes > GEMINI_MENTION_MAX_BYTES) {
+        found.push(ref.name + ': more than 20 MB in all, not checked');
+        return found;
+      }
+      if (text.indexOf(0) !== -1) continue;
+      var scan = maskOnce(text.toString('utf8'), opts);
+      if (scan.count) found.push(path.relative(cwd, file) + ': ' + describe(scan.count, scan.categories));
+    }
+  }
+  return found;
+}
+
 function geminiBeforeAgent(event, opts) {
   var masked = maskInSession(event.session_id, String(event.prompt || ''), opts);
-  if (!masked.count) return null;
+  var found = geminiMentionedSecrets(event, opts);
+  if (!masked.count && !found.length) return null;
+  var files = found.length ? 'Gemini CLI would send these @ files to the model as they are, and no hook masks them:\n' +
+    found.map(function (f) { return '- ' + f; }).join('\n') + '\n' +
+    'Ask Gemini to read them instead (without @, or write \\@): PasteShield masks what its read_file tool returns.' : '';
   return {
     decision: 'deny',
-    reason: 'PasteShield stopped this prompt: it contains ' + describe(masked.count, masked.categories) + '. ' +
-      'Send this masked copy instead; edits that use its placeholders get the real values back:\n\n' + masked.value
+    reason: 'PasteShield stopped this prompt: ' + (masked.count ? 'it contains ' + describe(masked.count, masked.categories) + '. ' +
+      (files ? files + '\n' : '') +
+      'Send this masked copy instead; edits that use its placeholders get the real values back:\n\n' + masked.value : files)
   };
 }
 

@@ -352,6 +352,50 @@ test.describe('Gemini CLI events (#81)', function () {
     });
   });
 
+  test('BeforeAgent stops a prompt whose @ files, folders or name matches hold secrets, as Gemini CLI parses them (#139)', function () {
+    return withAgentDir(function () {
+      var cwd = tmp('gem-mention');
+      h.writeTree(cwd, {
+        'deploy/config.yml': 'openai_key: ' + OPENAI + '\n',
+        'clean.txt': 'nothing secret here',
+        'my notes.md': 'token ' + GITHUB,
+        'blob.bin': Buffer.concat([Buffer.from([0]), Buffer.from(OPENAI)]),
+        'node_modules/pkg/k.txt': OPENAI,
+        'many/.keep': ''
+      });
+      function ask(prompt, fields) {
+        return gemini('BeforeAgent', Object.assign({ cwd: cwd, prompt: prompt }, fields));
+      }
+      function lines(out) {
+        return out.reason.split('\n').filter(function (l) { return l.indexOf('- ') === 0; });
+      }
+      var out = ask('why does the deploy fail? see @deploy/config.yml');
+      assert.equal(out.decision, 'deny');
+      assert.match(out.reason, /^PasteShield stopped this prompt: Gemini CLI would send these @ files/);
+      assert.deepEqual(lines(out), ['- deploy/config.yml: 1 secret (OPENAI_KEY)']);
+      assert.match(out.reason, /PasteShield masks what its read_file tool returns\.$/);
+      assert.equal(out.reason.indexOf(OPENAI), -1);
+
+      ['explain @clean.txt.', 'see @blob.bin', 'literal \\@deploy/config.yml', 'about @../nofile', 'odd @x*y', 'hi @', 'see @"" now']
+        .forEach(function (p) { assert.equal(ask(p), null, p); });
+      assert.equal(ask('hi', { cwd: '' }), null);
+      assert.deepEqual(lines(ask('look at @deploy and @"my notes.md", again @my\\ notes.md')),
+        ['- deploy/config.yml: 1 secret (OPENAI_KEY)', '- my notes.md: 1 secret (GITHUB_TOKEN)']);
+      assert.deepEqual(lines(ask('what about @config.yml?')), ['- deploy/config.yml: 1 secret (OPENAI_KEY)']);
+      assert.deepEqual(lines(ask('mail me@config.yml')), ['- deploy/config.yml: 1 secret (OPENAI_KEY)']);
+
+      var both = ask('deploy with ' + GITHUB + ' and @deploy/config.yml');
+      assert.match(both.reason, /^PasteShield stopped this prompt: it contains 1 secret[^\n]*\. Gemini CLI would send/);
+      assert.match(both.reason, /\n\ndeploy with <GITHUB_[A-Z_]+_\d+> and @deploy\/config\.yml$/);
+
+      for (var i = 0; i <= 500; i++) fs.writeFileSync(path.join(cwd, 'many', 'f' + i + '.txt'), 'x');
+      assert.deepEqual(lines(ask('read @many')), ['- many: more than 500 files, not checked']);
+      assert.deepEqual(lines(ask('read @f')), ['- f: more than 500 files, not checked']);
+      fs.writeFileSync(path.join(cwd, 'deploy', 'huge.log'), Buffer.alloc(20 * 1024 * 1024, 120));
+      assert.equal(lines(ask('read @deploy')).pop(), '- deploy: more than 20 MB in all, not checked');
+    });
+  });
+
   test('geminiEntries use matcher groups: writes restored, reading tools and MCP tools masked', function () {
     var e = hook.geminiEntries('pasteshield hook gemini', {});
     assert.deepEqual(Object.keys(e), ['BeforeAgent', 'BeforeTool', 'AfterTool', 'SessionEnd']);
