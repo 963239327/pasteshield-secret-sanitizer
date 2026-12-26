@@ -462,6 +462,21 @@ test.describe('OpenAI Codex CLI events (#93)', function () {
     });
   });
 
+  test('UserPromptSubmit checks only the prompt text: Codex @ inserts a path, and no Codex reply names Gemini (#141)', function () {
+    return withAgentDir(function () {
+      var cwd = tmp('cdx-mention');
+      h.writeTree(cwd, { '.env': 'OPENAI_KEY=' + OPENAI + '\n', 'src/k.txt': OPENAI });
+      for (var prompt of ['explain @.env, which vars are unused?', 'see @src', 'see @k.t']) {
+        assert.equal(codex('UserPromptSubmit', { cwd: cwd, prompt: prompt }), null, prompt);
+      }
+      var out = codex('UserPromptSubmit', { cwd: cwd, prompt: 'explain @.env with ' + GITHUB });
+      assert.equal(out.decision, 'block');
+      assert.match(out.reason, /^PasteShield stopped this prompt: it contains 1 secret \(GITHUB_TOKEN\)\. Send this masked copy/);
+      assert.ok(out.reason.endsWith('\n\nexplain @.env with <GITHUB_TOKEN_1>'));
+      assert.doesNotMatch(out.reason, /Gemini|read_file|\\@/);
+    });
+  });
+
   test('codexEntries use matcher groups: patches restored, shell, patch and MCP output masked, SessionEnd within 3 s', function () {
     var e = hook.codexEntries('pasteshield hook codex', {});
     assert.deepEqual(Object.keys(e), ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SessionEnd']);

@@ -472,19 +472,23 @@ function geminiMentionedSecrets(event, opts) {
   return found;
 }
 
-function geminiBeforeAgent(event, opts) {
+/** Stops a prompt whose text holds secrets with a masked copy to resend; `files` is the agent's own @-file warning, if any. */
+function stopPrompt(event, opts, files) {
   var masked = maskInSession(event.session_id, String(event.prompt || ''), opts);
-  var found = geminiMentionedSecrets(event, opts);
-  if (!masked.count && !found.length) return null;
-  var files = found.length ? 'Gemini CLI would send these @ files to the model as they are, and no hook masks them:\n' +
-    found.map(function (f) { return '- ' + f; }).join('\n') + '\n' +
-    'Ask Gemini to read them instead (without @, or write \\@): PasteShield masks what its read_file tool returns.' : '';
+  if (!masked.count && !files) return null;
   return {
     decision: 'deny',
     reason: 'PasteShield stopped this prompt: ' + (masked.count ? 'it contains ' + describe(masked.count, masked.categories) + '. ' +
       (files ? files + '\n' : '') +
       'Send this masked copy instead; edits that use its placeholders get the real values back:\n\n' + masked.value : files)
   };
+}
+
+function geminiBeforeAgent(event, opts) {
+  var found = geminiMentionedSecrets(event, opts);
+  return stopPrompt(event, opts, found.length ? 'Gemini CLI would send these @ files to the model as they are, and no hook masks them:\n' +
+    found.map(function (f) { return '- ' + f; }).join('\n') + '\n' +
+    'Ask Gemini to read them instead (without @, or write \\@): PasteShield masks what its read_file tool returns.' : '');
 }
 
 function handleGemini(event, opts) {
@@ -531,8 +535,9 @@ function handleCodex(event, opts) {
   if (name === 'PostToolUse') return codexPostToolUse(event, opts);
   if (name === 'PreToolUse') return codexPreToolUse(event, opts);
   // Codex documents no prompt rewrite: like Claude Code, the prompt is stopped with a masked copy to resend.
+  // Its `@` only inserts a path, read later by a tool whose output PostToolUse masks, so only the prompt text is checked (#141).
   if (name === 'UserPromptSubmit') {
-    var stopped = geminiBeforeAgent(event, opts);
+    var stopped = stopPrompt(event, opts, '');
     return stopped && Object.assign(stopped, { decision: 'block' });
   }
   if (name === 'SessionEnd') return claudeSessionEnd(event);
