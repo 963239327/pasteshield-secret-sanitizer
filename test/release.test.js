@@ -226,6 +226,16 @@ test('the README one-click MCP install links run the same command as its JSON bl
     'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb');
 });
 
+test('commands name PasteShield once in the Command Palette and in context menus (#143)', function () {
+  var commands = require('../vscode-extension/package.json').contributes.commands;
+  commands.forEach(function (c) {
+    // The palette shows "<category>: <title>"; context menus show the title alone.
+    var shown = (c.category ? c.category + ': ' : '') + c.title;
+    assert.match(shown, /^PasteShield: (?!PasteShield)/, c.command + ': ' + shown);
+    assert.match(c.title, /^PasteShield: /, c.command + ' menu title');
+  });
+});
+
 test('the Get Started walkthrough runs only declared commands and ships its media in the VSIX (#41)', async function () {
   var r = await load();
   var manifest = require('../vscode-extension/package.json');

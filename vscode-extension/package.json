@@ -82,83 +82,67 @@
     "commands": [
       {
         "command": "pasteshield.copySanitizedSelection",
-        "title": "PasteShield: Copy Sanitized Selection for AI",
-        "category": "PasteShield"
+        "title": "PasteShield: Copy Sanitized Selection for AI"
       },
       {
         "command": "pasteshield.sanitizeClipboard",
-        "title": "PasteShield: Sanitize Clipboard for AI",
-        "category": "PasteShield"
+        "title": "PasteShield: Sanitize Clipboard for AI"
       },
       {
         "command": "pasteshield.sanitizeCurrentEditor",
-        "title": "PasteShield: Sanitize Current Editor",
-        "category": "PasteShield"
+        "title": "PasteShield: Sanitize Current Editor"
       },
       {
         "command": "pasteshield.restorePlaceholders",
-        "title": "PasteShield: Restore Placeholders from Session Vault",
-        "category": "PasteShield"
+        "title": "PasteShield: Restore Placeholders from Session Vault"
       },
       {
         "command": "pasteshield.restoreFromClipboard",
-        "title": "PasteShield: Restore Original Values from Clipboard / Selection",
-        "category": "PasteShield"
+        "title": "PasteShield: Restore Original Values from Clipboard / Selection"
       },
       {
         "command": "pasteshield.pasteAndRestoreClipboard",
-        "title": "PasteShield: Paste & Auto-Unmask AI Reply at Cursor",
-        "category": "PasteShield"
+        "title": "PasteShield: Paste & Auto-Unmask AI Reply at Cursor"
       },
       {
         "command": "pasteshield.initTeamPolicy",
-        "title": "PasteShield: Initialize Team .pasteshield.json & Git Pre-Commit Gate",
-        "category": "PasteShield"
+        "title": "PasteShield: Initialize Team .pasteshield.json & Git Pre-Commit Gate"
       },
       {
         "command": "pasteshield.exportContextPack",
-        "title": "PasteShield: Export Multi-File Sanitized AI Markdown Context Pack",
-        "category": "PasteShield"
+        "title": "PasteShield: Export Multi-File Sanitized AI Markdown Context Pack"
       },
       {
         "command": "pasteshield.scanSecretLeaks",
-        "title": "PasteShield: Scan Workspace / Git Diff for Secret Leaks",
-        "category": "PasteShield"
+        "title": "PasteShield: Scan Workspace / Git Diff for Secret Leaks"
       },
       {
         "command": "pasteshield.activateProLicense",
-        "title": "PasteShield: Activate Pro License Key",
-        "category": "PasteShield"
+        "title": "PasteShield: Activate Pro License Key"
       },
       {
         "command": "pasteshield.clearSessionVault",
-        "title": "PasteShield: Clear Session Vault",
-        "category": "PasteShield"
+        "title": "PasteShield: Clear Session Vault"
       },
       {
         "command": "pasteshield.showMenu",
-        "title": "PasteShield: Open Shield Menu & Session Vault",
-        "category": "PasteShield"
+        "title": "PasteShield: Open Shield Menu & Session Vault"
       },
       {
         "command": "pasteshield.getBrowserExtension",
-        "title": "PasteShield: Protect AI Chats in Your Browser",
-        "category": "PasteShield"
+        "title": "PasteShield: Protect AI Chats in Your Browser"
       },
       {
         "command": "pasteshield.checkMcpConfigs",
-        "title": "PasteShield: Check MCP Configs for Exposed Keys",
-        "category": "PasteShield"
+        "title": "PasteShield: Check MCP Configs for Exposed Keys"
       },
       {
         "command": "pasteshield.protectAgents",
-        "title": "PasteShield: Protect AI Coding Agents (Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI, OpenCode)",
-        "category": "PasteShield"
+        "title": "PasteShield: Protect AI Coding Agents (Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI, OpenCode)"
       },
       {
         "command": "pasteshield.openSample",
-        "title": "PasteShield: Open a Sample .env with Fake Secrets",
-        "category": "PasteShield"
+        "title": "PasteShield: Open a Sample .env with Fake Secrets"
       }
     ],
     "walkthroughs": [
