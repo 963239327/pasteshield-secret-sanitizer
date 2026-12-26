@@ -511,11 +511,13 @@ try {
   const named = await context.newPage();
   await named.goto('https://claude.ai/new');
   await named.waitForTimeout(800);
-  await pasteFromClipboard(named, "Ask Acme Corp's Jane Doe about Dee");
+  // #137: a listed name inside a secret value leaves the whole value masked
+  const tail = '7Hq2mZ9x' + 'V4kR8tW1yB6n';
+  await pasteFromClipboard(named, `Ask Acme Corp's Jane Doe about Dee, API_SECRET="Jane Doe ${tail}"`);
   await named.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('<NAME_2>'), null, { timeout: 5000 });
-  assert.equal((await editorText(named)).trim(), "Ask <NAME_1>'s <NAME_2> about Dee");
+  assert.equal((await editorText(named)).trim(), "Ask <NAME_1>'s <NAME_2> about Dee, API_SECRET=\"<ENV_SECRET_1>\"");
   await named.close();
-  console.log('✓ names to mask: a free user\'s first 3 are masked, the 4th offers Pro (#129)');
+  console.log('✓ names to mask: a free user\'s first 3 are masked, the 4th offers Pro (#129), a name inside a secret keeps it masked (#137)');
 
   // Pro: a verified key applies company domains (the content script relays the check through the worker)
   await options.getByLabel('Company domains, one per line').fill('corp.example');
