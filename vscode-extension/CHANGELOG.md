@@ -2,6 +2,22 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.28] - 2026-12-27
+
+### Fixed
+- **MCP config fix keeps project backups out of the project** (VS Code extension): the backup of a fixed `.vscode/mcp.json` or `.cursor/mcp.json` now goes to the extension's own storage (readable only by you) instead of a `.bak` beside it that `.gitignore` didn't cover; Show Backup and Delete Backup buttons; the check reports `.bak` copies that earlier versions left ([#150](https://github.com/963239327/pasteshield-secret-sanitizer/issues/150))
+- **Big text files are no longer sent unmasked** (browser extension): a text file over 5 MB, too large to check, used to be attached, dropped or pasted silently; PasteShield now holds it back and explains, with Attach unchecked ([#148](https://github.com/963239327/pasteshield-secret-sanitizer/issues/148))
+- **Codex prompts that mention a file with `@` are no longer stopped** unless the prompt text itself holds a secret: 1.2.26 checked those files as Gemini CLI would and told Codex users to ask Gemini; Codex only inserts the path, and PasteShield masks the file when Codex reads it ([#141](https://github.com/963239327/pasteshield-secret-sanitizer/issues/141))
+- **The Command Palette shows each command as "PasteShield: …" once**, not "PasteShield: PasteShield: …" ([#143](https://github.com/963239327/pasteshield-secret-sanitizer/issues/143))
+- **Masked files from a folder upload keep their folder path** (browser extension), so `proj/.env` no longer reaches the page as a stray top-level `.env` ([#149](https://github.com/963239327/pasteshield-secret-sanitizer/issues/149))
+- **Gemini CLI: `@` a folder with a very large file no longer stops every prompt**: files over 20 MB (Gemini never sends those) are skipped; files of 2 GB or more used to fail with `ERR_FS_FILE_TOO_LARGE` ([#142](https://github.com/963239327/pasteshield-secret-sanitizer/issues/142))
+
+### Changed
+- **The Marketplace and Open VSX page shows PasteShield in VS Code**: a `.env` next to the masked copy for the AI, and an AI reply with the real values restored ([#147](https://github.com/963239327/pasteshield-secret-sanitizer/issues/147))
+- **Teammates get VS Code's recommended-extension prompt**: team setup (`init-policy`, project agent hooks, *Init Team Policy*) adds PasteShield to `.vscode/extensions.json`; `--no-editor-recommendation` skips it ([#146](https://github.com/963239327/pasteshield-secret-sanitizer/issues/146))
+- **The CLI points VS Code users to the Marketplace and Open VSX**: `--help`, `demo` and the README link the stores instead of a `.vsix` download, so the extension updates itself ([#144](https://github.com/963239327/pasteshield-secret-sanitizer/issues/144))
+- **The browser extension's welcome page links the editor extension** on the VS Code Marketplace and Open VSX ([#145](https://github.com/963239327/pasteshield-secret-sanitizer/issues/145))
+
 ## [1.2.27] - 2026-12-26
 
 ### Fixed
