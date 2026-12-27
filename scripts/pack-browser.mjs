@@ -119,7 +119,7 @@ export function audit(m, target, files, version) {
 export const CHAT_SITES_TERM = 'supported AI chat sites';
 export const POLICY_TERMS = {
   storage: 'storage', scripting: 'scripting', activeTab: 'activeTab', 'https://api.gumroad.com/*': 'api.gumroad.com',
-  'https://*/*': 'sites you add yourself', 'http://*/*': 'sites you add yourself'
+  'https://*/*': 'Access to sites you add yourself', 'http://*/*': 'Access to sites you add yourself'
 };
 
 /** The privacy policy text kept in the repository ('' when it is missing). */
