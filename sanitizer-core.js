@@ -349,6 +349,12 @@
     // any other command's long flag named only for a secret, value after a space (#48),
     // not a doc placeholder (<your-key>, {{ … }}); `--name=value` is rule 11b
     /((?:^|[ \t])--(?:password|passwd|passphrase|client-secret|api-key|apikey|token|auth-token|access-key|secret-key)[ \t]+['"]?)([^\s'"<{][^\s'"]*)/gm,
+    // the same flags as one item of a JSON / YAML exec array: ["redis-server", "--requirepass", "value"] (#153)
+    /(["']--(?:password|passwd|passphrase|client-secret|api-key|apikey|token|auth-token|access-key|secret-key|requirepass|masterauth)["'][ \t]*,[ \t]*["'])([^"'\r\n<{][^"'\r\n]*)(?=["'])/g,
+    // Redis / Valkey / KeyDB server passwords (#153): `redis-server --requirepass X`, `--masterauth=X`, redis.conf
+    // `requirepass X` / `masterauth X` and sentinel.conf `sentinel auth-pass <master> X` alone on their line
+    /((?:^|[ \t])--(?:requirepass|masterauth)(?:[ \t]+|=)['"]?)([^\s'"<{][^\s'"]*)/gm,
+    /^([ \t]*(?:requirepass|masterauth|sentinel[ \t]+auth-pass[ \t]+[^\s'"]+|sentinel[ \t]+sentinel-pass)[ \t]+['"]?)([^\s'"]+)(?=['"]?[ \t]*(?:#[^\r\n]*)?$)/gm,
     // secret stores whose value flag is secret only there (#51)
     /(\bgh[ \t]+secret[ \t]+set\b(?:(?!\bgh[ \t]+secret[ \t]+set\b)[^\r\n|;&]|\\\r?\n)*?[ \t](?:--body|-b)(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
     /(\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b(?:(?!\baz[ \t]+keyvault[ \t]+secret[ \t]+set\b)[^\r\n|;&]|\\\r?\n)*?[ \t]--value(?:[ \t]+|=)['"]?)([^\s'"]+)/g,
@@ -382,7 +388,11 @@
     [/(\bopenssl[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-[kK][ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g],
     [/(\bssh-keygen[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-[NP][ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g],
     [/(\brclone[ \t]+config[ \t]+(?:create|update|password)[ \t]+[^\s|;&]+)((?:[^\r\n|;&]|\\\r?\n)*)/g,
-      /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g]
+      /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g],
+    // Redis ACL users (#153): `user <name> on >password` in redis.conf / users.acl and `ACL SETUSER <name> … >password`;
+    // '<password' removes one, which still names it
+    [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, /((?:^|[ \t])[<>])([^\s'"<>]+)/g],
+    [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, /((?:^|[ \t])[<>])([^\s'"<>]+)/g]
   ];
   var SECRET_NAME_RE = /SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|(?:TOKEN|(?<![A-Z])PASS)$/i;
 

@@ -1617,6 +1617,29 @@ test('passwords written in prose are redacted and restored; prose and code witho
   });
 });
 
+test('Redis server, config, sentinel and ACL passwords are redacted and restored; prose stays (#153)', function () {
+  var secrets = [
+    'requirepass Summer2026!AcmeConf', 'masterauth Summer2026!AcmeMaster  # replica',
+    'user default on >Summer2026!AcmeAcl ~* +@all',
+    '    command: ["redis-server", "--requirepass", "Summer2026!AcmeJson"]',
+    '    command: redis-server --appendonly yes --requirepass "Summer2026!AcmeQuoted"',
+    'valkey-server --masterauth=Summer2026!AcmeEq', 'sentinel auth-pass mymaster Summer2026!Sentinel',
+    'redis-cli ACL SETUSER alice on >Summer2026!AclSet <Summer2026!AclOld ~cached:* +get',
+    'docker run app --password "Summer2026!Plain" && ["mysql", "--password", "Summer2026!Array"]'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.CLI_PASSWORD, 11);
+  assert.doesNotMatch(res.sanitizedText, /Summer2026/);
+  assert.match(res.sanitizedText, /^requirepass <CLI_PASSWORD_\d+>\nmasterauth <CLI_PASSWORD_\d+>  # replica\nuser default on ><CLI_PASSWORD_\d+> ~\* \+@all$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var prose = [
+    'set requirepass in redis.conf', 'requirepass is set in redis.conf', 'requirepass "$REDIS_PASSWORD"',
+    'user default on nopass ~* +@all', 'user input > output', 'ACL SETUSER bob on nopass'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();
