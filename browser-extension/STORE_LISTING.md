@@ -46,7 +46,7 @@ Network: only the optional Pro licence check, a POST to https://api.gumroad.com/
 <!-- /amo-reviewer-notes -->
 
 <!-- amo-privacy-policy -->
-PasteShield privacy policy (CraftLeaf Studio, last updated 2026-12-24). Full text: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
+PasteShield privacy policy (CraftLeaf Studio, last updated 2026-12-26). Full text: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
 
 Your secrets stay on your device. Masking runs entirely on your computer. The text you paste, the secrets found in it and their placeholders are never sent to us or to anyone else by PasteShield. The list that maps placeholders to real values lives in the memory of the open tab and is gone when you close it. Real values shown in replies are drawn on your screen only. When you copy a reply, PasteShield writes the real values to your clipboard itself; the chat page never receives them. The chat site receives what is in its input when you send it: the masked text, or the original if you choose Paste original or Keep original.
 
@@ -55,6 +55,8 @@ What is stored: your switches, the names you list to mask, your Pro rules (compa
 The one network call: if you enter a PasteShield Pro or CraftLeaf All-Access licence key, PasteShield sends that key to Gumroad (api.gumroad.com), the store that sold it, to check that it is valid. Nothing else is sent with it. Firefox asks for your consent before the first check.
 
 No tracking: no analytics, no telemetry, no advertising and no remote code. We do not collect, sell or share personal data, and we have no server that receives your data.
+
+Permissions: the supported AI chat sites, to mask secrets you paste into the chat input and show real values in replies on your screen. Storage, to keep your settings on this device. activeTab, to read the current tab's address when you click the toolbar button, to show whether that page is protected. scripting, to run PasteShield's own packaged scripts in chat tabs already open when you install it, and on sites you add yourself. Access to sites you add yourself (Pro): never asked for at install; the browser asks you for each site when you add it, and PasteShield uses it only to mask what you paste there. api.gumroad.com, for the optional licence check above. Nothing PasteShield reads on any site leaves your device.
 
 Contact: open an issue at https://github.com/963239327/pasteshield-secret-sanitizer/issues
 <!-- /amo-privacy-policy -->

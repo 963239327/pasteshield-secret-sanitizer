@@ -114,6 +114,32 @@ export function audit(m, target, files, version) {
   return problems;
 }
 
+// The privacy policy names every permission and host the package asks for, with its reason (#160). The AMO text in
+// STORE_LISTING.md is the copy kept here; the public privacy page carries the same list.
+export const CHAT_SITES_TERM = 'supported AI chat sites';
+export const POLICY_TERMS = {
+  storage: 'storage', scripting: 'scripting', activeTab: 'activeTab', 'https://api.gumroad.com/*': 'api.gumroad.com',
+  'https://*/*': 'sites you add yourself', 'http://*/*': 'sites you add yourself'
+};
+
+/** The privacy policy text kept in the repository ('' when it is missing). */
+export function policyText(root) {
+  const file = path.join(root, 'browser-extension', 'STORE_LISTING.md');
+  const listing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const found = /<!-- amo-privacy-policy -->([\s\S]*?)<!-- \/amo-privacy-policy -->/.exec(listing);
+  return found ? found[1] : '';
+}
+
+/** A permission or host the manifest asks for that the privacy policy does not explain. */
+export function policyProblems(m, target, policy) {
+  const problems = new Set();
+  for (const ask of [...(m.permissions || []), ...(m.host_permissions || []), ...(m.optional_host_permissions || [])]) {
+    const term = CHAT_MATCHES.includes(ask) ? CHAT_SITES_TERM : POLICY_TERMS[ask];
+    if (!term || !policy.includes(term)) problems.add(`${target}: the privacy policy does not explain ${CHAT_MATCHES.includes(ask) ? 'the AI chat sites' : ask}`);
+  }
+  return [...problems];
+}
+
 /** A ZIP archive (deflate, fixed 1980-01-01 timestamps, so a rebuild is byte-identical). */
 export function zip(entries) {
   const locals = [];
@@ -189,9 +215,10 @@ export const zipFiles = (files) => zip([...files].sort((a, b) => a[0].localeComp
 export function build(root = ROOT, out = path.join(root, 'dist')) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   const results = [];
+  const policy = policyText(root);
   for (const target of TARGETS) {
     const { manifest, files } = packageFiles(root, target, version);
-    const problems = audit(manifest, target, files, version);
+    const problems = audit(manifest, target, files, version).concat(policyProblems(manifest, target, policy));
     const dir = path.join(out, 'browser', target);
     fs.rmSync(dir, { recursive: true, force: true });
     for (const [name, data] of files) {

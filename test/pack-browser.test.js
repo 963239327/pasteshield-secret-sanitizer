@@ -139,6 +139,30 @@ test('pack-browser: referenced files and a failing build', async function () {
   assert.deepEqual(logs, ['✗ chromium: extra.js uses innerHTML', '✗ firefox: extra.js uses innerHTML']);
 });
 
+test('pack-browser: the privacy policy explains every permission and host the package asks for (#160)', async function () {
+  var pack = await load();
+  var policy = pack.policyText(ROOT);
+  var manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension', 'manifest.json'), 'utf8'));
+  assert.deepEqual(pack.policyProblems(manifest, 'chromium', policy), []);
+  assert.match(policy, /activeTab, to read the current tab's address/);
+  assert.equal(pack.policyText(path.join(SCRATCH, 'no-such-root')), '');
+  assert.deepEqual(pack.policyProblems(manifest, 'chromium', 'storage only'), [
+    'chromium: the privacy policy does not explain scripting', 'chromium: the privacy policy does not explain activeTab',
+    'chromium: the privacy policy does not explain https://api.gumroad.com/*', 'chromium: the privacy policy does not explain the AI chat sites',
+    'chromium: the privacy policy does not explain https://*/*', 'chromium: the privacy policy does not explain http://*/*'
+  ]);
+  assert.deepEqual(pack.policyProblems({ host_permissions: ['https://example.com/*'] }, 'firefox', policy), ['firefox: the privacy policy does not explain https://example.com/*']);
+  assert.deepEqual(pack.policyProblems({ permissions: ['tabs'] }, 'firefox', policy), ['firefox: the privacy policy does not explain tabs']);
+
+  var root = tempRoot('policy', function (r) {
+    var file = path.join(r, 'browser-extension', 'STORE_LISTING.md');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/activeTab, to read/, 'The toolbar button reads'));
+  });
+  var logs = [];
+  assert.equal(pack.main(root, path.join(root, 'out'), function (l) { logs.push(l); }), 1);
+  assert.deepEqual(logs, ['✗ chromium: the privacy policy does not explain activeTab', '✗ firefox: the privacy policy does not explain activeTab']);
+});
+
 test('pack-browser: the repository manifest version follows package.json', function () {
   var manifest = require('../browser-extension/manifest.json');
   assert.equal(manifest.version, VERSION);
