@@ -1663,6 +1663,35 @@ test('secret constants given as call arguments, compound assignments and Dockerf
   assert.equal(Core.createVault().sanitize(code).sanitizedText, code);
 });
 
+test('SQL statements that set a password are redacted and restored; hashes, NULL and parameters stay (#155)', function () {
+  var secrets = [
+    "CREATE USER 'app'@'%' IDENTIFIED BY 'Winter2026!SqlCreate';", "GRANT ALL ON app.* TO 'app'@'%' IDENTIFIED BY 'Winter2026!SqlGrant';",
+    'CREATE USER app IDENTIFIED BY Winter2026Oracle;', 'CREATE USER app2 IDENTIFIED BY Winter2026Ora2 DEFAULT TABLESPACE users;',
+    "SET PASSWORD FOR 'app'@'%' = 'Winter2026!SqlSet';", "SET PASSWORD = PASSWORD('Winter2026!OldFn');",
+    "CREATE ROLE app LOGIN PASSWORD 'Winter2026!PgRole';", "ALTER USER app WITH PASSWORD 'Winter2026!PgAlter';",
+    "alter user 'x'@'%' identified with mysql_native_password by 'Winter2026!Native';",
+    "create role ro with login encrypted password 'Winter2026!Enc' valid until 'infinity';"
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.CLI_PASSWORD, 10);
+  assert.doesNotMatch(res.sanitizedText, /Winter2026/);
+  assert.match(res.sanitizedText, /^CREATE USER app2 IDENTIFIED BY <CLI_PASSWORD_\d+> DEFAULT TABLESPACE users;$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    "CREATE USER 'h'@'%' IDENTIFIED BY PASSWORD '*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9';",
+    "SET PASSWORD FOR 'h'@'%' = '*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9';", 'ALTER ROLE app PASSWORD NULL;',
+    'the IDENTIFIED BY clause sets it', 'cur.execute("CREATE USER %s IDENTIFIED BY %s", (u, p))',
+    "cur.execute(\"CREATE USER app IDENTIFIED BY '%s'\")", "CREATE USER app IDENTIFIED BY '${DB_PASS}';"
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['CREATE USER a '.repeat(30000), 'IDENTIFIED BY '.repeat(30000), 'SET PASSWORD FOR '.repeat(30000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

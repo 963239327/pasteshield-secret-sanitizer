@@ -371,6 +371,18 @@
       '(?=[\'"]?[ \\t]*\\|[ \\t]*(?:(?:(?:npx|bunx|pnpm[ \\t]+dlx)[ \\t]+)?' + SECRET_STDIN_STORE + '\\b|' + STDIN_PASSWORD_READER + '))', 'g')
   ];
 
+  // SQL statements that set a password (#155): MySQL/MariaDB/Oracle `IDENTIFIED [WITH plugin] BY 'pw'` (Oracle also
+  // unquoted, then only at the statement's end or before its next clause), `SET PASSWORD [FOR u] = 'pw'`,
+  // `= PASSWORD('pw')` and PostgreSQL `CREATE|ALTER USER|ROLE … [ENCRYPTED] PASSWORD 'pw'` (a stored md5/SCRAM hash
+  // is masked on purpose). Each rule captures the text before the value, the quote (or nothing) and the value.
+  var SQL_PASSWORD_RES = [
+    /(\bIDENTIFIED(?:[ \t]+WITH[ \t]+\w+)?[ \t]+BY[ \t]+(['"]))([^'"\r\n]+)(?=\2)/gi,
+    /(\bIDENTIFIED(?:[ \t]+WITH[ \t]+\w+)?[ \t]+BY[ \t]+)()(?!(?:PASSWORD|VALUES)\b)([^\s'";,()]+)(?=[ \t]*(?:;|$)|[ \t]+(?:DEFAULT|ACCOUNT|PASSWORD|QUOTA|PROFILE|REQUIRE|CONTAINER|REPLACE|RETAIN|WITH)\b)/gim,
+    /(\bSET[ \t]+PASSWORD(?:[ \t]+FOR[ \t]+[^=;\r\n]{1,200}?)?[ \t]*=[ \t]*(['"]))([^'"\r\n]+)(?=\2)/gi,
+    /(=[ \t]*(?:OLD_)?PASSWORD[ \t]*\([ \t]*(['"]))([^'"\r\n]+)(?=\2)/gi,
+    /(\b(?:CREATE|ALTER)[ \t]+(?:USER|ROLE)[ \t](?:(?!\b(?:CREATE|ALTER)[ \t])[^;\r\n])*?(?<!\bBY)[ \t](?:ENCRYPTED[ \t]+)?PASSWORD[ \t]+(['"]))([^'"\r\n]+)(?=\2)/gi
+  ];
+
   // A secret-named variable set with its value as a separate argument (#51): fish `set -gx`, csh `setenv`, `setx`,
   // `aws configure set`, and setProperty / Setenv / putenv("name", "value") calls. The name is checked in the callback.
   var SECRET_ARGUMENT_RES = [
@@ -874,6 +886,13 @@
       if (re.marker && text.indexOf(re.marker) < 0) return;
       text = text.replace(re, function (full, prefix, password) {
         if (!isCliPassword(password)) return full;
+        return prefix + recordMatch('CLI_PASSWORD', password);
+      });
+    });
+    SQL_PASSWORD_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, quote, password) {
+        // driver parameters (%s, ?, :pw, $1) and a MySQL hash are not passwords
+        if (!isCliPassword(password) || /^(?:%s|\?|:\w+)$/.test(password) || /^\*[0-9A-F]{40}$/i.test(password)) return full;
         return prefix + recordMatch('CLI_PASSWORD', password);
       });
     });
