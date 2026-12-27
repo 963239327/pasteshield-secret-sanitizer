@@ -10,6 +10,7 @@ var PasteShieldCore = require('./sanitizer-core');
 var McpConfig = require('./mcp-config');
 var AgentHooks = require('./agent-hooks');
 var EditorRecommendation = require('./editor-recommendation');
+var ScreenMask = require('./screen-mask');
 
 var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
 var GLOBAL_PROTECTED_COUNT_KEY = 'pasteshield.totalProtectedCount';
@@ -222,6 +223,7 @@ function activate(context) {
 
   var statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBarItem.command = 'pasteshield.showMenu';
+  var screenMask = null;
 
   function updateStatusBar() {
     var count = vault.size();
@@ -233,6 +235,7 @@ function activate(context) {
       (persistSettings().on ? 'memory and your OS keychain' : 'RAM') + '\n' +
       'Cumulative Secrets Protected Locally: ' + totalProtected + '\n' +
       'Tier: ' + (isPro ? 'Pro Unlocked (Gumroad Verified · 100% Local Vault)' : 'Free Tier ($9 Lifetime Pro Upgrade Available)') + '\n' +
+      'Hide secrets on screen: ' + (screenMask && !screenMask.enabled() ? 'off' : 'on') + '\n' +
       'Click for PasteShield Quick Actions';
     statusBarItem.show();
     syncPersistedVault().catch(warnVaultNotSaved);
@@ -443,7 +446,16 @@ function activate(context) {
       savedVaultSize = 0;
       updateStatusBar();
     }
+    if (event.affectsConfiguration('pasteshield.hideOnScreen')) updateStatusBar();
   }));
+  // Secret values drawn as dots in .env and credential files (#161); free, local, never changes the file.
+  screenMask = ScreenMask.register(vscode, context);
+  updateStatusBar();
+  var toggleHideOnScreenCmd = vscode.commands.registerCommand('pasteshield.toggleHideOnScreen', async function () {
+    var on = await screenMask.toggle();
+    vscode.window.showInformationMessage('PasteShield: secrets in .env and credential files are ' +
+      (on ? 'now hidden on screen.' : 'shown on screen again.'));
+  });
 
   // 1. Copy Sanitized Selection (or Full Document) for AI
   var copySanitizedCmd = vscode.commands.registerCommand('pasteshield.copySanitizedSelection', async function () {
@@ -1171,6 +1183,11 @@ function activate(context) {
         cmd: 'pasteshield.activateProLicense'
       },
       {
+        label: (screenMask.enabled() ? '$(eye-closed) Hide Secrets on Screen: On' : '$(eye) Hide Secrets on Screen: Off'),
+        description: 'Free · dots over values in .env and credential files · click to turn ' + (screenMask.enabled() ? 'off' : 'on'),
+        cmd: 'pasteshield.toggleHideOnScreen'
+      },
+      {
         label: '$(trash) Clear In-Memory Session Vault',
         description: entries.length + ' item(s)',
         cmd: 'pasteshield.clearSessionVault'
@@ -1475,7 +1492,8 @@ function activate(context) {
     scanSecretLeaksCmd,
     clearVaultCmd,
     showMenuCmd,
-    getBrowserExtensionCmd
+    getBrowserExtensionCmd,
+    toggleHideOnScreenCmd
   );
 }
 

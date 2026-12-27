@@ -1,7 +1,7 @@
 {
   "name": "pasteshield-ai-secret-sanitizer",
   "displayName": "PasteShield — Redact API Keys & .env Secrets for AI",
-  "description": "Redact API keys, tokens, passwords, .env secrets and PII (emails, card numbers, IBANs) before you paste code into ChatGPT, Claude, Copilot or Cursor, then restore the real values in the AI reply. Secrets stay on your machine; no telemetry.",
+  "description": "Redact API keys, tokens, passwords, .env secrets and PII (emails, card numbers, IBANs) before you paste code into ChatGPT, Claude, Copilot or Cursor, then restore the real values in the AI reply. Also hides secret values on screen in .env and credential files when you stream or screen share. Secrets stay on your machine; no telemetry.",
   "version": "1.2.28",
   "publisher": "craftleaf-studio",
   "license": "MIT",
@@ -27,22 +27,22 @@
     "redact",
     "ai agent security",
     "credentials",
-    "codex",
     "password",
-    "agent hooks",
     "privacy",
     "mcp",
     "mcp security",
-    "mcp config",
     "copilot",
     "chatgpt",
     "claude",
     "cursor",
-    "windsurf",
     "pii",
     "personal data",
     "dlp",
-    "data loss prevention"
+    "data loss prevention",
+    "hide",
+    "screen share",
+    "streaming",
+    "cloak"
   ],
   "homepage": "https://963239327.github.io/craftleaf-studio/extensions/pasteshield/",
   "repository": {
@@ -123,6 +123,10 @@
       {
         "command": "pasteshield.clearSessionVault",
         "title": "PasteShield: Clear Session Vault"
+      },
+      {
+        "command": "pasteshield.toggleHideOnScreen",
+        "title": "PasteShield: Toggle Hide Secrets on Screen"
       },
       {
         "command": "pasteshield.showMenu",
@@ -282,6 +286,16 @@
           "type": "boolean",
           "default": false,
           "description": "Also redact phone numbers (+CC international and US (NNN) NNN-NNNN) into <PHONE_N>. A .pasteshield.json \"redactPhones\" value wins."
+        },
+        "pasteshield.hideOnScreen.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Draw secret values as dots in .env* and credential files (.npmrc, .pypirc, credentials, *.tfvars, secrets*.yaml/yml/json, appsettings*.json, docker-compose*.yml) while you stream or share your screen. Local only; the file is not changed. Not covered: the Search view, diff and Source Control editors, hovers, the Find widget, Outline and breadcrumbs, sticky scroll, the minimap, inline AI suggestions, the terminal, and an editor drawn before PasteShield starts when the window opens."
+        },
+        "pasteshield.hideOnScreen.allFiles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also hide detected secret values on screen in every other file, not only .env and credential files. Off by default."
         },
         "pasteshield.showNotificationSummary": {
           "type": "boolean",

@@ -19,6 +19,7 @@ function Range(start, end) {
 /** A text editor over a string; positions are plain offsets. */
 function createEditor(text, selection, opts) {
   var doc = {
+    fileName: (opts && opts.fileName) || 'Untitled-1',
     text: text,
     getText: function (range) {
       return range ? doc.text.slice(range.start, range.end) : doc.text;
@@ -29,6 +30,9 @@ function createEditor(text, selection, opts) {
   };
   var editor = {
     document: doc,
+    decorations: null,
+    visibleRanges: (opts && opts.visibleRanges) || [],
+    setDecorations: function (type, ranges) { editor.decorations = ranges; },
     selection: selection ? new Range(selection[0], selection[1]) : new Range(0, 0),
     edit: async function (callback) {
       callback({
@@ -54,6 +58,7 @@ function createVscode(setup) {
   var config = setup.config || {};
   var configListeners = [];
   var docListeners = { open: [], save: [] };
+  var editorListeners = { visible: [], ranges: [], change: [] };
 
   function answer(queue, args) {
     var next = answers[queue].shift();
@@ -112,6 +117,7 @@ function createVscode(setup) {
       this.range = range;
     },
     StatusBarAlignment: { Left: 1, Right: 2 },
+    ThemeColor: function (id) { this.id = id; },
     languages: {
       registerHoverProvider: function (selector, provider) {
         hoverProviders.push(provider);
@@ -121,6 +127,21 @@ function createVscode(setup) {
     pasteProviders: [],
     window: {
       activeTextEditor: setup.editor,
+      visibleTextEditors: setup.visibleEditors || [],
+      decorationTypes: [],
+      createTextEditorDecorationType: function (options) {
+        var type = { options: options, dispose: function () {} };
+        vscode.window.decorationTypes.push(type);
+        return type;
+      },
+      onDidChangeVisibleTextEditors: function (listener) {
+        editorListeners.visible.push(listener);
+        return { visible: true };
+      },
+      onDidChangeTextEditorVisibleRanges: function (listener) {
+        editorListeners.ranges.push(listener);
+        return { ranges: true };
+      },
       statusBar: null,
       createStatusBarItem: function () {
         var item = { visible: false, show: function () { item.visible = true; } };
@@ -168,6 +189,10 @@ function createVscode(setup) {
         configListeners.push(listener);
         return { config: true };
       },
+      onDidChangeTextDocument: function (listener) {
+        editorListeners.change.push(listener);
+        return { change: true };
+      },
       onDidOpenTextDocument: function (listener) {
         docListeners.open.push(listener);
         return { open: true };
@@ -195,12 +220,16 @@ function createVscode(setup) {
   vscode.fireDocument = function (kind, doc) {
     return Promise.all(docListeners[kind].map(function (listener) { return listener(doc); }));
   };
+  /** Tells the extension the visible editors changed ('visible'), an editor scrolled ('ranges') or a document was edited ('change'). */
+  vscode.fireEditor = function (kind, arg) {
+    editorListeners[kind].forEach(function (listener) { listener(arg); });
+  };
   vscode.configUpdates = [];
   /** Sets a setting the way the Settings editor does and tells the listeners. */
   vscode.changeConfig = function (fullKey, value) {
     if (arguments.length > 1) config[fullKey.replace(/^pasteshield\./, '')] = value;
     configListeners.forEach(function (listener) {
-      listener({ affectsConfiguration: function (name) { return name === fullKey; } });
+      listener({ affectsConfiguration: function (name) { return name === fullKey || fullKey.indexOf(name + '.') === 0; } });
     });
   };
   // The paste API of VS Code 1.97+, only when a test asks for it (Cursor and older hosts lack it).

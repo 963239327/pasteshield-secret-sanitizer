@@ -68,7 +68,7 @@ async function vaultSecret(app) {
 
 test('activate registers every command, the hover provider and a status bar item', async function () {
   var app = await start();
-  assert.equal(app.context.subscriptions.length, 21);
+  assert.equal(app.context.subscriptions.length, 28);
   assert.match(app.vscode.window.statusBar.text, /^\$\(shield\) PasteShield$/);
   assert.match(app.vscode.window.statusBar.tooltip, /Free Tier/);
   assert.equal(app.vscode.window.statusBar.visible, true);
@@ -340,7 +340,7 @@ test('sanitize clipboard: works without an editor, and restore brings the origin
 
 test('paste sanitized: offered where the paste API exists, only for text with secrets (#17)', async function () {
   var app = await start({ pasteApi: true });
-  assert.equal(app.context.subscriptions.length, 22);
+  assert.equal(app.context.subscriptions.length, 29);
   var reg = app.vscode.pasteProviders[0];
   assert.deepEqual(reg.metadata.pasteMimeTypes, ['text/plain']);
   assert.equal(reg.metadata.providedPasteEditKinds[0].value, 'text.pasteshield.sanitized');
@@ -1202,7 +1202,7 @@ test('clear vault and the status bar menu', async function () {
   });
   await app.vscode.run('pasteshield.showMenu');
   var freeMenu = app.vscode.shown.picks.pop();
-  assert.equal(freeMenu.items.length, 13);
+  assert.equal(freeMenu.items.length, 14);
   assert.equal(freeMenu.items[7].cmd, 'pasteshield.checkMcpConfigs');
   assert.equal(freeMenu.items[8].cmd, 'pasteshield.protectAgents');
   assert.equal(freeMenu.items[0].cmd, 'pasteshield.sanitizeClipboard');
@@ -1220,7 +1220,7 @@ test('clear vault and the status bar menu', async function () {
   pro.vscode.answers.pick.push(undefined);
   await pro.vscode.run('pasteshield.showMenu');
   var proMenu = pro.vscode.shown.picks.pop();
-  assert.equal(proMenu.items.length, 12);
+  assert.equal(proMenu.items.length, 13);
   assert.match(proMenu.items[10].label, /Manage \/ Change Pro License Key/);
   assert.match(proMenu.options.placeHolder, /^PasteShield \(Pro\)/);
 });

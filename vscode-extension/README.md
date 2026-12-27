@@ -81,10 +81,19 @@ The hooks need Node.js 16 or later. They are the same as `pasteshield hook insta
 | `PasteShield: Scan Workspace / Git Diff for Secret Leaks` | Command Palette | Command Palette | Free preview · **Pro** report |
 | `PasteShield: Check MCP Configs for Exposed Keys` | Command Palette / shield menu | Command Palette / shield menu | Free |
 | `PasteShield: Protect AI Coding Agents` (installs or removes the agent hooks for Claude Code, Codex, Cursor, Copilot CLI, Gemini CLI and OpenCode) | Command Palette / shield menu | Command Palette / shield menu | Free |
+| `PasteShield: Toggle Hide Secrets on Screen` (also in the shield menu) | Command Palette / shield menu | Command Palette / shield menu | Free |
 | `PasteShield: Activate Pro License Key` | Command Palette | Command Palette | **Pro** |
 | `PasteShield: Protect AI Chats in Your Browser` (opens the free browser extension's store page; also the last Get Started step) | Command Palette | Command Palette | Free |
 
 **`@pasteshield` in Copilot Chat** (VS Code 1.90+ with GitHub Copilot; Free): ask `@pasteshield why does this fail? #file:.env` and your question, attached files, selections and earlier turns go to the model you picked with secrets replaced by placeholders (`<OPENAI_KEY_1>`). The reply streams back with your real values already restored, so no copy, paste or Restore step; **Copy reply with placeholders** under it gives the shareable version. `/fix` asks for corrected code (Apply writes your real values), `/scan` lists the secrets found, masked, without calling a model; `pasteshield.chat.restoreReplies` keeps placeholders in the chat view instead. Editors without VS Code's chat API (Cursor, Windsurf) use the commands above or the MCP server.
+
+---
+
+## Hide Secrets on Screen (Free)
+
+Streaming, recording a demo or sharing your screen? When a `.env*`, `.npmrc`, `.pypirc`, `credentials`, `*.tfvars`, `secrets*.yaml`/`.json`, `appsettings*.json` or `docker-compose*.yml` file is open, PasteShield draws each secret value as `••••••••` in the editor, using the same 14 detectors as copy and paste masking, so a database URL, a PEM key or a token in YAML is hidden too, not just `KEY=value` lines. Your file is not changed. Turn it off with **PasteShield: Toggle Hide Secrets on Screen** or the `pasteshield.hideOnScreen.enabled` setting; `pasteshield.hideOnScreen.allFiles` also covers every other file.
+
+**What it does not cover:** VS Code shows file text in places an extension cannot paint over. Before you share your screen, close or avoid the Search view, diff and Source Control views, hovers, the Find widget, Outline and breadcrumbs, sticky scroll, the minimap, inline AI suggestions and the terminal. A file can also show for a moment before PasteShield starts after VS Code opens.
 
 ---
 

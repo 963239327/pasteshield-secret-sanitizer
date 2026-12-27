@@ -30,7 +30,8 @@ export const MCPB_FILES = ['package.json', 'sanitizer-core.js', 'LICENSE', 'READ
   'bin/editor-recommendation.js'];
 export const VSIX_FILES = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'icon.png', 'extension.js',
   'walkthrough/mask.md', 'walkthrough/restore.md', 'walkthrough/scan.md', 'walkthrough/chat.md',
-  'walkthrough/browser.md', 'walkthrough/mcp.md', 'walkthrough/agents.md', 'mcp-config.js', 'agent-hooks.js'];
+  'walkthrough/browser.md', 'walkthrough/mcp.md', 'walkthrough/agents.md', 'mcp-config.js', 'agent-hooks.js',
+  'screen-mask.js'];
 const SEMVER = '(\\d+\\.\\d+\\.\\d+)';
 
 export const vsixName = (version) => `pasteshield-ai-secret-sanitizer-${version}.vsix`;
