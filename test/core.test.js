@@ -1640,6 +1640,29 @@ test('Redis server, config, sentinel and ACL passwords are redacted and restored
   assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
 });
 
+test('secret constants given as call arguments, compound assignments and Dockerfile ENV are redacted (#154)', function () {
+  var secrets = [
+    "define( 'DB_PASSWORD', 'Winter2026!WpConf' );", 'define("DB_PASSWORD", "Winter2026!WpDq");',
+    "define('SMTP_PASS', 'Winter2026!WpSmtp'); define('AUTH_KEY', 'k9#Qz!x 7v@Lm2');",
+    "os.environ.setdefault('DB_PASSWORD', 'Winter2026!PySet')", "config.set('db.password', 'Winter2026!CfgSet')",
+    "ENV.fetch('API_KEY', 'Winter2026!RbFetch')", "process.env.DB_PASSWORD ??= 'Winter2026!Nullish';",
+    'settings.api_token ||= "Winter2026!OrEq"', 'ENV ADMIN_PASSWORD Winter2026!DockerEnv', 'ENV ADMIN_PASSWORD=Winter2026!DockerEq',
+    'db_password ??= Winter2026!Bare'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 12);
+  assert.doesNotMatch(res.sanitizedText, /Winter2026|k9#Qz/);
+  assert.match(res.sanitizedText, /^define\( 'DB_PASSWORD', '<ENV_SECRET_\d+>' \);$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var code = [
+    "define('DB_PASSWORD', getenv('DB_PASSWORD'));", "define('WP_DEBUG', true);", "define('NONCE_SALT', 'put your unique phrase here');",
+    "t('password', 'Enter your password')", "form.field('password', 'password')", "define('DB_NAME', 'wordpress_db');",
+    'ENV APP_HOME /srv/app', 'ENV DB_PASSWORD $DB_PASSWORD', 'secret_key ??= secret_key'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(code).sanitizedText, code);
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

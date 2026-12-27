@@ -261,7 +261,7 @@
     while (unclosed > 0 && val.charAt(end - 1) === ')') { end--; unclosed--; }
     val = val.slice(0, end);
     if (CODE_CALL_RE.test(val) || CODE_MEMBER_RE.test(val)) return true;
-    var key = assignmentPrefix.replace(/[ \t]*[=:][ \t]*$/, '').split(/[.:>-]/).pop();
+    var key = assignmentPrefix.replace(/[ \t]*(?:\?\?|\|\|)?[=:][ \t]*$/, '').split(/[.:>-]/).pop();
     // a CLI subcommand such as `eas secret:create` (#53)
     if (/^secrets?:$/.test(assignmentPrefix) && /^[a-z]+$/.test(val)) return true;
     return key.toLowerCase() === val.toLowerCase();
@@ -375,8 +375,14 @@
   // `aws configure set`, and setProperty / Setenv / putenv("name", "value") calls. The name is checked in the callback.
   var SECRET_ARGUMENT_RES = [
     /((?:^|[\s;&|(])(?:set(?:[ \t]+--?[A-Za-z]+)*|setenv|setx|aws[ \t]+configure[ \t]+set)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm,
-    /(\b(?:setProperty|[Ss]etenv|putenv|SetEnvironmentVariable)\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g
+    // any call whose first argument is a quoted secret name and whose next one is a quoted value (#154): PHP
+    // define('DB_PASSWORD', '…'), setdefault, config.set, ENV.fetch, setProperty, Setenv, putenv
+    /(\b[A-Za-z_$][\w$]*\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g,
+    // Dockerfile's legacy `ENV NAME value` (#154)
+    /^([ \t]*ENV[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm
   ];
+  // WordPress keys and salts in wp-config.php (#154)
+  var WP_SALT_NAME_RE = /^(?:SECURE_AUTH|AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)$/;
   // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name; `vault kv put k=@file`
   // reads a file.
   var SECRET_STORE_SET_RE = /(\b(?:(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set|vault[ \t]+kv[ \t]+(?:put|patch))\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
@@ -873,7 +879,11 @@
     });
     SECRET_ARGUMENT_RES.forEach(function (re) {
       text = text.replace(re, function (full, prefix, name, value) {
-        if (!SECRET_NAME_RE.test(name) || !isCliPassword(value) || isSkippableEnvValue(value)) return full;
+        if (!(SECRET_NAME_RE.test(name) || WP_SALT_NAME_RE.test(name)) || !isCliPassword(value) || isSkippableEnvValue(value)) return full;
+        // a call's label or sample text: t('password', 'Enter your password'), 'put your unique phrase here'
+        if (name.toLowerCase() === value.toLowerCase() || (/^[A-Za-z][a-z]*(?: [a-z]+)+$/.test(value) && /\b(?:your|here|password)\b/.test(value))) {
+          return full;
+        }
         // An unquoted lower-case word is prose ("set API_KEY before running"), not a secret
         if (/^[a-z]+$/.test(value) && !/["']$/.test(prefix)) return full;
         return prefix + recordMatch('ENV_SECRET', value);
@@ -991,10 +1001,10 @@
 
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
-    // 11a. Quoted secret assignments
+    // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154)
     // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
     // fails once instead of retrying every secret word inside it (#52).
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
+    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
@@ -1005,7 +1015,7 @@
     // 11b. Unquoted .env / YAML / INI secret assignments
     // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
     // ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*[=:]))[A-Za-z0-9_.-]*[ \t]*(?:=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
