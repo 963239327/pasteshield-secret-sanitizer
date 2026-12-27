@@ -393,6 +393,10 @@
     // Dockerfile's legacy `ENV NAME value` (#154)
     /^([ \t]*ENV[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm
   ];
+  // YAML (#156): a key whose value is a block scalar, and tags whose value names a secret stored elsewhere
+  // (Home Assistant !secret, CloudFormation !Ref)
+  var YAML_BLOCK_KEY_RE = /^([ \t]*(?:-[ \t]+)?)(["']?)([A-Za-z0-9_.-]+)\2[ \t]*:[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*[|>][-+0-9]{0,2}[ \t]*(?:#.*)?\r?$/;
+  var YAML_REFERENCE_TAG_RE = /:[ \t]*!(?:secret|env_var|include|Ref|GetAtt|ImportValue)[ \t]+[^\s]+$/;
   // WordPress keys and salts in wp-config.php (#154)
   var WP_SALT_NAME_RE = /^(?:SECURE_AUTH|AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)$/;
   // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name; `vault kv put k=@file`
@@ -1023,7 +1027,7 @@
     // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154)
     // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
     // fails once instead of retrying every secret word inside it (#52).
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*)(["'])([^"'\r\n]{6,})\2/gi;
+    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
@@ -1034,11 +1038,34 @@
     // 11b. Unquoted .env / YAML / INI secret assignments
     // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
     // ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
+      // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)
+      if (/:[ \t]*$/.test(assignmentPrefix) && /^[&*]/.test(secretVal)) return full;
+      if (YAML_REFERENCE_TAG_RE.test(assignmentPrefix + secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
     });
+
+    // 11b'. A YAML secret written as a block scalar (`password: |`, `api_token: >-`, #156): every following line
+    // indented deeper than the key is part of the value and is masked on its own, so the layout stays.
+    if (/:[ \t]*(?:[&!][^\s]*[ \t]+)*[|>]/.test(text)) {
+      var yamlLines = text.split('\n');
+      for (var li = 0; li < yamlLines.length; li++) {
+        var keyLine = YAML_BLOCK_KEY_RE.exec(yamlLines[li]);
+        if (!keyLine || !SECRET_NAME_RE.test(keyLine[3])) continue;
+        while (li + 1 < yamlLines.length) {
+          var blockLine = yamlLines[li + 1];
+          var indent = /^[ \t]*/.exec(blockLine)[0].length;
+          var content = blockLine.slice(indent).replace(/\r$/, '');
+          if (content && indent <= keyLine[1].length) break;
+          li++;
+          if (!content || isSkippableEnvValue(content)) continue;
+          yamlLines[li] = blockLine.slice(0, indent) + recordMatch('ENV_SECRET', content) + blockLine.slice(indent + content.length);
+        }
+      }
+      text = yamlLines.join('\n');
+    }
 
     // 11c. URL query parameters (?api_key=...&q=1): the value stops at '&', so the rest of the query is kept.
     var queryParamRe = /([?&][A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|TOKEN|SIG|SIGNATURE)=)([^&#\s"'<>]{6,})/gi;

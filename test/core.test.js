@@ -1692,6 +1692,27 @@ test('SQL statements that set a password are redacted and restored; hashes, NULL
   });
 });
 
+test('YAML secrets behind an anchor, a tag or a block scalar are redacted; anchors, aliases and tags stay (#156)', function () {
+  var secrets = [
+    'x-db-password: &db_password Tr0ub4dor-Horse80', 'services:', '  db:', '    environment:', '      POSTGRES_PASSWORD: *db_password',
+    'smtp_password: &smtp Tr0ub4dor-Horse81', 'password: &pw "Tr0ub4dor-Horse82"', 'password: !!str Tr0ub4dor-Horse83',
+    'password: |', '  Tr0ub4dor-Horse84', 'api_token: >- # rotated', '  Tr0ub4dor-Horse85', 'stringData:',
+    '  - client_secret: |2+\r', '      Tr0ub4dor-Horse86\r', '\r', '      Tr0ub4dor-Horse87\r', '    password: |',
+    '      Tr0ub4dor-Horse88', '      $FALLBACK', '    name: app', 'notes: |', '  Tr0ub4dor-not-a-secret'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 9);
+  assert.doesNotMatch(res.sanitizedText, /Horse8/);
+  assert.match(res.sanitizedText, /^x-db-password: &db_password <ENV_SECRET_\d+>$/m);
+  assert.match(res.sanitizedText, /^password: !!str <ENV_SECRET_\d+>\npassword: \|\n  <ENV_SECRET_\d+>\napi_token: >- # rotated\n/m);
+  assert.match(res.sanitizedText, /POSTGRES_PASSWORD: \*db_password\n/);
+  assert.match(res.sanitizedText, /\$FALLBACK\n    name: app\nnotes: \|\n  Tr0ub4dor-not-a-secret$/);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = ['password: !secret wifi_password', 'db_password: !Ref DbPasswordParam', 'token: |', 'password: &pw', 'max_tokens: |', '  1000 tokens'].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();
