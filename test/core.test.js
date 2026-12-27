@@ -1726,6 +1726,40 @@ test('YAML secrets behind an anchor, a tag or a block scalar are redacted; ancho
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
 });
 
+test('PowerShell and Windows command-line passwords are redacted and restored; variables and prompts stay (#159)', function () {
+  var secrets = [
+    '$pw = ConvertTo-SecureString "Tr0ub4dor-Horse81" -AsPlainText -Force',
+    "$pw = ConvertTo-SecureString -String 'Tr0ub4dor-Horse82' -AsPlainText -Force",
+    '$cred = New-Object System.Management.Automation.PSCredential("admin", (ConvertTo-SecureString "Tr0ub4dor-Horse83" -AsPlainText -Force))',
+    'New-LocalUser -Name svc -Password (ConvertTo-SecureString "Tr0ub4dor-Horse84" -AsPlainText -Force)',
+    '$s = convertto-securestring -AsPlainText -Force -String "Tr0ub4dor-Horse85"',
+    'Invoke-Sqlcmd -ServerInstance db -Username sa -Password "Tr0ub4dor-Horse86" -Query "select 1"',
+    'Connect-Thing -User a -Password Tr0ub4dor-Horse87', 'Publish-Module -Name X -NuGetApiKey:oy2Horse88abc',
+    'cmdkey /generic:fs01 /user:svc /pass:Tr0ub4dor-Horse89', 'psexec \\\\host -u admin -p Tr0ub4dor-Horse90 cmd',
+    'PsExec64.exe \\\\host -p "Tr0ub4dor-Horse91" cmd', 'rabbitmqctl add_user app Tr0ub4dor-Horse92',
+    'rabbitmqctl -n rabbit@h change_password "admin" Tr0ub4dor-Horse93'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.CLI_PASSWORD, 13);
+  assert.doesNotMatch(res.sanitizedText, /Horse/);
+  assert.match(res.sanitizedText, /^\$pw = ConvertTo-SecureString "<CLI_PASSWORD_\d+>" -AsPlainText -Force$/m);
+  assert.match(res.sanitizedText, /^cmdkey \/generic:fs01 \/user:svc \/pass:<CLI_PASSWORD_\d+>$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    'Connect-Thing -Password $pw', 'New-LocalUser -Password (Read-Host -AsSecureString)', 'ConvertTo-SecureString $plain -AsPlainText',
+    'ConvertTo-SecureString "Tr0ub4dor-Horse99"', 'psexec \\\\host -u admin -p', 'Pass -Password and -Token to the cmdlet',
+    'rabbitmqctl add_user app', 'cmdkey /list'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['ConvertTo-SecureString '.repeat(30000), 'cmdkey '.repeat(30000), 'psexec '.repeat(30000), 'rabbitmqctl add_user '.repeat(30000),
+    ' -Password'.repeat(30000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('PGP private key blocks and PuTTY .ppk keys are redacted whole and restored (#157)', function () {
   var ppk2 = F.PPK.replace('File-3: ssh-ed25519', 'File-2: ssh-rsa').replace(/\n/g, '\r\n');
   [F.PGP, F.PPK, ppk2].forEach(function (key) {

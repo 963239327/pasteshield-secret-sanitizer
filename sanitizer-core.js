@@ -338,6 +338,14 @@
     // positional word followed only by /options (#56)
     /(\bnet[ \t]+use(?:[ \t]+(?:[A-Za-z]:|\*))?[ \t]+(?:"\\\\[^"\r\n]+"|\\\\[^\s"]+)(?:[ \t]+\/[^\s"]+)*[ \t]+['"]?)([^\s'"\/*][^\s'"]*)(?=['"]?(?:[ \t]+\/[^\s"]+)*[ \t]*(?:[\r\n|;&]|$))/gi,
     /(\bnet[ \t]+user[ \t]+(?:"[^"\r\n]+"|[^\s"\/]+)[ \t]+['"]?)([^\s'"\/*][^\s'"]*)(?=['"]?(?:[ \t]+\/[^\s"]+)*[ \t]*(?:[\r\n|;&]|$))/gi,
+    // PowerShell and Windows admin tools (#159): the string given to `ConvertTo-SecureString … -AsPlainText` (the switch
+    // before or after it), a parameter named for a secret (`-Password "…"`, `-ApiKey:…`; an unquoted lower-case word is
+    // prose), `cmdkey /pass:`, `psexec|paexec -p` and `rabbitmqctl add_user|change_password <user> <password>`
+    /(\bConvertTo-SecureString\b(?=(?:(?!\bConvertTo-SecureString\b)[^\r\n|;)])*?[ \t]-AsPlainText\b)(?:[ \t]+-(?:AsPlainText|Force)\b)*[ \t]+(?:-String[ \t]+)?['"]?)([^\s'"$(][^\s'"]*)/gi,
+    /((?:^|[ \t])-[A-Za-z]*(?:[Pp]assword|[Ss]ecret|[Tt]oken|[Aa]pi[Kk]ey)(?::|[ \t]+)(?:['"]|(?![a-z]+(?![^\s'"]))))([^\s'"$(][^\s'"]*)/gm,
+    /(\bcmdkey\b(?:(?!\bcmdkey\b)[^\r\n|;&])*?[ \t]\/pass:['"]?)([^\s'"]+)/gi,
+    /(\b(?:psexec(?:64)?|paexec)(?:\.exe)?[ \t](?:(?:(?!\b(?:psexec|paexec))[^\r\n|;&])*?[ \t])?-p[ \t]+['"]?)([^\s'"]+)/gi,
+    /(\brabbitmqctl\b(?:(?!\brabbitmqctl\b)[^\r\n|;&])*?[ \t](?:add_user|change_password)[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"]+)[ \t]+['"]?)([^\s'"]+)/g,
     // expect/Tcl: `send [--] "value"` answering a prompt that asks for a password or passphrase, after `;`, `{` or a
     // newline; the value stops before an escaped \r or \n (#57)
     whenPresent('send', /((?:"[^"\r\n]*?(?:ass(?:word|wd|phrase)|ASS(?:WORD|WD|PHRASE))[^"\r\n]*"|\{[^{}\r\n]*?(?:ass(?:word|wd|phrase)|ASS(?:WORD|WD|PHRASE))[^{}\r\n]*\})[ \t]*(?:[;{][ \t]*|\r?\n[ \t]*)+(?:exp_)?send(?:[ \t]+--)?[ \t]+["{])((?:[^"{}\\\s]|\\(?![rn]).)(?:[^"{}\\\r\n]|\\(?![rn]).)*)/g),
