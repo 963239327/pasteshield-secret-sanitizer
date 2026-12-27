@@ -1742,6 +1742,39 @@ test('PGP private key blocks and PuTTY .ppk keys are redacted whole and restored
   assert.equal(Core.createVault().sanitize(notPutty).sanitizedText, notPutty);
 });
 
+test('secret-named keys with no = or : before a quoted value, Make ?= / := / += and Apache SetEnv are redacted (#158)', function () {
+  var secrets = [
+    'signingConfigs {', '    release {', '        storeFile file("release.jks")', '        storePassword "Tr0ub4dor-Horse81"',
+    '        keyAlias "upload"', "        keyPassword 'Tr0ub4dor-Horse82'", '    }', '}', 'storePassword("Tr0ub4dor-Horse83")',
+    'credentials {', '    username "deploy"', '    password "Tr0ub4dor-Horse84"', '}',
+    'proxy_set_header X-Api-Key "Tr0ub4dor-Horse85";', 'SetEnv DB_PASSWORD Tr0ub4dor-Horse86', 'set :password, "Tr0ub4dor-Horse87"',
+    'DB_PASSWORD ?= Tr0ub4dor-Horse88', 'API_TOKEN := Tr0ub4dor-Horse89', 'SECRET_KEY += Tr0ub4dor-Horse90',
+    'API_TOKEN := "Tr0ub4dor-Horse91"', 'password := "Tr0ub4dor-Horse92"', 'client.setPassword("Tr0ub4dor-Horse93")'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 13);
+  assert.doesNotMatch(res.sanitizedText, /Horse/);
+  assert.match(res.sanitizedText, /^ {8}storePassword "<ENV_SECRET_\d+>"$/m);
+  assert.match(res.sanitizedText, /^storePassword\("<ENV_SECRET_\d+>"\)$/m);
+  assert.match(res.sanitizedText, /^set :password, "<ENV_SECRET_\d+>"$/m);
+  assert.match(res.sanitizedText, /^API_TOKEN := <ENV_SECRET_\d+>$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    '// password "is required"', 'token ?= $(shell cat .token)', 'keyAlias "upload"', 'storePassword "android"',
+    'f.label :password, "Password confirmation"', 'getPassword("admin-user")', 'config.GetSecret("prod-db-creds")',
+    'GET_TOKEN "scope-read"', 'assert_equal token, "abcdefgh1"', 'curl -u me:$PASSWORD "mydb_name1"', 'apiKey := *flagKey',
+    'token := &cfg.Token1', 'password := r.FormValue("password")', 'storePassword System.getenv("KS_PASS")',
+    "CREATE USER 'h'@'%' IDENTIFIED BY PASSWORD '*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9';", 'SetEnv APP_ENV production'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['storePassword '.repeat(30000), 'a'.repeat(200000), 'x.'.repeat(100000), ':password, '.repeat(30000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

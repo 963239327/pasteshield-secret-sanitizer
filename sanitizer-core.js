@@ -261,7 +261,7 @@
     while (unclosed > 0 && val.charAt(end - 1) === ')') { end--; unclosed--; }
     val = val.slice(0, end);
     if (CODE_CALL_RE.test(val) || CODE_MEMBER_RE.test(val)) return true;
-    var key = assignmentPrefix.replace(/[ \t]*(?:\?\?|\|\|)?[=:][ \t]*$/, '').split(/[.:>-]/).pop();
+    var key = assignmentPrefix.replace(/[ \t]*(?:\?\?|\|\||[?:+])?[=:][ \t]*$/, '').split(/[.:>-]/).pop();
     // a CLI subcommand such as `eas secret:create` (#53)
     if (/^secrets?:$/.test(assignmentPrefix) && /^[a-z]+$/.test(val)) return true;
     return key.toLowerCase() === val.toLowerCase();
@@ -390,9 +390,16 @@
     // any call whose first argument is a quoted secret name and whose next one is a quoted value (#154): PHP
     // define('DB_PASSWORD', '…'), setdefault, config.set, ENV.fetch, setProperty, Setenv, putenv
     /(\b[A-Za-z_$][\w$]*\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g,
-    // Dockerfile's legacy `ENV NAME value` (#154)
-    /^([ \t]*ENV[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm
+    // Dockerfile's legacy `ENV NAME value` (#154) and Apache `SetEnv NAME value` (#158)
+    /^([ \t]*(?:ENV|SetEnv)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm
   ];
+  // A secret-named key, then whitespace, '(' or (after a Ruby symbol) ',' and a quoted value (#158). The key run
+  // starts after a non-key character (not a $VAR) and must reach a quote first, so a long run is scanned once; a
+  // getter's argument names a secret.
+  var SPACED_SECRET_RE = new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]*(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|' +
+    'PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|TOKEN|(?<![A-Za-z])PASS))' +
+    '([ \\t]*\\([ \\t]*|[ \\t]*,[ \\t]*|[ \\t]+))(["\'])([^"\'\\r\\n]{6,})\\4', 'gi');
+  var SECRET_GETTER_RE = /^(?:get|read|load|fetch|find|has|is|check|validate|verify|lookup|require|resolve|delete|remove|show|print|log)(?:[-_A-Z0-9]|$)/;
   // YAML (#156): a key whose value is a block scalar, and tags whose value names a secret stored elsewhere
   // (Home Assistant !secret, CloudFormation !Ref)
   var YAML_BLOCK_KEY_RE = /^([ \t]*(?:-[ \t]+)?)(["']?)([A-Za-z0-9_.-]+)\2[ \t]*:[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*[|>][-+0-9]{0,2}[ \t]*(?:#.*)?\r?$/;
@@ -1032,10 +1039,10 @@
 
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
-    // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154)
+    // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154) and Make / Go `?=` / `:=` (#158)
     // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
     // fails once instead of retrying every secret word inside it (#52).
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
+    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\||\?)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|[?:]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
@@ -1043,16 +1050,32 @@
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
     });
 
-    // 11b. Unquoted .env / YAML / INI secret assignments
+    // 11b. Unquoted .env / YAML / INI secret assignments, also Make's `?=`, `:=` and `+=` (#158)
     // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
     // ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\|)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\|)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\|)?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\||[?+])?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|[?:+]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)
       if (/:[ \t]*$/.test(assignmentPrefix) && /^[&*]/.test(secretVal)) return full;
       if (YAML_REFERENCE_TAG_RE.test(assignmentPrefix + secretVal)) return full;
+      // Go: `token := &cfg` / `*flagToken` take an address or dereference a pointer (#158)
+      if (/:=[ \t]*$/.test(assignmentPrefix) && /^[&*]/.test(secretVal)) return full;
       return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
+    });
+
+    // 11a'. A quoted value given to a secret-named key with no '=' or ':' (#158): Groovy/Gradle
+    // `storePassword "…"` and `storePassword("…")`, nginx `proxy_set_header X-Api-Key "…";`, Capistrano
+    // `set :password, "…"`. Only a quoted value on the same line counts.
+    text = text.replace(SPACED_SECRET_RE, function (full, prefix, key, separator, quoteChar, secretVal) {
+      // letters and spaces only is a label or prose (`f.label :password, "Password"`, `password "is required"`)
+      // and SQL `IDENTIFIED BY PASSWORD '*<hash>'` names a stored MySQL hash (#155)
+      if (isSkippableEnvValue(secretVal) || /^[A-Za-z][A-Za-z' ]*[.!?:]?$/.test(secretVal) || /^\*[0-9A-F]{40}$/i.test(secretVal)) return full;
+      if (separator.indexOf(',') >= 0 && key.charAt(0) !== ':') return full;
+      var name = key.split('.').pop();
+      if (/^[A-Z0-9_-]+$/.test(name)) name = name.toLowerCase();
+      if (SECRET_GETTER_RE.test(name.charAt(0).toLowerCase() + name.slice(1))) return full;
+      return prefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
     });
 
     // 11b'. A YAML secret written as a block scalar (`password: |`, `api_token: >-`, #156): every following line
