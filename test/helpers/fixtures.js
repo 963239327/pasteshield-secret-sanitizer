@@ -44,6 +44,10 @@ var PROVIDER_TOKENS = {
 module.exports = {
   PROVIDER_TOKENS: PROVIDER_TOKENS,
   PEM: join('-----BEGIN ', 'RSA PRIVATE KEY-----\n', 'TESTONLYKEYMATERIAL\n', 'NOTAREALKEY\n', '-----END ', 'RSA PRIVATE KEY-----'),
+  PGP: join('-----BEGIN PGP ', 'PRIVATE KEY BLOCK-----\n\n', rep('TESTONLYpgpKEY+/', 64), '\n', rep('NOTAREALkey0123/', 64), '\n=AbCd\n',
+    '-----END PGP ', 'PRIVATE KEY BLOCK-----'),
+  PPK: join('PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nComment: deploy\nPublic-Lines: 2\n', rep('AAAAC3NzaC1lZDI1', 64), '\n',
+    rep('TESTONLYpublic', 20), '\nPrivate-Lines: 1\n', rep('TESTONLYprivKEY0', 48), '\nPrivate-MAC: ', rep(HEX, 64)),
   AZURE_STORAGE: join('DefaultEndpointsProtocol=https;', 'AccountName=testonlyacct;', 'AccountKey=', 'TESTONLYkey0123456789==', ';EndpointSuffix=core.windows.net'),
   AZURE_SERVICE_BUS: join('Endpoint=sb://testonly.servicebus.windows.net/;', 'SharedAccessKeyName=RootManageSharedAccessKey;', 'SharedAccessKey=', 'TESTONLYkey012345='),
   AZURE_COSMOS: join('AccountEndpoint=https://testonly.documents.azure.com:443/;', 'AccountKey=', 'TESTONLYkey0123456789==;'),

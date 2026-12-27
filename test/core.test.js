@@ -1316,6 +1316,19 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.deepEqual(report.findings.map(function (f) { return [f.line, f.category, f.maskedPreview]; }), [[3, 'ENV_SECRET', '••••••••']]);
   });
 
+  test('the audit report finds every multi-line private key once at its first added line (#157)', async function () {
+    var vault = await proVault();
+    var plus = function (block) { return block.split('\n').map(function (l) { return '+' + l; }); };
+    var diff = ['+++ b/keys.txt', '-API_SECRET=removedValue1'].concat(plus(F.PGP), '+API_SECRET=addedValue22', plus(F.PGP), plus(F.PPK)).join('\n');
+    var report = vault.buildSecretAuditReport([{ path: 'git-diff', content: diff }], { diffAddedOnly: true });
+    var pgpLines = F.PGP.split('\n').length;
+    assert.deepEqual(report.findings.map(function (f) { return [f.line, f.placeholder]; }), [
+      [3, '<PRIVATE_KEY_BLOCK_1>'], [3 + pgpLines, '<ENV_SECRET_1>'], [4 + pgpLines, '<PRIVATE_KEY_BLOCK_1>'],
+      [4 + 2 * pgpLines + F.PPK.split('\n').indexOf('Private-Lines: 1'), '<PRIVATE_KEY_BLOCK_2>']
+    ]);
+    assert.doesNotMatch(report.markdown, /pgpKEY|privKEY/);
+  });
+
   test('reports file lines for diff scan targets (#7)', async function () {
     var vault = await proVault();
     var targets = Core.diffToScanTargets(['+++ b/src/app.js', '@@ -3,0 +4 @@', '+owner new@example.org'].join('\n'));
@@ -1711,6 +1724,22 @@ test('YAML secrets behind an anchor, a tag or a block scalar are redacted; ancho
   assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
   var kept = ['password: !secret wifi_password', 'db_password: !Ref DbPasswordParam', 'token: |', 'password: &pw', 'max_tokens: |', '  1000 tokens'].join('\n');
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+});
+
+test('PGP private key blocks and PuTTY .ppk keys are redacted whole and restored (#157)', function () {
+  var ppk2 = F.PPK.replace('File-3: ssh-ed25519', 'File-2: ssh-rsa').replace(/\n/g, '\r\n');
+  [F.PGP, F.PPK, ppk2].forEach(function (key) {
+    var vault = Core.createVault();
+    var res = vault.sanitize('key:\n' + key + '\nend');
+    assert.equal(res.countsByCategory.PRIVATE_KEY_BLOCK, 1);
+    assert.doesNotMatch(res.sanitizedText, /pgpKEY|privKEY|Private-MAC/);
+    assert.equal(vault.restore(res.sanitizedText).restoredText, 'key:\n' + key + '\nend');
+  });
+  var ppk = Core.createVault().sanitize(F.PPK);
+  assert.match(ppk.sanitizedText, /^PuTTY-User-Key-File-3: ssh-ed25519\n[\s\S]*Public-Lines: 2\n[\s\S]*TESTONLYpublic\w*\n<PRIVATE_KEY_BLOCK_1>$/);
+  assert.equal(Core.maskSecretPreview(F.PPK.slice(F.PPK.indexOf('Private-Lines'))), 'Private-Lines: 1 … [REDACTED BLOCK]');
+  var notPutty = 'Private-Lines: 1\nQUJDREVGR0hJSktMTU5P\n';
+  assert.equal(Core.createVault().sanitize(notPutty).sanitizedText, notPutty);
 });
 
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {

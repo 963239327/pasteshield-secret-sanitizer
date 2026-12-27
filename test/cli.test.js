@@ -9,6 +9,7 @@ var fs = require('node:fs');
 var path = require('node:path');
 
 var h = require('./helpers/harness');
+var F = require('./helpers/fixtures');
 var gumroadFake = require('./helpers/fake-gumroad');
 var PasteShieldCore = require('../sanitizer-core');
 
@@ -172,6 +173,17 @@ test('scan without paths scans the working directory and exits 2 on findings', f
   var res = h.runCli(['scan'], { cwd: dir });
   assert.equal(res.status, 2);
   assert.ok(res.stdout.includes('  [MEDIUM] owners.txt:1  EMAIL -> <EMAIL_1> (de••••••••io)'));
+});
+
+test('scan reports PGP and PuTTY private keys and exits 2 (#157)', function () {
+  var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'keys-')), { 'pgp.asc': 'owner devops@example-corp.io\n' + F.PGP + '\n', 'deploy.ppk': F.PPK + '\n' });
+  var res = h.runCli(['scan', path.join(dir, 'pgp.asc'), path.join(dir, 'deploy.ppk')]);
+  assert.equal(res.status, 2);
+  assert.match(res.stdout, /pgp\.asc:1 +EMAIL -> <EMAIL_1>/);
+  assert.match(res.stdout, /pgp\.asc:2 +PRIVATE_KEY_BLOCK -> <PRIVATE_KEY_BLOCK_\d+> \(-----BEGIN PGP PRIVATE … \[REDACTED BLOCK\]\)/);
+  assert.match(res.stdout, /FOUND 3 potential/);
+  assert.match(res.stdout, /deploy\.ppk:\d+ +PRIVATE_KEY_BLOCK -> <PRIVATE_KEY_BLOCK_\d+> \(Private-Lines: 1 … \[REDACTED BLOCK\]\)/);
+  assert.doesNotMatch(res.stdout, /privKEY|pgpKEY/);
 });
 
 test('pre-commit outside a git checkout passes; pack without a license exits 1', function () {

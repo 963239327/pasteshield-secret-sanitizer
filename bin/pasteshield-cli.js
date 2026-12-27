@@ -542,10 +542,13 @@ async function runScan(opts) {
   for (var i = 0; i < targets.length; i++) {
     var item = targets[i];
     var lines = item.content.split(/\r?\n/);
+    var keyBlocks = scanVault.findKeyBlocks(lines);
     for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
       var rawLine = lines[lineIdx];
-      if (!rawLine || rawLine.length > 4000) continue;
-      var lineRes = scanVault.sanitize(rawLine, {
+      var lineRes;
+      if (keyBlocks.starts[lineIdx]) lineRes = { totalRedactions: 1, placeholdersUsed: keyBlocks.starts[lineIdx] };
+      else if (keyBlocks.covered[lineIdx] || !rawLine || rawLine.length > 4000) continue;
+      else lineRes = scanVault.sanitize(rawLine, {
         redactEmails: opts.redactEmails,
         redactInternalIps: opts.redactInternalIps,
         entropyDetection: opts.entropyDetection,

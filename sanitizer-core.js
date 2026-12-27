@@ -808,11 +808,19 @@
       });
     }
 
-    // 1. Multi-line PEM / OpenSSH / PGP Private Key Blocks
+    // 1. Multi-line PEM / OpenSSH / PGP Private Key Blocks (PGP armor ends in `PRIVATE KEY BLOCK-----`, #157)
     applyWholeMatch(
       'PRIVATE_KEY_BLOCK',
-      /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g
+      /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/g
     );
+    // 1'. PuTTY .ppk keys (#157): from `Private-Lines: N` through the base64 body and its Private-MAC, so the public
+    // half stays readable and a preview shows only the `Private-Lines` label
+    if (text.indexOf('PuTTY-User-Key-File-') !== -1) {
+      applyWholeMatch(
+        'PRIVATE_KEY_BLOCK',
+        /Private-Lines:[ \t]*\d+(?:\r?\n[A-Za-z0-9+\/=]+(?![^\r\n]))+(?:\r?\nPrivate-(?:MAC|Hash):[ \t]*[0-9A-Fa-f]+)?/g
+      );
+    }
 
     // 2. Azure Storage / ServiceBus / Cosmos / IoT / SQL Connection Strings
     applyWholeMatch(
@@ -1287,6 +1295,30 @@
    * [Pro Feature] Scans workspace files or git diff chunks for potential secret leaks
    * and outputs a masked Markdown security audit report (never exposing full raw secrets).
    */
+  /**
+   * Line scanners never see a multi-line private key whole (#157): find key blocks in the joined lines first, so a
+   * scanner reports each block once on its first line and skips the lines it spans.
+   */
+  SessionVault.prototype.findKeyBlocks = function (lines) {
+    var blocks = { starts: {}, covered: {} };
+    var text = lines.join('\n');
+    if (!/PRIVATE KEY|PuTTY-User-Key-File-/.test(text)) return blocks;
+    var probe = new SessionVault();
+    var placeholders = probe.sanitize(text).placeholdersUsed;
+    for (var i = 0; i < placeholders.length; i++) {
+      if (probe.tokenMeta[placeholders[i]].category !== 'PRIVATE_KEY_BLOCK') continue;
+      var value = probe.tokenToSecret[placeholders[i]];
+      var token = this.intern('PRIVATE_KEY_BLOCK', value);
+      for (var at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + value.length)) {
+        var first = text.slice(0, at).split('\n').length - 1;
+        var last = first + value.split('\n').length - 1;
+        (blocks.starts[first] = blocks.starts[first] || []).push(token);
+        for (var line = first; line <= last; line++) blocks.covered[line] = true;
+      }
+    }
+    return blocks;
+  };
+
   SessionVault.prototype.buildSecretAuditReport = function (targets, options) {
     options = options || {};
     if (!this.isPro(options.licenseKey)) {
@@ -1312,19 +1344,21 @@
     for (var i = 0; i < items.length; i++) {
       var item = items[i] || {};
       var filePath = String(item.path || 'unknown');
-      var lines = String(item.content || '').split(/\r?\n/);
       var lineNumbers = Array.isArray(item.lineNumbers) ? item.lineNumbers : null;
-
-      for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-        var rawLine = lines[lineIdx];
-        if (!rawLine || rawLine.length > 4000) continue;
+      var scanLines = String(item.content || '').split(/\r?\n/).map(function (rawLine) {
         // For git diff input, skip removed lines starting with '-' (but not '---') if diffMode === 'addedOnly'
-        if (options.diffAddedOnly && rawLine.charAt(0) === '-' && rawLine.slice(0, 3) !== '---') {
-          continue;
-        }
+        if (options.diffAddedOnly && rawLine.charAt(0) === '-' && rawLine.slice(0, 3) !== '---') return '';
         // ...and read added lines without their '+' marker (but keep '+++' file headers as they are)
-        var scanLine = options.diffAddedOnly && rawLine.charAt(0) === '+' && rawLine.slice(0, 3) !== '+++' ? rawLine.slice(1) : rawLine;
-        var lineRes = scanVault.sanitize(scanLine, options);
+        return options.diffAddedOnly && rawLine.charAt(0) === '+' && rawLine.slice(0, 3) !== '+++' ? rawLine.slice(1) : rawLine;
+      });
+      var keyBlocks = scanVault.findKeyBlocks(scanLines);
+
+      for (var lineIdx = 0; lineIdx < scanLines.length; lineIdx++) {
+        var scanLine = scanLines[lineIdx];
+        var lineRes;
+        if (keyBlocks.starts[lineIdx]) lineRes = { totalRedactions: 1, placeholdersUsed: keyBlocks.starts[lineIdx] };
+        else if (keyBlocks.covered[lineIdx] || !scanLine || scanLine.length > 4000) continue;
+        else lineRes = scanVault.sanitize(scanLine, options);
         if (lineRes.totalRedactions > 0) {
           for (var p = 0; p < lineRes.placeholdersUsed.length; p++) {
             var ph = lineRes.placeholdersUsed[p];

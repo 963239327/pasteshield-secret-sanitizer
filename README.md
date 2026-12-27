@@ -220,7 +220,7 @@ const { restoredText } = vault.restore(`export const key = "${sanitizedText.spli
 | `<HTTP_AUTH_N>` | HTTP credentials under any `Authorization` scheme (`Basic …`, `token …`, `SSWS …`, `Bot …`, `key=…`) & `curl -u user:password` passwords |
 | `<CLI_PASSWORD_N>` | Passwords given on the command line (`mysql -pPASS`, `docker`/`podman`/`helm registry login -p`, `sshpass -p`, `mongosh -p`, `redis-cli -a`, `smbclient -U user%pass`, `az login -p`, `gh secret set --body`, `az keyvault secret set --value`, any command's `--password`/`--token`/`--api-key`/`--client-secret` flag) & `.netrc` `password` entries; `$VAR`, `--password-stdin` and port mappings stay |
 | `<WEBHOOK_URL_N>` | Slack (`hooks.slack.com/services/…`, workflows, triggers), Discord, Microsoft Teams (`*.webhook.office.com`) & Google Chat webhook URLs; the host and path prefix stay readable |
-| `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks |
+| `<PRIVATE_KEY_BLOCK_N>` | Multi-line PEM, RSA, EC, OpenSSH & PGP `BEGIN ... PRIVATE KEY` blocks and PuTTY `.ppk` private lines |
 | `<INTERNAL_IP_N>` | RFC1918 (`10.x`, `172.16-31.x`, `192.168.x`) & Tailscale/CGNAT (`100.64-127.x`) private IPv4s |
 | `<EMAIL_N>` | Internal & customer email addresses |
 | `<CARD_NUMBER_N>`, `<IBAN_N>`, `<SSN_N>` | Payment card numbers, IBANs and US Social Security numbers, each checked by its checksum or number ranges so order ids and timestamps stay readable; turn off with the `pasteshield.redactPersonalData` setting, `--no-personal-data` or `"redactPersonalData": false` in `.pasteshield.json` |
