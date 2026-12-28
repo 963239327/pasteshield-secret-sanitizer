@@ -1809,6 +1809,37 @@ test('secret-named keys with no = or : before a quoted value, Make ?= / := / += 
   });
 });
 
+test('secrets behind a quoted, symbol or subscript key are redacted and restored; reads, comparisons and rules stay (#163)', function () {
+  var secrets = [
+    'os.environ["DB_PASSWORD"] = "Tr0ub4dor-Horse81"', "app.config['SECRET_KEY'] = 'Tr0ub4dor-Horse82'", 'config["api_key"] = "Tr0ub4dor-Horse83"',
+    'process.env["DB_PASSWORD"] = `Tr0ub4dor-Horse84`', 'process.env["DB_PASSWORD"] ??= "Tr0ub4dor-Horse85"', 'ENV["DB_PASSWORD"] ||= "Tr0ub4dor-Horse86"',
+    "$config['password'] = 'Tr0ub4dor-Horse87';", "$db['default'][ 'pass' ] = 'Tr0ub4dor-Horse88';", "'password' => 'Tr0ub4dor-Horse89',",
+    '{"password" => "Tr0ub4dor-Horse90", :api_token => "Tr0ub4dor-Horse91"}', "config[:db][:password] = 'Tr0ub4dor-Horse92'",
+    "$cfg{password} = 'Tr0ub4dor-Horse93';", 'Configuration["Redis:Password"] = @"Tr0ub4dor-Horse94";', 'os.environ["API_TOKEN"] = b"Tr0ub4dor-Horse95"',
+    `'password' => 'Tr0ub4dor\\'"Horse96',`
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 16);
+  assert.doesNotMatch(res.sanitizedText, /Horse/);
+  assert.match(res.sanitizedText, /^os\.environ\["DB_PASSWORD"\] = "<ENV_SECRET_\d+>"$/m);
+  assert.match(res.sanitizedText, /^\{"password" => "<ENV_SECRET_\d+>", :api_token => "<ENV_SECRET_\d+>"\}$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    'x = os.environ["DB_PASSWORD"]', 'if config["password"] == "Tr0ub4dor-Horse81":', "config['password'] === 'Tr0ub4dor-Horse81'",
+    "'password' => $password,", `'password' => "$password",`, "'password' => 'required|min:8',", "'password' => 'nullable|string|confirmed',",
+    "'password' => 'hashed',", 'items.map(password => "Tr0ub4dor-Horse81")', "'max_tokens' => 'unlimited',", ':password => params[:password]',
+    'x["password"] = y["password"]', '"password" => "#{pw_value}"', '$_ENV["DB_PASSWORD"] = "short"'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['["password"]='.repeat(25000), "'password' => ".repeat(20000), '['.repeat(300000), '{ '.repeat(150000), ':password'.repeat(30000), '["' + 'password'.repeat(30000),
+    `'password' => "`.repeat(20000), `["password"] = '\\`.repeat(20000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

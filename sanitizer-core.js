@@ -242,6 +242,7 @@
     if (PLACEHOLDER_EXACT_RE.test(trimmed) || hasExistingPlaceholder(trimmed)) return true;
     if (trimmed.charAt(0) === '$') return true;
     if (/^\{\{.*\}\}$/.test(trimmed) || /^<.*>$/.test(trimmed)) return true;
+    if (/^#\{[^{}]*\}$/.test(trimmed)) return true; // Ruby interpolation (#163)
     if (/^(?:https?:\/\/|\/|\.\/|\.\.\/)/.test(trimmed) && !/:\/\/[^/\s]+:[^/\s]+@/.test(trimmed)) {
       return true;
     }
@@ -408,6 +409,20 @@
     'PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|TOKEN|(?<![A-Za-z])PASS))' +
     '([ \\t]*\\([ \\t]*|[ \\t]*,[ \\t]*|[ \\t]+))(["\'])([^"\'\\r\\n]{6,})\\4', 'gi');
   var SECRET_GETTER_RE = /^(?:get|read|load|fetch|find|has|is|check|validate|verify|lookup|require|resolve|delete|remove|show|print|log)(?:[-_A-Z0-9]|$)/;
+  // A quoted, Ruby symbol or subscript key (#163): `os.environ["DB_PASSWORD"] = "…"`, `$config['password'] = '…'`,
+  // `config[:password] ||= "…"`, Perl `$cfg{password} = '…'`, `'password' => '…'` and `:password => "…"`. A bare
+  // `password => "…"` is a JavaScript arrow function. The first lookahead bounds the key, so a long run stays linear.
+  var KEY_NAME = '[\\w.:\\/ -]{0,60}?(?:(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|' +
+    'AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY)[\\w.-]{0,60}|TOKEN|(?<![A-Za-z])PASS)';
+  var STRING_VALUE = '(?:[bru]|@)?(["\'`]))((?:(?!\\2)[^\\\\\\r\\n]|\\\\.){6,})(?=\\2)';
+  var KEYED_SECRET_RES = [
+    new RegExp('([[{](?=[^\\]}\\r\\n]{1,140}[\\]}])[ \\t]*(?:@?["\'`]|:)?' + KEY_NAME + '["\'`]?[ \\t]*[\\]}][ \\t]*(?:\\?\\?|\\|\\||\\+)?[=:][ \\t]*' +
+      STRING_VALUE, 'gi'),
+    new RegExp('((?:["\'](?=[^"\'\\r\\n]{1,140}["\'][ \\t]*=>)' + KEY_NAME + '["\']|(?<![\\w:]):(?=[\\w.-]{1,140}[ \\t]*=>)' + KEY_NAME + ')[ \\t]*=>[ \\t]*' +
+      STRING_VALUE, 'gi')
+  ];
+  // Laravel validation rules and casts under a secret's name: 'required|min:8', 'nullable|string', 'hashed'
+  var VALIDATION_RULE_RE = /^(?:required(?:_[a-z_]+)?|nullable|sometimes|filled|present|bail|string|confirmed|hashed|encrypted|(?:min|max|size|between|regex|same|different)(?=:))(?::[^|]*)?(?:\|[a-z_]+(?::[^|]*)?)*$/;
   // YAML (#156): a key whose value is a block scalar, and tags whose value names a secret stored elsewhere
   // (Home Assistant !secret, CloudFormation !Ref)
   var YAML_BLOCK_KEY_RE = /^([ \t]*(?:-[ \t]+)?)(["']?)([A-Za-z0-9_.-]+)\2[ \t]*:[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*[|>][-+0-9]{0,2}[ \t]*(?:#.*)?\r?$/;
@@ -1056,6 +1071,14 @@
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
       if (assignmentPrefix.charAt(0) === quoteChar && assignmentPrefix.indexOf(quoteChar, 1) < 0) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
+    });
+
+    // 11a''. Quoted, symbol and subscript keys (#163)
+    KEYED_SECRET_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, quoteChar, secretVal) {
+        if (isSkippableEnvValue(secretVal) || VALIDATION_RULE_RE.test(secretVal)) return full;
+        return prefix + recordMatch('ENV_SECRET', secretVal);
+      });
     });
 
     // 11b. Unquoted .env / YAML / INI secret assignments, also Make's `?=`, `:=` and `+=` (#158)
