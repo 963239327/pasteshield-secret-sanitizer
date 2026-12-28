@@ -108,12 +108,30 @@ test('a value that is not in the text verbatim fails closed: its line, else ever
     ['plain line', ' v']);
 });
 
+test('a sanitized text that does not line up with the original hides every occurrence (#161)', function () {
+  var text = 'db: pw1\npass: pw1';
+  [
+    ['cut short', 'db: pw1\npass:'],
+    ['longer than the original', text + '<X_1>'],
+    ['same length, other text', 'DB: pw1\npass: <X_1>']
+  ].forEach(function (c) {
+    var vault = function () {
+      return { tokenToSecret: { '<X_1>': 'pw1' }, sanitize: function () { return { sanitizedText: c[1], placeholdersUsed: ['<X_1>'] }; } };
+    };
+    assert.deepEqual(masked(text, ScreenMask.findSecretRanges(text, vault)), ['pw1', 'pw1'], c[0]);
+  });
+  var noValue = function () {
+    return { tokenToSecret: {}, sanitize: function () { return { sanitizedText: 'pass: <X_1>', placeholdersUsed: ['<X_1>'] }; } };
+  };
+  assert.deepEqual(masked('pass: pw1', ScreenMask.findSecretRanges('pass: pw1', noValue)), ['pw1'], 'no value kept for the placeholder');
+});
+
 test('a value inside another value is merged into one range (#161)', function () {
   var text = 'U=postgres://u:Secret99@h\n';
   var vault = function () {
     return {
       tokenToSecret: { '<A_1>': 'Secret99', '<B_1>': 'postgres://u:Secret99@h' },
-      sanitize: function () { return { sanitizedText: 'U=<B_1>\n', placeholdersUsed: ['<A_1>', '<B_1>'] }; }
+      sanitize: function () { return { sanitizedText: 'URL=<B_1>\n', placeholdersUsed: ['<A_1>', '<B_1>'] }; }
     };
   };
   assert.deepEqual(masked(text, ScreenMask.findSecretRanges(text, vault)), ['postgres://u:Secret99@h']);
