@@ -76,13 +76,31 @@ function fallbackRanges(text, sanitized, placeholder, ranges) {
   });
 }
 
-/** Sorted, merged [start, end) offsets of every secret value in `text`. */
-function findSecretRanges(text, createVault) {
-  var vault = (createVault || function () { return new PasteShieldCore.SessionVault(); })();
-  var res = vault.sanitize(text);
+/**
+ * [start, end) of each value the sanitizer replaced, found by walking the sanitized text beside the original: the text
+ * between placeholders and every value must match exactly, else null. A string that equals a value elsewhere in the
+ * file (a service name, a key) is not a secret and stays visible.
+ */
+function replacedRanges(text, res, tokenToSecret) {
+  var used = new Set(res.placeholdersUsed);
+  var ranges = [];
+  var at = 0;
+  var exact = res.sanitizedText.split(/(<[A-Z0-9_]+_\d+>)/).every(function (part) {
+    var isValue = used.has(part);
+    var original = isValue ? tokenToSecret[part] : part;
+    if (isValue && !original || !text.startsWith(original, at)) return false;
+    if (isValue) ranges.push([at, at + original.length]);
+    at += original.length;
+    return true;
+  });
+  return exact && at === text.length ? ranges : null;
+}
+
+/** Fail closed when the walk does not match: every occurrence of every value, and fallbackRanges for the rest. */
+function everyOccurrence(text, res, tokenToSecret) {
   var ranges = [];
   res.placeholdersUsed.forEach(function (placeholder) {
-    var value = vault.tokenToSecret[placeholder];
+    var value = tokenToSecret[placeholder];
     var at = value ? text.indexOf(value) : -1;
     if (at === -1) {
       fallbackRanges(text, res.sanitizedText, placeholder, ranges);
@@ -98,6 +116,17 @@ function findSecretRanges(text, createVault) {
     else merged.push([r[0], r[1]]);
   });
   return merged;
+}
+
+/** Sorted, disjoint [start, end) offsets of every secret value in `text`. */
+function findSecretRanges(text, createVault) {
+  var vault = (createVault || function () { return new PasteShieldCore.SessionVault(); })();
+  var res = vault.sanitize(text);
+  var replaced = replacedRanges(text, res, vault.tokenToSecret);
+  if (!replaced) return everyOccurrence(text, res, vault.tokenToSecret);
+  var ranges = [];
+  replaced.forEach(function (r) { pushPerLine(ranges, text, r[0], r[1]); });
+  return ranges;
 }
 
 /** Offsets of the lines from `firstLine - margin` to `lastLine + margin`, snapped to line starts and ends. */

@@ -290,7 +290,7 @@
         "pasteshield.hideOnScreen.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Draw secret values as dots in .env* and credential files (.npmrc, .pypirc, credentials, *.tfvars, secrets*.yaml/yml/json, appsettings*.json, docker-compose*.yml) while you stream or share your screen. Local only; the file is not changed. Not covered: the Search view, diff and Source Control editors, hovers, the Find widget, Outline and breadcrumbs, sticky scroll, the minimap, inline AI suggestions, the terminal, and an editor drawn before PasteShield starts when the window opens."
+          "description": "Draw secret values as dots in .env* and credential files (.npmrc, .pypirc, credentials, *.tfvars, secrets*.yaml/yml/json, appsettings*.json, docker-compose*.yml) while you stream or share your screen. Local only; the file is not changed. Not covered: the Search view, diff and Source Control editors, hovers, the Find widget, Outline and breadcrumbs, sticky scroll, the minimap, inline AI suggestions and the terminal. Text can also show for a moment before PasteShield starts, when a file opens or you switch tabs, and while you type a new value (until about 0.2 seconds after you stop)."
         },
         "pasteshield.hideOnScreen.allFiles": {
           "type": "boolean",

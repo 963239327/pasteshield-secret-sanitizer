@@ -69,6 +69,26 @@ test('ranges cover only the values, every occurrence, each line of a key, and ne
   assert.deepEqual(ScreenMask.findSecretRanges(''), []);
 });
 
+test('only the places the sanitizer replaced are hidden: names equal to a value stay visible (#161)', function () {
+  var compose = 'services:\n  postgres:\n    image: postgres:16\n    environment:\n      POSTGRES_USER: postgres\n      POSTGRES_PASSWORD: postgres\n';
+  assert.deepEqual(ScreenMask.findSecretRanges(compose), [[compose.lastIndexOf('postgres'), compose.length - 1]]);
+
+  var volume = 'environment:\n  MINIO_ROOT_PASSWORD: minio123\nvolumes:\n  - minio123-data:/data\n';
+  assert.deepEqual(ScreenMask.findSecretRanges(volume), [[volume.indexOf('minio123'), volume.indexOf('minio123') + 8]]);
+
+  var json = '{\n  "Orders": { "Name": "Orders" },\n  "Password": "Orders"\n}\n';
+  assert.deepEqual(ScreenMask.findSecretRanges(json), [[json.lastIndexOf('Orders'), json.lastIndexOf('Orders') + 6]]);
+
+  var twice = 'postgres:\n  DB_PASSWORD: postgres\n  POSTGRES_PASSWORD: postgres\n';
+  var first = twice.indexOf('postgres', 9);
+  assert.deepEqual(ScreenMask.findSecretRanges(twice), [[first, first + 8], [twice.length - 9, twice.length - 1]], 'detected twice, hidden twice');
+});
+
+test('text that already holds a placeholder still has every value hidden (#161)', function () {
+  var text = 'NOTE=<OPENAI_KEY_1>\nOPENAI_API_KEY=' + F.OPENAI_KEY + '\n';
+  assert.ok(masked(text, ScreenMask.findSecretRanges(text)).indexOf(F.OPENAI_KEY) !== -1);
+});
+
 test('a value that is not in the text verbatim fails closed: its line, else every line\'s value side, stays hidden (#161)', function () {
   function fakeVault(sanitizedText, value) {
     return function () {
