@@ -11,6 +11,8 @@
 // browser store on desktop Chrome and Edge, and the VS Code Marketplace on Firefox and phones (#116). After Restore
 // the playground ends in a row whose Marketplace button sits fully on screen at every size and language, also
 // without JS; its browser button goes to the visitor's store on desktop Chrome and Edge and is gone elsewhere (#152).
+// In both languages the install steps start with `ext install <our id>` and search by that id, as a same-named
+// extension ranks above ours for "PasteShield" (#167), and the copy has no package size or detector count (#168).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -138,6 +140,13 @@ const restoreDemo = async (page) => {
     }
   });
 };
+const EXTENSION_ID = 'craftleaf-studio.pasteshield-ai-secret-sanitizer';
+const checkCopy = (lang, { steps, text }) => {
+  if (!steps.length || !steps[0].includes(`ext install ${EXTENSION_ID}`)) failures.push(`${lang}: the first install step is not ext install ${EXTENSION_ID}: "${steps[0]}"`);
+  for (const step of steps) if (/search|搜索/i.test(step) && !step.includes(EXTENSION_ID)) failures.push(`${lang}: install step searches without the extension ID: "${step}"`);
+  const stale = /\b\d+ ?KB (?:auditable|package)|安装包仅|\b\d+ (?:built-in|(?:secret |PII |& )*detectors)|\d+ ?大(?:核心|内置)|无供应链/i.exec(text);
+  if (stale) failures.push(`${lang}: the copy states a package size, a detector count or a risk-free supply chain: "${stale[0]}"`);
+};
 const links = new Set();
 const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 const failures = [];
@@ -155,6 +164,12 @@ try {
           failures.push(`${width}×${height}: 中文 / EN did not switch the page to Chinese`);
           continue;
         }
+      }
+      if (width === SIZES[0][0]) {
+        checkCopy(lang, await page.evaluate((l) => ({
+          steps: [...document.querySelectorAll(`.info-card ol[data-lang="${l}"] > li`)].map((li) => li.textContent.trim().replace(/\s+/g, ' ')),
+          text: document.body.innerText
+        }), lang));
       }
       const m = await page.evaluate(measure, width);
       const where = `${width}×${height} ${lang}`;
