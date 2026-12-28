@@ -2,6 +2,20 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.29] - 2026-12-28
+
+### Fixed
+- **Private keys in PGP and PuTTY format are masked**: `BEGIN PGP PRIVATE KEY BLOCK` and `.ppk` keys used to go out in clear. `pasteshield scan`, the pre-commit check and the Pro audit report now also report keys that span several lines, PEM keys included ([#157](https://github.com/963239327/pasteshield-secret-sanitizer/issues/157))
+- **YAML passwords behind an anchor, a tag or a block scalar are masked**: `password: &db value`, `!!str value` and `|` / `>-` blocks; with an anchor, the anchor name used to be masked instead of the password ([#156](https://github.com/963239327/pasteshield-secret-sanitizer/issues/156))
+- **Passwords in SQL statements are masked**: `CREATE USER … IDENTIFIED BY`, `SET PASSWORD` and PostgreSQL `CREATE ROLE … PASSWORD` ([#155](https://github.com/963239327/pasteshield-secret-sanitizer/issues/155))
+- **Secrets passed to a function are masked**: `define('DB_PASSWORD', '…')` and the keys and salts in `wp-config.php`, `config.set(…)`, `ENV.fetch(…)`, `??=` / `||=` defaults and Dockerfile `ENV NAME value` ([#154](https://github.com/963239327/pasteshield-secret-sanitizer/issues/154))
+- **Secrets written without `=` or `:` are masked**: Gradle `storePassword "…"`, Groovy, nginx and Apache directives, and Makefile `?=`, `:=` and `+=` ([#158](https://github.com/963239327/pasteshield-secret-sanitizer/issues/158))
+- **PowerShell and Windows command-line passwords are masked**: `ConvertTo-SecureString`, `-Password "…"`, `cmdkey /pass:`, `psexec -p` and `rabbitmqctl add_user` ([#159](https://github.com/963239327/pasteshield-secret-sanitizer/issues/159))
+- **Redis passwords are masked**: `requirepass` and `masterauth` in `redis.conf`, `--requirepass` in Docker Compose, Sentinel and ACL users ([#153](https://github.com/963239327/pasteshield-secret-sanitizer/issues/153))
+
+### Changed
+- **The browser extension's privacy policy explains every permission**, including access to the sites you add yourself ([#160](https://github.com/963239327/pasteshield-secret-sanitizer/issues/160))
+
 ## [1.2.28] - 2026-12-27
 
 ### Fixed
