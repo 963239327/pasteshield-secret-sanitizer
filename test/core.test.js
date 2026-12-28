@@ -1872,6 +1872,42 @@ test('secrets in typed declarations and prefixed, quote-holding or escaped strin
   });
 });
 
+test('secrets given as a fallback, a default or after other operators are redacted and restored; code and prose stay (#165)', function () {
+  // V stands for the made-up password
+  [
+    'const apiKey = process.env.API_KEY || "V"', "password: process.env.DB_PASSWORD ?? 'V'", 'API_KEY = os.getenv("K") or "V"', 'password = env("X") ?: "V"',
+    'const k = process.env["API_KEY"] || "V";', 'k = os.environ.get("API_KEY") or "V"', 'connect(process.env.DB_PASSWORD || "V")',
+    'DB_PASSWORD: ${DB_PASSWORD:-V}', 'DB_PASSWORD="${DB_PASSWORD:-V}"', 'password: ${DB_PASS:V}', 'password: ${A:-${B:-V}}',
+    ': ${PGPASSWORD:=V}', '  password => "V"', "  password => 'V', # db", '"password" -> "V"', 'mapOf("user" to "x", "password" to "V")',
+    'password <- "V"', 'password: SecretStr = SecretStr("V")', 'password = SecretStr("V")', 'password = ("V")', 'key.secret := []byte("V")',
+    'password = "V" if x else y'
+  ].forEach(function (line) {
+    var secret = line.replace('V', 'Tr0ub4dor-Horse81');
+    var vault = Core.createVault();
+    var res = vault.sanitize(secret);
+    assert.equal(res.sanitizedText, line.replace('V', '<ENV_SECRET_1>'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, secret);
+  });
+  [
+    'DB_PASSWORD: ${DB_PASSWORD}', '${DB_PASSWORD:?missing}', '${DB_PASSWORD:?missing password}', '${DB_PASSWORD:+is-set-now}', 'echo ${TOKEN:0:12345}',
+    'process.env.API_KEY || ""', 'items.map(password => "Zk9vQ2mX7")', "'password' => 'required|min:8'", 'errors.password || "Password is required"',
+    'password: form.password || "Password is required"',
+    'password = input("Enter password: ")', 'password = getpass("DB password")', 'password = config.get("db.password")',
+    'Enter the password or "passphrase-2" here', 'case "password" -> "hidden1";', "SELECT 'pw: ' || password || ' for user'",
+    'rename "password" to "passphrase1"', 'token = a || b', 'password: ${{ secrets.DB_PASSWORD }}', 'password = process.env.A || process.env.B',
+    'password: ${DB_PASSWORD:-${OTHER}}', 'const f = password => "Zk9vQ2mX7";', 'password = os.getenv("DB_PASSWORD_NAME")',
+    '[ -n "$TOKEN" ] || echo "no token 1"'
+  ].forEach(function (line) {
+    assert.equal(Core.createVault().sanitize(line).sanitizedText, line);
+  });
+  ['process.env.API_KEY || ', 'password = a || ', '${DB_PASSWORD:-', 'password => ', '"password" to ', 'password <- ', 'password = (', 'password: a.b(', 'password: ${A:-',
+    '${', 'password: str = SecretStr("'].forEach(function (word) {
+    var started = Date.now();
+    Core.createVault().sanitize(word.repeat(Math.floor(300000 / word.length)));
+    assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

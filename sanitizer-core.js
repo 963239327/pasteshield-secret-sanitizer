@@ -411,7 +411,7 @@
   var SECRET_GETTER_RE = /^(?:get|read|load|fetch|find|has|is|check|validate|verify|lookup|require|resolve|delete|remove|show|print|log)(?:[-_A-Z0-9]|$)/;
   // A quoted, Ruby symbol or subscript key (#163): `os.environ["DB_PASSWORD"] = "…"`, `$config['password'] = '…'`,
   // `config[:password] ||= "…"`, Perl `$cfg{password} = '…'`, `'password' => '…'` and `:password => "…"`. A bare
-  // `password => "…"` is a JavaScript arrow function. The first lookahead bounds the key, so a long run stays linear.
+  // `password => "…"` is a JavaScript arrow function unless it fills the line (#165). The first lookahead bounds the key, so a long run stays linear.
   var KEY_WORDS = '(?:(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|' +
     'AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY)[\\w.-]{0,60}|TOKEN|(?<![A-Za-z])PASS)';
   var KEY_NAME = '[\\w.:\\/ -]{0,60}?' + KEY_WORDS;
@@ -432,6 +432,26 @@
     // JSON written inside a string: `curl -d "{\"password\": \"…\"}"` (#164)
     new RegExp('(\\\\{1,7}["\']' + KEY_NAME + '\\\\{1,7}["\'][ \\t]*:[ \\t]*(\\\\{1,7}["\']))((?:(?!\\\\{1,7}["\'])[^\\r\\n]){6,})(?=\\2)', 'gi')
   ];
+  // A secret behind other code or operators (#165). Prose such as `errors.password || "Password is required"` stays.
+  var KEY_START = '(?<![\\w.-])["\']?[\\w.-]{0,60}?' + KEY_WORDS;
+  var FALLBACK_SECRET_RES = [
+    // the fallback of a read: `password = env("X") ?: "…"`, `process.env.API_KEY || "…"`, `os.getenv("API_KEY") or "…"`
+    new RegExp('(' + KEY_START + '["\']?[ \\t]*:?[=:][ \\t]*[\\w.$?!]{1,80}(?:\\([^()\\r\\n]{0,80}\\)|\\[[^\\]\\r\\n]{0,80}\\])?' +
+      '[ \\t]*(?:\\|\\||\\?\\?|\\?:|\\bor\\b)[ \\t]*' + STRING_VALUE, 'gi'),
+    new RegExp('(' + KEY_START + '(?:[ \\t]*(?:\\|\\||\\?\\?|\\?:)|["\'][ \\t]*[)\\]]{1,2}[ \\t]*(?:\\|\\||\\?\\?|\\?:|or\\b))[ \\t]*' + STRING_VALUE, 'gi'),
+    // the default in `${DB_PASSWORD:-…}` (shell, Compose) and `${db.password:…}` (Spring), or in any variable under a secret key;
+    // `:?` and `:+` give a message or another value, `${TOKEN:0:8}` is a substring
+    new RegExp('((?:' + KEY_START + '["\']?[ \\t]*[=:][ \\t]*["\']?(?:\\$\\{[\\w.-]{1,60}:[-=]?){1,3}|\\$\\{[\\w.-]{0,60}?' + KEY_WORDS + ':[-=]?)())' +
+      '((?![?+$]|-?\\d{1,9}:)[^\\s"\'`{}][^\\r\\n"\'`{}]{5,})(?=\\})', 'gi'),
+    // a bare `password => "…"` (Logstash, Puppet, Perl) only as a whole line; elsewhere it is an arrow function
+    new RegExp('(^[ \\t]*' + KEY_START + '[ \\t]*=>[ \\t]*' + STRING_VALUE + '(?=["\'`]{1,3}[ \\t]*,?[ \\t]*(?:#.*)?\\r?$)', 'gim'),
+    // Scala `"password" -> "…"` and Kotlin `"password" to "…"` as a map entry, R `password <- "…"`
+    new RegExp('((?:(?:^|[(,])[ \\t]*["\']' + KEY_NAME + '["\'][ \\t]*(?:->|to\\b)|' + KEY_START + '[ \\t]*<-)[ \\t]*' + STRING_VALUE, 'gim'),
+    // a string in parentheses or a wrapper that only holds it: `password: SecretStr = SecretStr("…")`, `[]byte("…")`
+    new RegExp('(' + KEY_START + '["\']?(?:[ \\t]*:[ \\t]*[\\w.]{1,40})?[ \\t]*:?[=:][ \\t]*(?:new[ \\t]+)?(?:(?:pydantic\\.)?Secret(?:Str|Bytes)|' +
+      'SecretString::(?:new|from)|String(?:::from)?|std::string|str|aws\\.String|Buffer\\.from|\\[\\]byte|Some)?\\([ \\t]*' + STRING_VALUE, 'gi')
+  ];
+  var PROSE_VALUE_RE = /^\s*[A-Za-z][A-Za-z',]*(?: [A-Za-z',]+)+[.!?:]*\s*$/;
   function opensInsideString(prefix, quoteChar) {
     return prefix.charAt(0) === quoteChar && prefix.indexOf(quoteChar, 1) === (prefix.slice(-1) === quoteChar ? prefix.length - 1 : -1);
   }
@@ -1078,11 +1098,12 @@
 
     // 11a″. Quoted, symbol and subscript keys (#163), typed declarations and prefixed or quote-holding strings (#164).
     // They run before 11a, whose value stops at an escaped quote.
-    KEYED_SECRET_RES.forEach(function (re) {
+    KEYED_SECRET_RES.concat(FALLBACK_SECRET_RES).forEach(function (re, index) {
       text = text.replace(re, function (full, prefix, quoteChar, secretVal) {
         if (isSkippableEnvValue(secretVal) || VALIDATION_RULE_RE.test(secretVal)) return full;
         if (CODE_BETWEEN_STRINGS_RE.test(secretVal) || opensInsideString(prefix, quoteChar)) return full;
         if (quoteChar === '`' && /^\s/.test(secretVal)) return full; // Markdown: `token:` and later `DB_PASS`
+        if (index >= KEYED_SECRET_RES.length && PROSE_VALUE_RE.test(secretVal)) return full;
         // f"{user}:{pw}" and $"{pw}" hold only variables
         if (/[f$]["'`]+$/i.test(prefix) && !/[A-Za-z0-9]/.test(secretVal.replace(/\{[^{}]*\}/g, ''))) return full;
         return prefix + recordMatch('ENV_SECRET', secretVal);
