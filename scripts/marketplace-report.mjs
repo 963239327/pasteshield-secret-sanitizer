@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// Prints PasteShield's daily VS Code Marketplace page views, installs and uninstalls (#162).
+// Usage: node scripts/marketplace-report.mjs [from: YYYY-MM-DD, default 2026-12-15]
+// — means the store sent no record for that day, which is not the same as 0.
+// Reads the publisher hub's own data (GET only) through Studio HQ's signed-in `marketplace` session.
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HUB = 'https://marketplace.visualstudio.com/manage/publishers/craftleaf-studio/extensions/pasteshield-ai-secret-sanitizer/hub';
+const STATS = '/_apis/gallery/publishers/craftleaf-studio/extensions/pasteshield-ai-secret-sanitizer/stats';
+const SERIES = ['webPageViews', 'installCount', 'uninstallCount'];
+const DAY = 86400000;
+
+export function dailyTable(stats, from, to) {
+  if (!Array.isArray(stats?.dailyStats)) throw new Error('No dailyStats in the Marketplace response; its format changed.');
+  const days = new Map();
+  for (let t = Date.parse(from); t <= Date.parse(to); t += DAY) {
+    days.set(new Date(t).toISOString().slice(0, 10), {});
+  }
+  if (!days.size) throw new Error(`No days between ${from} and ${to}.`);
+  const seen = new Set();
+  for (const { statisticDate, counts } of stats.dailyStats) {
+    const row = days.get(String(statisticDate).slice(0, 10));
+    for (const name of SERIES) {
+      if (typeof counts?.[name] !== 'number') continue;
+      seen.add(name);
+      if (row) row[name] = (row[name] || 0) + counts[name];
+    }
+  }
+  const missing = SERIES.filter((name) => !seen.has(name));
+  if (missing.length) throw new Error(`Missing from every day of the Marketplace response: ${missing.join(', ')}.`);
+  const total = SERIES.map((name) => [...days.values()].reduce((sum, row) => sum + (row[name] || 0), 0));
+  return ['| Day (UTC) | Page views | Installs | Uninstalls |', '| --- | --: | --: | --: |',
+    ...[...days].map(([day, row]) => `| ${day} | ${SERIES.map((name) => row[name] ?? '—').join(' | ')} |`),
+    `| **Total** | ${total.join(' | ')} |`].join('\n');
+}
+
+export async function readStats(page, days) {
+  await page.goto(HUB, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(5000);
+  if (!page.url().startsWith(HUB)) throw new Error(`Signed out: the publisher hub sent us to ${new URL(page.url()).host}.`);
+  const { status, type, body } = await page.evaluate(async (url) => {
+    const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+    return { status: res.status, type: res.headers.get('content-type') || '', body: await res.text() };
+  }, `${STATS}?days=${days}`);
+  if (status !== 200 || !type.includes('json')) throw new Error(`Marketplace stats answered ${status} (${type || 'no content type'}).`);
+  return JSON.parse(body);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const from = process.argv[2] || '2026-12-15';
+  const to = new Date().toISOString().slice(0, 10);
+  const { attach } = await import(pathToFileURL(path.join(os.homedir(), 'StudioHQ', 'ops', 'creds-browser.mjs')).href);
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  const { browser, page } = await attach(chromium, 'pasteshield');
+  try {
+    const stats = await readStats(page, Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1);
+    console.log(`Read ${new Date().toISOString()} from the publisher hub\n\n${dailyTable(stats, from, to)}`);
+  } finally { await browser.close(); }
+}
