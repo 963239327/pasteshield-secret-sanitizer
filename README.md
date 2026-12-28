@@ -21,7 +21,7 @@
 
 [**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Chrome add-on (AI chat pages) →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde) · [**Edge add-on →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
 
-<img src="./assets/editor-copy-sanitized.png" alt="PasteShield in VS Code: a sample .env with fake keys on the left and, on the right, the copy for the AI with placeholders such as OPENAI_KEY_1; the status bar shows PasteShield (4)" width="900" />
+<img src="./assets/editor-demo.gif" alt="PasteShield in VS Code: Copy Sanitized turns the fake keys of a .env into placeholders such as OPENAI_KEY_1 for the AI, then Restore puts the real values back into the answer" width="900" />
 
 </div>
 
