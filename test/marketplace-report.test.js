@@ -25,12 +25,13 @@ test('a changed format or a missing series is an error', async function () {
     /installCount, uninstallCount/);
 });
 
-test('a signed-out session or a refused request is an error', async function () {
+test('a signed-out session, an account without access or a refused request is an error', async function () {
   var report = await load();
-  function page(url, answer) {
-    return { goto: async function (hub) { this.at = url || hub; }, waitForTimeout: async function () {}, url: function () { return this.at; }, evaluate: async function () { return answer; } };
+  function page(url, answer, text) {
+    return { goto: async function (hub) { this.at = url || hub; }, waitForTimeout: async function () {}, url: function () { return this.at; }, evaluate: async function (fn, arg) { return arg ? answer : text || 'Reports'; } };
   }
   await assert.rejects(report.readStats(page('https://login.live.com/oauth'), 3), /Signed out.*login\.live\.com/);
+  await assert.rejects(report.readStats(page('', null, 'Azure DevOps\n401 - Uh-oh, you do not have access.\nYour account'), 3), /cannot open the craftleaf-studio publisher hub \(401 - Uh-oh/);
   await assert.rejects(report.readStats(page('', { status: 401, type: 'application/json', body: '{}' }), 3), /answered 401/);
   await assert.rejects(report.readStats(page('', { status: 200, type: 'text/html', body: '<html>' }), 3), /text\/html/);
   assert.deepEqual(await report.readStats(page('', { status: 200, type: 'application/json; charset=utf-8', body: '{"dailyStats":[]}' }), 3), { dailyStats: [] });

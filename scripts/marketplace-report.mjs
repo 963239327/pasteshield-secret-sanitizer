@@ -41,6 +41,8 @@ export async function readStats(page, days) {
   await page.goto(HUB, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(5000);
   if (!page.url().startsWith(HUB)) throw new Error(`Signed out: the publisher hub sent us to ${new URL(page.url()).host}.`);
+  const denied = /\b40[13] - .*/.exec(await page.evaluate(() => document.body.innerText));
+  if (denied) throw new Error(`This browser's account cannot open the craftleaf-studio publisher hub (${denied[0].slice(0, 60)}).`);
   const { status, type, body } = await page.evaluate(async (url) => {
     const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
     return { status: res.status, type: res.headers.get('content-type') || '', body: await res.text() };
