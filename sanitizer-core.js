@@ -275,7 +275,7 @@
   var PROSE_PASSWORD_RES = [
     new RegExp('(\\b' + PROSE_SECRET_WORD + '(?:[ \\t]+(?:for|of|on|to|at)(?:[ \\t]+[^\\s:]{1,40}){1,3}?)?' +
       '(?:[ \\t]+(?:is|was|has[ \\t]+been|will[ \\t]+be|should[ \\t]+be)' +
-      '(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated)[ \\t]+to))?[ \\t]*:?|[ \\t]+[-\u2013\u2014])[ \\t]+)' + PROSE_VALUE, 'gi'),
+      '(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated)[ \\t]+to))?(?:[ \\t]*:)?|[ \\t]+[-\u2013\u2014])[ \\t]+)' + PROSE_VALUE, 'gi'),
     new RegExp('(\\b(?:use|using|with|enter|type)[ \\t]+(?:the[ \\t]+|a[ \\t]+)?(?:new[ \\t]+)?' + PROSE_SECRET_WORD + '[ \\t]+)' +
       PROSE_VALUE, 'gi')
   ];
@@ -405,7 +405,7 @@
   // A secret-named key, then whitespace, '(' or (after a Ruby symbol) ',' and a quoted value (#158). The key run
   // starts after a non-key character (not a $VAR) and must reach a quote first, so a long run is scanned once; a
   // getter's argument names a secret.
-  var SPACED_SECRET_RE = new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]*(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|' +
+  var SPACED_SECRET_RE = new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]+(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|' +
     'PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|TOKEN|(?<![A-Za-z])PASS))' +
     '([ \\t]*\\([ \\t]*|[ \\t]*,[ \\t]*|[ \\t]+))(["\'])([^"\'\\r\\n]{6,})\\4', 'gi');
   var SECRET_GETTER_RE = /^(?:get|read|load|fetch|find|has|is|check|validate|verify|lookup|require|resolve|delete|remove|show|print|log)(?:[-_A-Z0-9]|$)/;
@@ -486,7 +486,7 @@
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
   // Header.Set("Authorization", …). Basic keeps rule 7a; Bearer's value is already a placeholder by then (#49).
-  var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
+  var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*(?:["'`][ \t]*)?(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
 
   var REGISTRY_CREDENTIAL_RES = [
     // starts at ':_auth…=' and only then looks back for '//', not at every '//' of a long line of URLs (#52)
@@ -940,7 +940,7 @@
     // The scheme is case-insensitive in a header (git's `http.extraheader="AUTHORIZATION: basic …"`); in prose a
     // lower-case "basic" is only a word, so other cases need the header name (#54)
     text = text.replace(
-      /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*basic[ \t]+)([A-Za-z0-9+\/]{4,}={0,2})(?![A-Za-z0-9+\/=])/gi,
+      /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*(?:["'`][ \t]*)?basic[ \t]+)([A-Za-z0-9+\/]{4,}={0,2})(?![A-Za-z0-9+\/=])/gi,
       function (full, prefix, b64) {
         if (!isBasicCredential(b64)) return full;
         return prefix + recordMatch('HTTP_AUTH', b64);
@@ -1114,8 +1114,9 @@
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
     // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154) and Make / Go `?=` / `:=` (#158)
     // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
-    // fails once instead of retrying every secret word inside it (#52).
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\||\?)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|[?:]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
+    // fails once instead of retrying every secret word inside it (#52). It needs a key character, or every space in
+    // a run would rescan the rest, and the run after the secret word is bounded (#166).
+    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]+["']?[ \t]*(?:\?\?|\|\||\?)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:]))[A-Za-z0-9_.-]{0,200}["']?[ \t]*(?:\?\?=|\|\|=|[?:]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
@@ -1126,7 +1127,7 @@
     // 11b. Unquoted .env / YAML / INI secret assignments, also Make's `?=`, `:=` and `+=` (#158)
     // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
     // ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\||[?+])?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|[?:+]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]+[ \t]*(?:\?\?|\|\||[?+])?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:]))[A-Za-z0-9_.-]{0,200}[ \t]*(?:\?\?=|\|\|=|[?:+]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)

@@ -1908,6 +1908,16 @@ test('secrets given as a fallback, a default or after other operators are redact
   });
 });
 
+test('300 KB of padding, or a dotted run of secret words before an operator, sanitizes in linear time (#166)', function () {
+  var padding = ' '.repeat(300000);
+  [padding + 'x', '\t'.repeat(300000) + 'x', 'password' + padding, 'password:' + padding, 'Authorization: ' + padding + 'x', 'password is' + padding + 'x',
+    'pwd.'.repeat(75000) + ': x', 'pwd-'.repeat(75000) + '=x', 'password_'.repeat(33000) + ': "'].forEach(function (text) {
+    var started = Date.now();
+    assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
+    assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 16)) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();
