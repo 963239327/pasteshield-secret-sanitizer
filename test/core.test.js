@@ -1809,6 +1809,115 @@ test('secret-named keys with no = or : before a quoted value, Make ?= / := / += 
   });
 });
 
+test('secrets behind a quoted, symbol or subscript key are redacted and restored; reads, comparisons and rules stay (#163)', function () {
+  var secrets = [
+    'os.environ["DB_PASSWORD"] = "Tr0ub4dor-Horse81"', "app.config['SECRET_KEY'] = 'Tr0ub4dor-Horse82'", 'config["api_key"] = "Tr0ub4dor-Horse83"',
+    'process.env["DB_PASSWORD"] = `Tr0ub4dor-Horse84`', 'process.env["DB_PASSWORD"] ??= "Tr0ub4dor-Horse85"', 'ENV["DB_PASSWORD"] ||= "Tr0ub4dor-Horse86"',
+    "$config['password'] = 'Tr0ub4dor-Horse87';", "$db['default'][ 'pass' ] = 'Tr0ub4dor-Horse88';", "'password' => 'Tr0ub4dor-Horse89',",
+    '{"password" => "Tr0ub4dor-Horse90", :api_token => "Tr0ub4dor-Horse91"}', "config[:db][:password] = 'Tr0ub4dor-Horse92'",
+    "$cfg{password} = 'Tr0ub4dor-Horse93';", 'Configuration["Redis:Password"] = @"Tr0ub4dor-Horse94";', 'os.environ["API_TOKEN"] = b"Tr0ub4dor-Horse95"',
+    `'password' => 'Tr0ub4dor\\'"Horse96',`
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 16);
+  assert.doesNotMatch(res.sanitizedText, /Horse/);
+  assert.match(res.sanitizedText, /^os\.environ\["DB_PASSWORD"\] = "<ENV_SECRET_\d+>"$/m);
+  assert.match(res.sanitizedText, /^\{"password" => "<ENV_SECRET_\d+>", :api_token => "<ENV_SECRET_\d+>"\}$/m);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    'x = os.environ["DB_PASSWORD"]', 'if config["password"] == "Tr0ub4dor-Horse81":', "config['password'] === 'Tr0ub4dor-Horse81'",
+    "'password' => $password,", `'password' => "$password",`, "'password' => 'required|min:8',", "'password' => 'nullable|string|confirmed',",
+    "'password' => 'hashed',", 'items.map(password => "Tr0ub4dor-Horse81")', "'max_tokens' => 'unlimited',", ':password => params[:password]',
+    'x["password"] = y["password"]', '"password" => "#{pw_value}"', '$_ENV["DB_PASSWORD"] = "short"'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['["password"]='.repeat(25000), "'password' => ".repeat(20000), '['.repeat(300000), '{ '.repeat(150000), ':password'.repeat(30000), '["' + 'password'.repeat(30000),
+    `'password' => "`.repeat(20000), `["password"] = '\\`.repeat(20000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
+test('secrets in typed declarations and prefixed, quote-holding or escaped strings are redacted and restored; code stays (#164)', function () {
+  var secrets = [
+    'password: str = "Tr0ub4dor-Horse81"', 'api_key: Optional[str] = "Tr0ub4dor-Horse82"', 'api_key: str | None = "Tr0ub4dor-Horse83"',
+    "let password: string = 'Tr0ub4dor-Horse84';", "private readonly apiKey?: string = 'Tr0ub4dor-Horse85';", 'val password: String? = "Tr0ub4dor-Horse86"',
+    'const API_KEY: &str = "Tr0ub4dor-Horse87";', "static API_KEY: &'static str = r#\"Tr0ub4dor-Horse88\"#;", 'const KEY_SECRET: &[u8] = b"Tr0ub4dor-Horse89";',
+    'const apiKey string = "Tr0ub4dor-Horse90"', 'const char password[] = "Tr0ub4dor-Horse91";', "DECLARE @password NVARCHAR(50) = N'Tr0ub4dor-Horse92'",
+    'NSString *apiKey = @"Tr0ub4dor-Horse93";', 'password = """Tr0ub4dor-Horse94"""', `"password": "Tr0ub4dor'Horse95",`, '"password": "Tr0ub4dor\\"Horse96",',
+    'token = f"Tr0ub4dor-Horse97-{suffix}"', 'curl -d "{\\"password\\": \\"Tr0ub4dor-Horse98\\"}" https://api.example.com'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 18);
+  assert.doesNotMatch(res.sanitizedText, /Horse/);
+  assert.match(res.sanitizedText, /^api_key: str \| None = "<ENV_SECRET_\d+>"$/m);
+  assert.match(res.sanitizedText, /^password = """<ENV_SECRET_\d+>"""$/m);
+  assert.match(res.sanitizedText, /\{\\"password\\": \\"<ENV_SECRET_\d+>\\"\}/);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    'secret: string;', 'password: str = get_password()', 'password: str = ""', "token: string = 'short'", 'password: string == "Tr0ub4dor-Horse81"',
+    'function f(token: string, label = "Some label")', '{ token: string, name: "Some name" }', `"UPDATE u SET password = '" + hash + "' WHERE id = 1"`,
+    `'{"password": "' + pw + '"}'`, `"password='" . $hash . "'"`, `'Enter password: ' + ask("it") + ' more'`, 'token = f"{user}.{part}"', 'token = $"{user}:{part}"',
+    `"password: str"; x = "it's a label"`, '"password=" DB_VALUE_MACRO "&retry=1"', 'a YAML `token:` and then `DB_PASS` too', '"{\\"password\\": \\"\\"}"'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['password: string '.repeat(20000), 'password: a[b]'.repeat(20000), 'password = "'.repeat(25000), `password = "\\`.repeat(25000),
+    '\\'.repeat(300000), '\\"password'.repeat(30000), '\\"password\\": \\"'.repeat(20000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
+test('secrets given as a fallback, a default or after other operators are redacted and restored; code and prose stay (#165)', function () {
+  // V stands for the made-up password
+  [
+    'const apiKey = process.env.API_KEY || "V"', "password: process.env.DB_PASSWORD ?? 'V'", 'API_KEY = os.getenv("K") or "V"', 'password = env("X") ?: "V"',
+    'const k = process.env["API_KEY"] || "V";', 'k = os.environ.get("API_KEY") or "V"', 'connect(process.env.DB_PASSWORD || "V")',
+    'DB_PASSWORD: ${DB_PASSWORD:-V}', 'DB_PASSWORD="${DB_PASSWORD:-V}"', 'password: ${DB_PASS:V}', 'password: ${A:-${B:-V}}',
+    ': ${PGPASSWORD:=V}', '  password => "V"', "  password => 'V', # db", '"password" -> "V"', 'mapOf("user" to "x", "password" to "V")',
+    'password <- "V"', 'password: SecretStr = SecretStr("V")', 'password = SecretStr("V")', 'password = ("V")', 'key.secret := []byte("V")',
+    'password = "V" if x else y'
+  ].forEach(function (line) {
+    var secret = line.replace('V', 'Tr0ub4dor-Horse81');
+    var vault = Core.createVault();
+    var res = vault.sanitize(secret);
+    assert.equal(res.sanitizedText, line.replace('V', '<ENV_SECRET_1>'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, secret);
+  });
+  [
+    'DB_PASSWORD: ${DB_PASSWORD}', '${DB_PASSWORD:?missing}', '${DB_PASSWORD:?missing password}', '${DB_PASSWORD:+is-set-now}', 'echo ${TOKEN:0:12345}',
+    'process.env.API_KEY || ""', 'items.map(password => "Zk9vQ2mX7")', "'password' => 'required|min:8'", 'errors.password || "Password is required"',
+    'password: form.password || "Password is required"',
+    'password = input("Enter password: ")', 'password = getpass("DB password")', 'password = config.get("db.password")',
+    'Enter the password or "passphrase-2" here', 'case "password" -> "hidden1";', "SELECT 'pw: ' || password || ' for user'",
+    'rename "password" to "passphrase1"', 'token = a || b', 'password: ${{ secrets.DB_PASSWORD }}', 'password = process.env.A || process.env.B',
+    'password: ${DB_PASSWORD:-${OTHER}}', 'const f = password => "Zk9vQ2mX7";', 'password = os.getenv("DB_PASSWORD_NAME")',
+    '[ -n "$TOKEN" ] || echo "no token 1"'
+  ].forEach(function (line) {
+    assert.equal(Core.createVault().sanitize(line).sanitizedText, line);
+  });
+  ['process.env.API_KEY || ', 'password = a || ', '${DB_PASSWORD:-', 'password => ', '"password" to ', 'password <- ', 'password = (', 'password: a.b(', 'password: ${A:-',
+    '${', 'password: str = SecretStr("'].forEach(function (word) {
+    var started = Date.now();
+    Core.createVault().sanitize(word.repeat(Math.floor(300000 / word.length)));
+    assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
+test('300 KB of padding, or a dotted run of secret words before an operator, sanitizes in linear time (#166)', function () {
+  var padding = ' '.repeat(300000);
+  [padding + 'x', '\t'.repeat(300000) + 'x', 'password' + padding, 'password:' + padding, 'Authorization: ' + padding + 'x', 'password is' + padding + 'x',
+    'pwd.'.repeat(75000) + ': x', 'pwd-'.repeat(75000) + '=x', 'password_'.repeat(33000) + ': "'].forEach(function (text) {
+    var started = Date.now();
+    assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
+    assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 16)) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

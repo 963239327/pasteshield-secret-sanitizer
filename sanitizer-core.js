@@ -242,11 +242,12 @@
     if (PLACEHOLDER_EXACT_RE.test(trimmed) || hasExistingPlaceholder(trimmed)) return true;
     if (trimmed.charAt(0) === '$') return true;
     if (/^\{\{.*\}\}$/.test(trimmed) || /^<.*>$/.test(trimmed)) return true;
+    if (/^#\{[^{}]*\}$/.test(trimmed)) return true; // Ruby interpolation (#163)
     if (/^(?:https?:\/\/|\/|\.\/|\.\.\/)/.test(trimmed) && !/:\/\/[^/\s]+:[^/\s]+@/.test(trimmed)) {
       return true;
     }
     var lower = trimmed.toLowerCase();
-    if (IGNORED_ENV_VALUES[lower]) return true;
+    if (IGNORED_ENV_VALUES[lower.replace(/\?$/, '')]) return true; // also a nullable type: `password: String?` (#164)
     return CODE_REFERENCE_RE.test(trimmed);
   }
 
@@ -274,7 +275,7 @@
   var PROSE_PASSWORD_RES = [
     new RegExp('(\\b' + PROSE_SECRET_WORD + '(?:[ \\t]+(?:for|of|on|to|at)(?:[ \\t]+[^\\s:]{1,40}){1,3}?)?' +
       '(?:[ \\t]+(?:is|was|has[ \\t]+been|will[ \\t]+be|should[ \\t]+be)' +
-      '(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated)[ \\t]+to))?[ \\t]*:?|[ \\t]+[-\u2013\u2014])[ \\t]+)' + PROSE_VALUE, 'gi'),
+      '(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated)[ \\t]+to))?(?:[ \\t]*:)?|[ \\t]+[-\u2013\u2014])[ \\t]+)' + PROSE_VALUE, 'gi'),
     new RegExp('(\\b(?:use|using|with|enter|type)[ \\t]+(?:the[ \\t]+|a[ \\t]+)?(?:new[ \\t]+)?' + PROSE_SECRET_WORD + '[ \\t]+)' +
       PROSE_VALUE, 'gi')
   ];
@@ -404,10 +405,60 @@
   // A secret-named key, then whitespace, '(' or (after a Ruby symbol) ',' and a quoted value (#158). The key run
   // starts after a non-key character (not a $VAR) and must reach a quote first, so a long run is scanned once; a
   // getter's argument names a secret.
-  var SPACED_SECRET_RE = new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]*(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|' +
+  var SPACED_SECRET_RE = new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]+(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|' +
     'PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|TOKEN|(?<![A-Za-z])PASS))' +
     '([ \\t]*\\([ \\t]*|[ \\t]*,[ \\t]*|[ \\t]+))(["\'])([^"\'\\r\\n]{6,})\\4', 'gi');
   var SECRET_GETTER_RE = /^(?:get|read|load|fetch|find|has|is|check|validate|verify|lookup|require|resolve|delete|remove|show|print|log)(?:[-_A-Z0-9]|$)/;
+  // A quoted, Ruby symbol or subscript key (#163): `os.environ["DB_PASSWORD"] = "…"`, `$config['password'] = '…'`,
+  // `config[:password] ||= "…"`, Perl `$cfg{password} = '…'`, `'password' => '…'` and `:password => "…"`. A bare
+  // `password => "…"` is a JavaScript arrow function unless it fills the line (#165). The first lookahead bounds the key, so a long run stays linear.
+  var KEY_WORDS = '(?:(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|' +
+    'AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY)[\\w.-]{0,60}|TOKEN|(?<![A-Za-z])PASS)';
+  var KEY_NAME = '[\\w.:\\/ -]{0,60}?' + KEY_WORDS;
+  // A string with an optional prefix (b"…", @"…", N'…', r#"…"#); it may hold the other quotes and escapes (#164)
+  var STRING_VALUE = '(?:[bruf]{1,2}#{0,3}|[@$LN]{1,2})?("""|\'\'\'|["\'`]))((?:(?!\\2)[^\\\\\\r\\n]|\\\\.){6,})(?=\\2)';
+  var KEYED_SECRET_RES = [
+    new RegExp('([[{](?=[^\\]}\\r\\n]{1,140}[\\]}])[ \\t]*(?:@?["\'`]|:)?' + KEY_NAME + '["\'`]?[ \\t]*[\\]}][ \\t]*(?:\\?\\?|\\|\\||\\+)?[=:][ \\t]*' +
+      STRING_VALUE, 'gi'),
+    new RegExp('((?:["\'](?=[^"\'\\r\\n]{1,140}["\'][ \\t]*=>)' + KEY_NAME + '["\']|(?<![\\w:]):(?=[\\w.-]{1,140}[ \\t]*=>)' + KEY_NAME + ')[ \\t]*=>[ \\t]*' +
+      STRING_VALUE, 'gi'),
+    // the declared type between the key and '=' (#164): `password: str | None =`, `apiKey?: string =`, `KEY: &'static str =`,
+    // Go `apiKey string =`, T-SQL `@password NVARCHAR(50) =`, C `password[32] =`; or no type, for the strings 11a leaves
+    new RegExp('((?<![\\w.-])["\']?[\\w.-]{0,60}?' + KEY_WORDS + '(?:["\']?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:+]?=|:)|' +
+      '[?!]?[ \\t]*:[ \\t]*(?:&(?:\'\\w+[ \\t]+)?)?(?:[A-Za-z_][\\w.]{0,40}|\\[[\\w; \\t]{0,20}\\])' +
+      '(?:[ \\t]*(?:\\[[\\w., |\\t]{0,40}\\]|<[\\w., |\\t]{0,40}>|[?!]|\\|[ \\t]*[A-Za-z_]\\w{0,40})){0,4}[ \\t]*=|' +
+      '[ \\t]+(?:\\*?string|\\[\\]byte|n?(?:var)?char2?[ \\t]*(?:\\([ \\t]*\\w{1,10}[ \\t]*\\))?|n?text)[ \\t]*=|' +
+      '[ \\t]*\\[[\\w +*]{0,30}\\][ \\t]*=)[ \\t]*' + STRING_VALUE, 'gi'),
+    // JSON written inside a string: `curl -d "{\"password\": \"…\"}"` (#164)
+    new RegExp('(\\\\{1,7}["\']' + KEY_NAME + '\\\\{1,7}["\'][ \\t]*:[ \\t]*(\\\\{1,7}["\']))((?:(?!\\\\{1,7}["\'])[^\\r\\n]){6,})(?=\\2)', 'gi')
+  ];
+  // A secret behind other code or operators (#165). Prose such as `errors.password || "Password is required"` stays.
+  var KEY_START = '(?<![\\w.-])["\']?[\\w.-]{0,60}?' + KEY_WORDS;
+  var FALLBACK_SECRET_RES = [
+    // the fallback of a read: `password = env("X") ?: "…"`, `process.env.API_KEY || "…"`, `os.getenv("API_KEY") or "…"`
+    new RegExp('(' + KEY_START + '["\']?[ \\t]*:?[=:][ \\t]*[\\w.$?!]{1,80}(?:\\([^()\\r\\n]{0,80}\\)|\\[[^\\]\\r\\n]{0,80}\\])?' +
+      '[ \\t]*(?:\\|\\||\\?\\?|\\?:|\\bor\\b)[ \\t]*' + STRING_VALUE, 'gi'),
+    new RegExp('(' + KEY_START + '(?:[ \\t]*(?:\\|\\||\\?\\?|\\?:)|["\'][ \\t]*[)\\]]{1,2}[ \\t]*(?:\\|\\||\\?\\?|\\?:|or\\b))[ \\t]*' + STRING_VALUE, 'gi'),
+    // the default in `${DB_PASSWORD:-…}` (shell, Compose) and `${db.password:…}` (Spring), or in any variable under a secret key;
+    // `:?` and `:+` give a message or another value, `${TOKEN:0:8}` is a substring
+    new RegExp('((?:' + KEY_START + '["\']?[ \\t]*[=:][ \\t]*["\']?(?:\\$\\{[\\w.-]{1,60}:[-=]?){1,3}|\\$\\{[\\w.-]{0,60}?' + KEY_WORDS + ':[-=]?)())' +
+      '((?![?+$]|-?\\d{1,9}:)[^\\s"\'`{}][^\\r\\n"\'`{}]{5,})(?=\\})', 'gi'),
+    // a bare `password => "…"` (Logstash, Puppet, Perl) only as a whole line; elsewhere it is an arrow function
+    new RegExp('(^[ \\t]*' + KEY_START + '[ \\t]*=>[ \\t]*' + STRING_VALUE + '(?=["\'`]{1,3}[ \\t]*,?[ \\t]*(?:#.*)?\\r?$)', 'gim'),
+    // Scala `"password" -> "…"` and Kotlin `"password" to "…"` as a map entry, R `password <- "…"`
+    new RegExp('((?:(?:^|[(,])[ \\t]*["\']' + KEY_NAME + '["\'][ \\t]*(?:->|to\\b)|' + KEY_START + '[ \\t]*<-)[ \\t]*' + STRING_VALUE, 'gim'),
+    // a string in parentheses or a wrapper that only holds it: `password: SecretStr = SecretStr("…")`, `[]byte("…")`
+    new RegExp('(' + KEY_START + '["\']?(?:[ \\t]*:[ \\t]*[\\w.]{1,40})?[ \\t]*:?[=:][ \\t]*(?:new[ \\t]+)?(?:(?:pydantic\\.)?Secret(?:Str|Bytes)|' +
+      'SecretString::(?:new|from)|String(?:::from)?|std::string|str|aws\\.String|Buffer\\.from|\\[\\]byte|Some)?\\([ \\t]*' + STRING_VALUE, 'gi')
+  ];
+  var PROSE_VALUE_RE = /^\s*[A-Za-z][A-Za-z',]*(?: [A-Za-z',]+)+[.!?:]*\s*$/;
+  function opensInsideString(prefix, quoteChar) {
+    return prefix.charAt(0) === quoteChar && prefix.indexOf(quoteChar, 1) === (prefix.slice(-1) === quoteChar ? prefix.length - 1 : -1);
+  }
+  // Code between two string literals, not a value: `"password = '" + pw + "'"`, `'{"password": "' . $pw . '"}'` (#164)
+  var CODE_BETWEEN_STRINGS_RE = /^["'`]?[ \t]*[+.,;:)&|%}\]](?:.*[ \t"'`(])?$/;
+  // Laravel validation rules and casts under a secret's name: 'required|min:8', 'nullable|string', 'hashed'
+  var VALIDATION_RULE_RE = /^(?:required(?:_[a-z_]+)?|nullable|sometimes|filled|present|bail|string|confirmed|hashed|encrypted|(?:min|max|size|between|regex|same|different)(?=:))(?::[^|]*)?(?:\|[a-z_]+(?::[^|]*)?)*$/;
   // YAML (#156): a key whose value is a block scalar, and tags whose value names a secret stored elsewhere
   // (Home Assistant !secret, CloudFormation !Ref)
   var YAML_BLOCK_KEY_RE = /^([ \t]*(?:-[ \t]+)?)(["']?)([A-Za-z0-9_.-]+)\2[ \t]*:[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*[|>][-+0-9]{0,2}[ \t]*(?:#.*)?\r?$/;
@@ -435,7 +486,7 @@
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
   // Header.Set("Authorization", …). Basic keeps rule 7a; Bearer's value is already a placeholder by then (#49).
-  var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
+  var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*(?:["'`][ \t]*)?(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
 
   var REGISTRY_CREDENTIAL_RES = [
     // starts at ':_auth…=' and only then looks back for '//', not at every '//' of a long line of URLs (#52)
@@ -889,7 +940,7 @@
     // The scheme is case-insensitive in a header (git's `http.extraheader="AUTHORIZATION: basic …"`); in prose a
     // lower-case "basic" is only a word, so other cases need the header name (#54)
     text = text.replace(
-      /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*["'`]?[ \t]*basic[ \t]+)([A-Za-z0-9+\/]{4,}={0,2})(?![A-Za-z0-9+\/=])/gi,
+      /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*(?:["'`][ \t]*)?basic[ \t]+)([A-Za-z0-9+\/]{4,}={0,2})(?![A-Za-z0-9+\/=])/gi,
       function (full, prefix, b64) {
         if (!isBasicCredential(b64)) return full;
         return prefix + recordMatch('HTTP_AUTH', b64);
@@ -1045,23 +1096,38 @@
       });
     });
 
+    // 11a″. Quoted, symbol and subscript keys (#163), typed declarations and prefixed or quote-holding strings (#164).
+    // They run before 11a, whose value stops at an escaped quote.
+    KEYED_SECRET_RES.concat(FALLBACK_SECRET_RES).forEach(function (re, index) {
+      text = text.replace(re, function (full, prefix, quoteChar, secretVal) {
+        if (isSkippableEnvValue(secretVal) || VALIDATION_RULE_RE.test(secretVal)) return full;
+        if (CODE_BETWEEN_STRINGS_RE.test(secretVal) || opensInsideString(prefix, quoteChar)) return full;
+        if (quoteChar === '`' && /^\s/.test(secretVal)) return full; // Markdown: `token:` and later `DB_PASS`
+        if (index >= KEYED_SECRET_RES.length && PROSE_VALUE_RE.test(secretVal)) return full;
+        // f"{user}:{pw}" and $"{pw}" hold only variables
+        if (/[f$]["'`]+$/i.test(prefix) && !/[A-Za-z0-9]/.test(secretVal.replace(/\{[^{}]*\}/g, ''))) return full;
+        return prefix + recordMatch('ENV_SECRET', secretVal);
+      });
+    });
+
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
     // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154) and Make / Go `?=` / `:=` (#158)
     // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
-    // fails once instead of retrying every secret word inside it (#52).
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?|\|\||\?)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:]))[A-Za-z0-9_.-]*["']?[ \t]*(?:\?\?=|\|\|=|[?:]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
+    // fails once instead of retrying every secret word inside it (#52). It needs a key character, or every space in
+    // a run would rescan the rest, and the run after the secret word is bounded (#166).
+    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]+["']?[ \t]*(?:\?\?|\|\||\?)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:]))[A-Za-z0-9_.-]{0,200}["']?[ \t]*(?:\?\?=|\|\|=|[?:]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
-      if (assignmentPrefix.charAt(0) === quoteChar && assignmentPrefix.indexOf(quoteChar, 1) < 0) return full;
+      if (opensInsideString(assignmentPrefix, quoteChar)) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
     });
 
     // 11b. Unquoted .env / YAML / INI secret assignments, also Make's `?=`, `:=` and `+=` (#158)
     // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
     // ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]*[ \t]*(?:\?\?|\|\||[?+])?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:]))[A-Za-z0-9_.-]*[ \t]*(?:\?\?=|\|\|=|[?:+]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
+    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]+[ \t]*(?:\?\?|\|\||[?+])?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:]))[A-Za-z0-9_.-]{0,200}[ \t]*(?:\?\?=|\|\|=|[?:+]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
     text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
       // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)

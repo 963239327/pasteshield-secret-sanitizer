@@ -128,7 +128,15 @@ const checkPlaygroundEnd = (where, end, { afterRestore = true } = {}) => {
 const restoreDemo = async (page) => {
   await page.locator('#runSanitizeBtn').click({ timeout: 3000 });
   await page.locator('#runRestoreBtn').click({ timeout: 3000 });
-  await page.waitForTimeout(250);
+  await page.evaluate(async () => {
+    // The page scrolls smoothly; on a busy machine that outlasts any fixed wait.
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    let last = -1;
+    for (let still = 0, end = Date.now() + 4000; still < 15 && Date.now() < end; await frame()) {
+      still = window.scrollY === last ? still + 1 : 0;
+      last = window.scrollY;
+    }
+  });
 };
 const links = new Set();
 const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
