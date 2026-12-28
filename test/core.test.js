@@ -1840,6 +1840,38 @@ test('secrets behind a quoted, symbol or subscript key are redacted and restored
   });
 });
 
+test('secrets in typed declarations and prefixed, quote-holding or escaped strings are redacted and restored; code stays (#164)', function () {
+  var secrets = [
+    'password: str = "Tr0ub4dor-Horse81"', 'api_key: Optional[str] = "Tr0ub4dor-Horse82"', 'api_key: str | None = "Tr0ub4dor-Horse83"',
+    "let password: string = 'Tr0ub4dor-Horse84';", "private readonly apiKey?: string = 'Tr0ub4dor-Horse85';", 'val password: String? = "Tr0ub4dor-Horse86"',
+    'const API_KEY: &str = "Tr0ub4dor-Horse87";', "static API_KEY: &'static str = r#\"Tr0ub4dor-Horse88\"#;", 'const KEY_SECRET: &[u8] = b"Tr0ub4dor-Horse89";',
+    'const apiKey string = "Tr0ub4dor-Horse90"', 'const char password[] = "Tr0ub4dor-Horse91";', "DECLARE @password NVARCHAR(50) = N'Tr0ub4dor-Horse92'",
+    'NSString *apiKey = @"Tr0ub4dor-Horse93";', 'password = """Tr0ub4dor-Horse94"""', `"password": "Tr0ub4dor'Horse95",`, '"password": "Tr0ub4dor\\"Horse96",',
+    'token = f"Tr0ub4dor-Horse97-{suffix}"', 'curl -d "{\\"password\\": \\"Tr0ub4dor-Horse98\\"}" https://api.example.com'
+  ].join('\n');
+  var vault = Core.createVault();
+  var res = vault.sanitize(secrets);
+  assert.equal(res.countsByCategory.ENV_SECRET, 18);
+  assert.doesNotMatch(res.sanitizedText, /Horse/);
+  assert.match(res.sanitizedText, /^api_key: str \| None = "<ENV_SECRET_\d+>"$/m);
+  assert.match(res.sanitizedText, /^password = """<ENV_SECRET_\d+>"""$/m);
+  assert.match(res.sanitizedText, /\{\\"password\\": \\"<ENV_SECRET_\d+>\\"\}/);
+  assert.equal(vault.restore(res.sanitizedText).restoredText, secrets);
+  var kept = [
+    'secret: string;', 'password: str = get_password()', 'password: str = ""', "token: string = 'short'", 'password: string == "Tr0ub4dor-Horse81"',
+    'function f(token: string, label = "Some label")', '{ token: string, name: "Some name" }', `"UPDATE u SET password = '" + hash + "' WHERE id = 1"`,
+    `'{"password": "' + pw + '"}'`, `"password='" . $hash . "'"`, `'Enter password: ' + ask("it") + ' more'`, 'token = f"{user}.{part}"', 'token = $"{user}:{part}"',
+    `"password: str"; x = "it's a label"`, '"password=" DB_VALUE_MACRO "&retry=1"', 'a YAML `token:` and then `DB_PASS` too', '"{\\"password\\": \\"\\"}"'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['password: string '.repeat(20000), 'password: a[b]'.repeat(20000), 'password = "'.repeat(25000), `password = "\\`.repeat(25000),
+    '\\'.repeat(300000), '\\"password'.repeat(30000), '\\"password\\": \\"'.repeat(20000)].forEach(function (text) {
+    var started = Date.now();
+    Core.createVault().sanitize(text);
+    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+  });
+});
+
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
     var started = Date.now();

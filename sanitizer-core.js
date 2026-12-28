@@ -247,7 +247,7 @@
       return true;
     }
     var lower = trimmed.toLowerCase();
-    if (IGNORED_ENV_VALUES[lower]) return true;
+    if (IGNORED_ENV_VALUES[lower.replace(/\?$/, '')]) return true; // also a nullable type: `password: String?` (#164)
     return CODE_REFERENCE_RE.test(trimmed);
   }
 
@@ -412,15 +412,31 @@
   // A quoted, Ruby symbol or subscript key (#163): `os.environ["DB_PASSWORD"] = "…"`, `$config['password'] = '…'`,
   // `config[:password] ||= "…"`, Perl `$cfg{password} = '…'`, `'password' => '…'` and `:password => "…"`. A bare
   // `password => "…"` is a JavaScript arrow function. The first lookahead bounds the key, so a long run stays linear.
-  var KEY_NAME = '[\\w.:\\/ -]{0,60}?(?:(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|' +
+  var KEY_WORDS = '(?:(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|' +
     'AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY)[\\w.-]{0,60}|TOKEN|(?<![A-Za-z])PASS)';
-  var STRING_VALUE = '(?:[bru]|@)?(["\'`]))((?:(?!\\2)[^\\\\\\r\\n]|\\\\.){6,})(?=\\2)';
+  var KEY_NAME = '[\\w.:\\/ -]{0,60}?' + KEY_WORDS;
+  // A string with an optional prefix (b"…", @"…", N'…', r#"…"#); it may hold the other quotes and escapes (#164)
+  var STRING_VALUE = '(?:[bruf]{1,2}#{0,3}|[@$LN]{1,2})?("""|\'\'\'|["\'`]))((?:(?!\\2)[^\\\\\\r\\n]|\\\\.){6,})(?=\\2)';
   var KEYED_SECRET_RES = [
     new RegExp('([[{](?=[^\\]}\\r\\n]{1,140}[\\]}])[ \\t]*(?:@?["\'`]|:)?' + KEY_NAME + '["\'`]?[ \\t]*[\\]}][ \\t]*(?:\\?\\?|\\|\\||\\+)?[=:][ \\t]*' +
       STRING_VALUE, 'gi'),
     new RegExp('((?:["\'](?=[^"\'\\r\\n]{1,140}["\'][ \\t]*=>)' + KEY_NAME + '["\']|(?<![\\w:]):(?=[\\w.-]{1,140}[ \\t]*=>)' + KEY_NAME + ')[ \\t]*=>[ \\t]*' +
-      STRING_VALUE, 'gi')
+      STRING_VALUE, 'gi'),
+    // the declared type between the key and '=' (#164): `password: str | None =`, `apiKey?: string =`, `KEY: &'static str =`,
+    // Go `apiKey string =`, T-SQL `@password NVARCHAR(50) =`, C `password[32] =`; or no type, for the strings 11a leaves
+    new RegExp('((?<![\\w.-])["\']?[\\w.-]{0,60}?' + KEY_WORDS + '(?:["\']?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:+]?=|:)|' +
+      '[?!]?[ \\t]*:[ \\t]*(?:&(?:\'\\w+[ \\t]+)?)?(?:[A-Za-z_][\\w.]{0,40}|\\[[\\w; \\t]{0,20}\\])' +
+      '(?:[ \\t]*(?:\\[[\\w., |\\t]{0,40}\\]|<[\\w., |\\t]{0,40}>|[?!]|\\|[ \\t]*[A-Za-z_]\\w{0,40})){0,4}[ \\t]*=|' +
+      '[ \\t]+(?:\\*?string|\\[\\]byte|n?(?:var)?char2?[ \\t]*(?:\\([ \\t]*\\w{1,10}[ \\t]*\\))?|n?text)[ \\t]*=|' +
+      '[ \\t]*\\[[\\w +*]{0,30}\\][ \\t]*=)[ \\t]*' + STRING_VALUE, 'gi'),
+    // JSON written inside a string: `curl -d "{\"password\": \"…\"}"` (#164)
+    new RegExp('(\\\\{1,7}["\']' + KEY_NAME + '\\\\{1,7}["\'][ \\t]*:[ \\t]*(\\\\{1,7}["\']))((?:(?!\\\\{1,7}["\'])[^\\r\\n]){6,})(?=\\2)', 'gi')
   ];
+  function opensInsideString(prefix, quoteChar) {
+    return prefix.charAt(0) === quoteChar && prefix.indexOf(quoteChar, 1) === (prefix.slice(-1) === quoteChar ? prefix.length - 1 : -1);
+  }
+  // Code between two string literals, not a value: `"password = '" + pw + "'"`, `'{"password": "' . $pw . '"}'` (#164)
+  var CODE_BETWEEN_STRINGS_RE = /^["'`]?[ \t]*[+.,;:)&|%}\]](?:.*[ \t"'`(])?$/;
   // Laravel validation rules and casts under a secret's name: 'required|min:8', 'nullable|string', 'hashed'
   var VALIDATION_RULE_RE = /^(?:required(?:_[a-z_]+)?|nullable|sometimes|filled|present|bail|string|confirmed|hashed|encrypted|(?:min|max|size|between|regex|same|different)(?=:))(?::[^|]*)?(?:\|[a-z_]+(?::[^|]*)?)*$/;
   // YAML (#156): a key whose value is a block scalar, and tags whose value names a secret stored elsewhere
@@ -1060,6 +1076,19 @@
       });
     });
 
+    // 11a″. Quoted, symbol and subscript keys (#163), typed declarations and prefixed or quote-holding strings (#164).
+    // They run before 11a, whose value stops at an escaped quote.
+    KEYED_SECRET_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, quoteChar, secretVal) {
+        if (isSkippableEnvValue(secretVal) || VALIDATION_RULE_RE.test(secretVal)) return full;
+        if (CODE_BETWEEN_STRINGS_RE.test(secretVal) || opensInsideString(prefix, quoteChar)) return full;
+        if (quoteChar === '`' && /^\s/.test(secretVal)) return full; // Markdown: `token:` and later `DB_PASS`
+        // f"{user}:{pw}" and $"{pw}" hold only variables
+        if (/[f$]["'`]+$/i.test(prefix) && !/[A-Za-z0-9]/.test(secretVal.replace(/\{[^{}]*\}/g, ''))) return full;
+        return prefix + recordMatch('ENV_SECRET', secretVal);
+      });
+    });
+
     // Any key ending in TOKEN (DISCORD_TOKEN, token:) or the word PASS (DB_PASS) counts too, but only as the
     // last part of the key, so max_tokens, tokenizer, TOKEN_TYPE, BYPASS_MODE and PASSPORT stay untouched.
     // 11a. Quoted secret assignments, also the compound `??=` / `||=` (#154) and Make / Go `?=` / `:=` (#158)
@@ -1069,16 +1098,8 @@
     text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
-      if (assignmentPrefix.charAt(0) === quoteChar && assignmentPrefix.indexOf(quoteChar, 1) < 0) return full;
+      if (opensInsideString(assignmentPrefix, quoteChar)) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
-    });
-
-    // 11a''. Quoted, symbol and subscript keys (#163)
-    KEYED_SECRET_RES.forEach(function (re) {
-      text = text.replace(re, function (full, prefix, quoteChar, secretVal) {
-        if (isSkippableEnvValue(secretVal) || VALIDATION_RULE_RE.test(secretVal)) return full;
-        return prefix + recordMatch('ENV_SECRET', secretVal);
-      });
     });
 
     // 11b. Unquoted .env / YAML / INI secret assignments, also Make's `?=`, `:=` and `+=` (#158)
