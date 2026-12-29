@@ -56,6 +56,7 @@ function createVscode(setup) {
   var hoverProviders = [];
   var clipboard = { text: setup.clipboard || '' };
   var config = setup.config || {};
+  var workspaceConfig = setup.workspaceConfig || {};
   var configListeners = [];
   var docListeners = { open: [], save: [] };
   var editorListeners = { visible: [], ranges: [], change: [] };
@@ -176,10 +177,14 @@ function createVscode(setup) {
       getConfiguration: function (section) {
         return {
           get: function (key, fallback) {
+            if (Object.prototype.hasOwnProperty.call(workspaceConfig, key)) return workspaceConfig[key];
             return Object.prototype.hasOwnProperty.call(config, key) ? config[key] : fallback;
           },
+          inspect: function (key) {
+            return { key: section + '.' + key, globalValue: config[key], workspaceValue: workspaceConfig[key] };
+          },
           update: async function (key, value, target) {
-            config[key] = value;
+            (target === vscode.ConfigurationTarget.Workspace ? workspaceConfig : config)[key] = value;
             vscode.configUpdates.push({ key: key, value: value, target: target });
             vscode.changeConfig(section + '.' + key);
           }

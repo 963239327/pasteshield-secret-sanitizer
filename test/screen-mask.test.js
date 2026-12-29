@@ -199,6 +199,19 @@ test('the extension hides values in visible credential files on activation, on s
   app.context.subscriptions.forEach(function (s) { if (s && typeof s.dispose === 'function') s.dispose(); });
 });
 
+[false, true].forEach(function (inWorkspace) {
+  test('the toggle changes and reports the workspace value when it is ' + inWorkspace + ' (#161)', async function () {
+    var env = fv.createEditor('OPENAI_API_KEY=' + F.OPENAI_KEY + '\n', null, { fileName: '/w/.env' });
+    var app = await start({ visibleEditors: [env], workspaceConfig: { 'hideOnScreen.enabled': inWorkspace } });
+    for (var on of [!inWorkspace, inWorkspace]) {
+      await app.vscode.run('pasteshield.toggleHideOnScreen');
+      assert.match(app.vscode.shown.info.pop(), on ? /now hidden on screen/ : /shown on screen again/);
+      assert.deepEqual(masked(env.document.text, env.decorations), on ? [F.OPENAI_KEY] : []);
+      assert.deepEqual(app.vscode.configUpdates.pop(), { key: 'hideOnScreen.enabled', value: on, target: app.vscode.ConfigurationTarget.Workspace });
+    }
+  });
+});
+
 test('large files are masked around the visible lines and again on scroll (#161)', async function () {
   var lines = [];
   for (var i = 0; i < 2000; i++) lines.push('SETTING_' + i + '=value ' + i);

@@ -217,9 +217,12 @@ function register(vscode, context, opts) {
     refresh: refresh,
     enabled: function () { return settings(vscode).enabled; },
     toggle: async function () {
-      var next = !settings(vscode).enabled;
-      await vscode.workspace.getConfiguration('pasteshield').update('hideOnScreen.enabled', next, vscode.ConfigurationTarget.Global);
-      return next;
+      var cfg = vscode.workspace.getConfiguration('pasteshield');
+      // a workspace value overrides the user setting, so change the one in effect and report what is in effect after
+      var inWorkspace = cfg.inspect('hideOnScreen.enabled').workspaceValue !== undefined;
+      await cfg.update('hideOnScreen.enabled', !settings(vscode).enabled,
+        inWorkspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+      return settings(vscode).enabled;
     }
   };
 }
