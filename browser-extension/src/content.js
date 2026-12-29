@@ -43,6 +43,7 @@
   // a number in extension storage, never values or sites: the rating ask comes once, after this many masks (#108)
   var RATING_KEYS = ['maskCount', 'ratingAsked'];
   var FILE_LIMIT = 5 * 1024 * 1024;
+  var HEAD_BYTES = 64 * 1024;
   var TEXT_TYPE_RE = /^text\/|^application\/(?:json|xml|x-yaml|yaml|toml|x-sh|javascript|sql|x-ndjson)\b/;
   var TEXT_NAME_RE = new RegExp('^\\.env(?:[.\\w-]*)$|\\.(?:env|log|txt|md|json|jsonl|ya?ml|toml|ini|conf|cfg|properties|' +
     'xml|csv|sql|sh|bash|zsh|ps1|har|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|cs|php|c|h|cpp|swift|tf|tfvars|pem|key|pub|' +
@@ -60,9 +61,25 @@
     return file.size <= FILE_LIMIT && (knownText(file) || UNKNOWN_TYPE_RE.test(file.type));
   }
 
-  /** A text file too large to check (#148): never handed on unread without the user's say. */
+  /** A file too large to check that is or may be text (#148): never handed on unread without the user's say. */
   function tooLarge(file) {
-    return file.size > FILE_LIMIT && knownText(file);
+    return file.size > FILE_LIMIT && (knownText(file) || UNKNOWN_TYPE_RE.test(file.type));
+  }
+
+  /** Whether a large file is text: by name or type, else by its first 64 KB (`nohup.out`, `app.log.1`). Unreadable counts as text. */
+  function readsAsText(file) {
+    if (knownText(file)) return Promise.resolve(true);
+    return file.slice(0, HEAD_BYTES).arrayBuffer().then(function (head) {
+      var bytes = new Uint8Array(head);
+      if (bytes.indexOf(0) !== -1) return false;
+      try {
+        // stream: the cut may fall inside a character
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    }).then(null, function () { return true; });
   }
 
   function screened(file) {
@@ -582,16 +599,19 @@
       if (paths.some(Boolean)) input.dispatchEvent(new win.CustomEvent(PATHS_EVENT, { detail: JSON.stringify(paths) }));
     }
 
-    /** Files that hold a text file too large to check wait for "Attach unchecked", which runs `attach` (#148). */
+    /** Files that hold a text file too large to check wait for "Attach unchecked", which runs `attach` (#148); false when none does. */
     function holdTooLarge(files, target, attach) {
-      return maskFiles(files).then(function (masked) {
-        var out = masked ? masked.files : files;
-        showNotice(Settings.describeTooLarge(files.filter(tooLarge).map(fileName), masked ? masked.total : 0), target,
-          function () {
+      var large = files.filter(tooLarge);
+      return Promise.all(large.map(readsAsText)).then(function (text) {
+        var held = large.filter(function (_file, i) { return text[i]; });
+        return held.length > 0 && maskFiles(files).then(function (masked) {
+          var out = masked ? masked.files : files;
+          showNotice(Settings.describeTooLarge(held.map(fileName), masked ? masked.total : 0), target, function () {
             hideNotice();
             attach(out);
           }, 'Attach unchecked');
-        return false;
+          return true;
+        });
       });
     }
 
@@ -641,10 +661,12 @@
       event.stopImmediatePropagation();
       var target = event.target;
       var point = { x: event.clientX, y: event.clientY };
-      if (files.some(tooLarge)) {
-        return holdTooLarge(files, target, function (out) { redispatchDrop(target, transferOf(out), point); });
-      }
-      return maskFiles(files).then(function (masked) {
+      return holdTooLarge(files, target, function (out) {
+        redispatchDrop(target, transferOf(out), point);
+      }).then(function (held) {
+        return held ? 'held' : maskFiles(files);
+      }).then(function (masked) {
+        if (masked === 'held') return false;
         if (!masked) return redispatchDrop(target, transferOf(files), point);
         redispatchDrop(target, masked.data, point);
         showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
@@ -661,10 +683,12 @@
       event.stopImmediatePropagation();
       var target = event.target;
       var text = event.clipboardData.getData('text/plain');
-      var held = files.some(tooLarge) && holdTooLarge(files, target, function (out) {
+      return holdTooLarge(files, target, function (out) {
         if (!redispatchPaste(target, out, text)) blockedPaste(target, files);
-      });
-      return (held || maskFiles(files).then(function (masked) {
+      }).then(function (held) {
+        return held ? 'held' : maskFiles(files);
+      }).then(function (masked) {
+        if (masked === 'held') return false;
         if (!masked) return redispatchPaste(target, files, text) || blockedPaste(target, files);
         if (!redispatchPaste(target, masked.files, text)) return blockedPaste(target, files);
         showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
@@ -672,7 +696,7 @@
           redispatchPaste(target, files, text);
         }, 'Attach original');
         return true;
-      })).then(null, function () { return blockedPaste(target, files); });
+      }).then(null, function () { return blockedPaste(target, files); });
     }
 
     /** Hands the page our own paste with `files`; false when this browser's paste events cannot carry files. */
@@ -721,16 +745,17 @@
       // the page hears input and change again once the files are masked
       event.stopImmediatePropagation();
       if (event.type === 'input') return null;
-      if (files.some(tooLarge)) {
-        // nor may the page find the unchecked file in the input before the user's say
-        setInputFiles(input, []);
-        return holdTooLarge(files, input, function (out) {
-          setInputFiles(input, out);
-          fireFileEvents(input);
-        });
-      }
-      return maskFiles(files).then(function (masked) {
-        if (masked) setInputFiles(input, masked.files);
+      // nor may the page find an unchecked large file in the input before the user's say
+      var emptied = files.some(tooLarge);
+      if (emptied) setInputFiles(input, []);
+      return holdTooLarge(files, input, function (out) {
+        setInputFiles(input, out);
+        fireFileEvents(input);
+      }).then(function (held) {
+        return held ? 'held' : maskFiles(files);
+      }).then(function (masked) {
+        if (masked === 'held') return false;
+        if (masked || emptied) setInputFiles(input, masked ? masked.files : files);
         fireFileEvents(input);
         if (!masked) return false;
         showMasked(Settings.describeFiles(masked.total, masked.names), input, function () {

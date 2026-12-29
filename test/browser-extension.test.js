@@ -1879,6 +1879,51 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
   await done(t);
 });
 
+test('content: a large file of unknown type is judged by its first 64 KB: text is held back, binary goes as it is (#148)', async function () {
+  var t = await startContent('<div id="zone"></div><input id="up" type="file" multiple><div id="ed" contenteditable="true"></div>');
+  dragSupport(t.win);
+  var zone = t.doc.getElementById('zone');
+  var up = t.doc.getElementById('up');
+  var ed = t.doc.getElementById('ed');
+  var got = [];
+  var take = function (list) { got.push(Array.prototype.slice.call(list)); };
+  zone.addEventListener('drop', function (ev) { take(ev.dataTransfer.files); ev.preventDefault(); });
+  up.addEventListener('change', function () { take(up.files); });
+  ed.addEventListener('paste', function (ev) { take(ev.clipboardData.files); ev.preventDefault(); });
+  var ways = [
+    function (files) { drop(t.win, zone, transfer(t.win, files)); },
+    function (files) { up.files = transfer(t.win, files).files; up.dispatchEvent(new t.win.Event('change', { bubbles: true })); },
+    function (files) { pasteFile(t.win, ed, files); }
+  ];
+  var pad = 'k'.repeat(5 * 1024 * 1024);
+  var make = function (parts, name, type) { return new t.win.File(parts.concat(pad), name, { type: type || '' }); };
+  // the 64 KB cut falls inside the last of these characters
+  var held = [make(['GITHUB_TOKEN=' + F.GITHUB_PAT + '\n'], 'nohup.out'), make(['x\n'], 'app.log.1', 'application/octet-stream'),
+    make(['a' + '密'.repeat(30000)], 'catalina.out')];
+  var gone = make(['x'], 'gone.out');
+  gone.slice = function () { return { arrayBuffer: function () { return Promise.reject(new Error('gone')); } }; };
+  var nul = make(['\u0000'], 'core.1');
+  var latin = make([new Uint8Array([0xff, 0xfe, 0x41])], 'blob', 'application/octet-stream');
+  for (var way of ways) {
+    for (var file of held.concat(gone)) {
+      got.length = 0;
+      way([nul, file]);
+      await wait(60);
+      assert.equal(got.length, 0, file.name + ' waits');
+      assert.match(t.cs.notice.status.textContent, new RegExp('^PasteShield held back ' + file.name + ': text files over 5 MB'));
+      t.cs.notice.original.click();
+      assert.deepEqual(got, [[nul, file]], 'Attach unchecked');
+    }
+    got.length = 0;
+    way([nul, latin]);
+    assert.equal(got.length, 0, 'the page waits for the check');
+    await wait(60);
+    assert.deepEqual(got, [[nul, latin]], 'binary files go as they are');
+    assert.equal(t.cs.notice.panel.hidden, true, 'without a word');
+  }
+  await done(t);
+});
+
 function press(win, target, init) {
   var e = new win.KeyboardEvent('keydown', Object.assign({ key: 'Enter', bubbles: true, cancelable: true }, init));
   target.dispatchEvent(e);

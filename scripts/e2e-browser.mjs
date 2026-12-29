@@ -193,6 +193,7 @@ fs.writeFileSync(path.join(filesDir, 'proj', '.env'), ENV);
 fs.writeFileSync(path.join(filesDir, 'proj', 'app.js'), 'console.log(1);\n');
 // a log too large to check on the page's thread (#148), its key on the first line
 fs.writeFileSync(path.join(filesDir, 'big.log'), ENV + 'k'.repeat(6 * 1024 * 1024));
+for (const name of ['nohup.out', 'app.log.1', 'catalina.out']) fs.writeFileSync(path.join(filesDir, name), ENV + 'k'.repeat(6 * 1024 * 1024));
 const errors = [];
 let context;
 try {
@@ -421,6 +422,26 @@ try {
       await p.locator('#attach').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(6 * 1024 * 1024) });
       await p.waitForFunction(() => window.attached.length === 8, null, { timeout: 5000 });
       assert.equal(await held.count(), 0, `${url}: a large image goes without a word`);
+      // a large file whose name says nothing is judged by its first 64 KB
+      const heldAs = (name) => p.getByRole('status').filter({ hasText: `held back ${name}: text files over 5 MB` });
+      for (const name of ['nohup.out', 'app.log.1', 'catalina.out']) {
+        for (const mimeType of ['', 'application/octet-stream']) {
+          await p.locator('#attach').setInputFiles({ name, mimeType, buffer: fs.readFileSync(path.join(filesDir, name)) });
+          await heldAs(name).waitFor({ timeout: 5000 });
+          await p.getByRole('button', { name: 'Dismiss' }).click();
+          await p.locator('#dropzone').evaluate((el, [n, type, env]) => {
+            const data = new DataTransfer();
+            data.items.add(new File([env, 'k'.repeat(6 * 1024 * 1024)], n, { type }));
+            el.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, composed: true }));
+          }, [name, mimeType, ENV]);
+          await heldAs(name).waitFor({ timeout: 5000 });
+          await p.getByRole('button', { name: 'Dismiss' }).click();
+        }
+      }
+      assert.equal(await p.evaluate(() => window.attached.length), 8, `${url}: large logs of unknown type never reach the page unasked`);
+      await p.locator('#attach').setInputFiles({ name: 'core.1', mimeType: '', buffer: Buffer.alloc(6 * 1024 * 1024) });
+      await p.waitForFunction(() => window.attached.length === 9, null, { timeout: 5000 });
+      assert.equal(await heldAs('core.1').count(), 0, `${url}: a large binary goes without a word`);
     }
 
     // the host's own uploader, through the browser's file chooser and a desktop drop of a real file (CDP) (#80)
