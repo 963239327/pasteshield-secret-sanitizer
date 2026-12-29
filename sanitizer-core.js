@@ -296,6 +296,11 @@
     return key.toLowerCase() === val.toLowerCase();
   }
 
+  // a longer word that starts as code: `getPassword(a,b);`
+  function startsAsCode(assignmentPrefix, strict) {
+    return isUnquotedCodeValue(assignmentPrefix, strict) || CODE_REFERENCE_RE.test(strict);
+  }
+
   // Where an unquoted value ends (#172). A key inside other text (`Server=db;Password=…;Encrypt=true`, `{password: a, b: c}`)
   // gives its value up to the next separator. A key that starts its line, or follows `docker run -e`, owns the rest of
   // the word, so `#`, `,`, `;`, quotes and brackets in it belong to the value unless the word reads as code.
@@ -1366,10 +1371,8 @@
           assignment += m[3];
         }
         re.lastIndex = at + secretVal.length;
-        if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignment, secretVal) || isPlainCredentialsValue(assignment, secretVal)) continue;
-        // a longer word that starts as code: `getPassword(a,b);`
-        var strict = stickyMatch(BARE_VALUE_RE, text, at);
-        if (strict !== secretVal && (isUnquotedCodeValue(assignment, strict) || CODE_REFERENCE_RE.test(strict))) continue;
+        if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignment, secretVal) || isPlainCredentialsValue(assignment, secretVal) ||
+          startsAsCode(assignment, stickyMatch(BARE_VALUE_RE, text, at))) continue;
         // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)
         if (/:[ \t]*$/.test(assignment) && /^[&*]/.test(secretVal)) continue;
         if (YAML_REFERENCE_TAG_RE.test(assignment + secretVal)) continue;
