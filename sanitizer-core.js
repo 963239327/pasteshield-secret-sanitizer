@@ -48,8 +48,18 @@
     'secretstr': true,
     'optional': true
   };
+  // The words that name a secret, in one place (#173). A stem counts anywhere in a key, an ending only as its last
+  // word, so max_tokens, compass and BYPASS_MODE stay. The rules ignore case, so `dbPass` needs its own
+  // case-sensitive ending; those copies run only on text that holds one (CAMEL_KEY_RE).
+  var SECRET_STEMS = 'SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|' +
+    'SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY';
+  var SECRET_ENDINGS = 'TOKEN|PASSCODE|JWT[_-]?KEY|(?<![A-Za-z])(?:PASS|PW|PSK)';
+  var CAMEL_ENDINGS = '(?<=[a-z])(?:Pass|PASS|Pw|PW|Psk|PSK)';
+  var CAMEL_KEY_RE = /[a-z]P(?:ass|ASS|w|W|sk|SK)(?![A-Za-z])/;
+  // a name given as a value (`name: DB_PASSWORD`, <add key="ApiKey">) must end in one of these
+  var SECRET_NAME_ENDINGS = SECRET_STEMS + '|SECRET[_.-]?KEY(?:[_-]?BASE)?|' + SECRET_ENDINGS;
   // Code that reads a secret instead of holding one (#33): generic types and environment-variable lookups.
-  var CODE_REFERENCE_RE = /^(?:[A-Z]\w*<[\w.<>]+>\??|(?:process\.env|import\.meta\.env|Deno\.env|os\.environ)\b.*|(?:os\.getenv|System\.getenv|getenv|ENV\.fetch)\(.*)$/;
+  var CODE_REFERENCE_RE = /^(?:[A-Z]\w*<[\w.<>,[\]]+>\??|(?:process\.env|import\.meta\.env|Deno\.env|os\.environ)\b.*|(?:os\.getenv|System\.getenv|getenv|ENV\.fetch)\(.*)$/;
 
   // Provider tokens with a fixed, documented prefix (#18). Bounded so they never match inside a longer word;
   // Telegram bot tokens may follow "bot" in an API URL, so they only need a non-digit before them.
@@ -234,17 +244,35 @@
     return PLACEHOLDER_ANY_RE.test(str);
   }
 
+  // A value that starts with '$' and is made only of references (#174): `$NAME`, `${…}`, `$(…)`, `$env:NAME`, `$obj->prop`,
+  // also joined by punctuation and plain words (`$DB_PASS-suffix`). `$ummer2026!Prod` is a password.
+  var REFERENCE = '\\$\\$?(?:(?:env|script|global|local|private|using|variable):)?(?:[A-Za-z_]\\w*|\\d)' +
+    '(?:(?:\\??->|::|\\?\\.|\\.)\\$?[A-Za-z_]\\w*|\\[[^\\]]*\\]?|\\{[^{}]*\\}?)*';
+  var REFERENCES_RE = new RegExp('^' + REFERENCE + '(?:' + REFERENCE + '|\\$[{(].*|(?:[/:._-]|\\\\[nrt])+(?:\\w+|(?=\\$)|$)|[,;](?=\\$))*$');
+  var CRYPT_HASH_RE = /^\$(?:1|2[abxy]?|5|6|7|y|gy|md5|sha1|apr1|argon2(?:id|i|d)|scrypt|pbkdf2[\w-]*|bcrypt[\w-]*|P|H|S)\$/;
+  function isShellReference(val) {
+    if (val.charAt(0) !== '$') return false;
+    // `${`, `$(`, `$[`, an escaped `$$`, `$@` and the like, a crypt hash, a price, a call, a sentence that starts with a variable
+    if (/^\$(?:[${([]|[@*#?!-]$|\d[\d,.]*(?:[/ ]|$)|[\w.]+\(|\w+(?:(?:->|::|\.)\w+)+\(|\w+\s)/.test(val) || CRYPT_HASH_RE.test(val)) return true;
+    // `$DB_PASS@host`; `$PASS&user=…` and `$PASS>file` end the reference
+    if (/^\$[A-Z_][A-Z0-9_]+@/.test(val)) return true;
+    return REFERENCES_RE.test(val.replace(/(?:&[\w.-]+=|[<>]).*$/, '').replace(/[)\]},;.'"]+$/, ''));
+  }
+
+  // `/8Kx!pQ2vN7` is a password, not a path: one segment with a digit, a letter and a symbol or mixed case (#174)
+  var SLASH_PASSWORD_RE = /^\/(?=[^\/]*\d)(?=[^\/]*[A-Za-z])(?:(?=[^\/]*[!#^*$+]|[^\/]*=$)|(?=[^\/]*[a-z])(?=[^\/]*[A-Z]))[^\/\s]+$/;
+
   function isSkippableEnvValue(val) {
     /* node:coverage ignore next */ // the assignment regexes only capture values of 6+ characters
     if (!val) return true;
     var trimmed = String(val).trim();
     if (trimmed.length < 6) return true;
     if (PLACEHOLDER_EXACT_RE.test(trimmed) || hasExistingPlaceholder(trimmed)) return true;
-    if (trimmed.charAt(0) === '$') return true;
+    if (isShellReference(trimmed)) return true;
     if (/^\{\{.*\}\}$/.test(trimmed) || /^<.*>$/.test(trimmed)) return true;
     if (/^#\{[^{}]*\}$/.test(trimmed)) return true; // Ruby interpolation (#163)
     if (/^(?:https?:\/\/|\/|\.\/|\.\.\/)/.test(trimmed) && !/:\/\/[^/\s]+:[^/\s]+@/.test(trimmed)) {
-      return true;
+      return !SLASH_PASSWORD_RE.test(trimmed);
     }
     var lower = trimmed.toLowerCase();
     if (IGNORED_ENV_VALUES[lower.replace(/\?$/, '')]) return true; // also a nullable type: `password: String?` (#164)
@@ -253,8 +281,8 @@
 
   // An unquoted value that is code reading a secret (#45): a call, a member of a common code object,
   // or a variable named like the key (`api_key = api_key`). Quoted strings never get here.
-  var CODE_CALL_RE = /^(?:[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)+\(.*|[A-Za-z_$][\w$]*\(\)?)$/;
-  var CODE_MEMBER_RE = /^(?:self|this|cls|req|request|res|ctx|context|config|cfg|conf|settings|options|opts|props|params|args|kwargs|env|app|data|body|form|input|state|store|secrets|credentials|creds|window|global|globalThis|module)(?:\.|::|->|\?\.)[A-Za-z_$][\w$.?]*$/;
+  var CODE_CALL_RE = /^(?:[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)+\(.*|[A-Za-z_$][\w$]*\((?:\)|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\))?)$/;
+  var CODE_MEMBER_RE = /^(?:self|this|cls|req|request|res|ctx|context|config|cfg|conf|settings|options|opts|props|params|args|kwargs|env|app|data|body|form|input|state|store|secrets|credentials|creds|window|global|globalThis|module|NodeJS)(?:\.|::|->|\?\.)[A-Za-z_$][\w$.?]*$|^this\.#[\w$.?!]+$|^[A-Za-z_$.]+\?\.[A-Za-z_$.?]+$/;
   function isUnquotedCodeValue(assignmentPrefix, val) {
     // a keyword argument's value ends where its call closes: `f(a,password=password)`, `f(pwd=get_pwd())` (#59)
     var unclosed = val.split(')').length - val.split('(').length;
@@ -266,6 +294,66 @@
     // a CLI subcommand such as `eas secret:create` (#53)
     if (/^secrets?:$/.test(assignmentPrefix) && /^[a-z]+$/.test(val)) return true;
     return key.toLowerCase() === val.toLowerCase();
+  }
+
+  // Where an unquoted value ends (#172). A key inside other text (`Server=db;Password=…;Encrypt=true`, `{password: a, b: c}`)
+  // gives its value up to the next separator. A key that starts its line, or follows `docker run -e`, owns the rest of
+  // the word, so `#`, `,`, `;`, quotes and brackets in it belong to the value unless the word reads as code.
+  var BARE_VALUE_RE = /(?:[^\s"'#;,}{[\]]|#(?!\{))*/y;
+  var BARE_WORD_RE = /\S*/y;
+  var OWN_LINE_RE = /(?:(?:^|\n)[+-]?[ \t]*(?:(?:export|ENV|set|-)[ \t]+)*|(?:^|[ \t])(?:-e|--env|--build-arg)[ \t=])$/;
+  function stickyMatch(re, text, at) {
+    re.lastIndex = at;
+    return re.exec(text)[0];
+  }
+  function ownsLine(text, keyStart) {
+    var from = Math.max(0, keyStart - 60);
+    return OWN_LINE_RE.test((from ? ' ' : '') + text.slice(from, keyStart));
+  }
+  function closesOutside(word) {
+    var depth = 0;
+    for (var i = 0; i < word.length; i++) {
+      var ch = word.charAt(i);
+      if (ch === '{' || ch === '[') depth++;
+      else if ((ch === '}' || ch === ']') && --depth < 0) {
+        if (/^[\]})]*(?:$|[,;=.])/.test(word.slice(i, i + 20))) return i;
+        depth = 0;
+      }
+    }
+    return word.length;
+  }
+  function readBareValue(text, at, keyStart, prefix) {
+    var strict = stickyMatch(BARE_VALUE_RE, text, at);
+    if (strict.charAt(0) === '#') strict = '';
+    if (/^[A-Za-z_$][\w$.]*$/.test(strict) && /^\[["'`]/.test(text.substr(at + strict.length, 2))) return ''; // `config["db"]`
+    if (/^[A-Za-z_$.]+\([A-Za-z_$.]*$/.test(strict) && /^,[ \t]/.test(text.substr(at + strict.length, 2))) return ''; // `hash(pw, salt)`
+    if (!ownsLine(text, keyStart)) return strict;
+    var word = stickyMatch(BARE_WORD_RE, text, at);
+    if (word === strict) return strict;
+    if (hasExistingPlaceholder(word)) return strict;
+    if (/^[A-Za-z_$][\w$.]*\([\w$.]+(?:,[\w$.]+)+\);?$/.test(word)) return ''; // `hash(pw,salt);`
+    var next = (/:[ \t]*$/.test(prefix) ? /[;,][\w.-]+[=:]/ : /[;,][\w.-]+=/).exec(word);
+    if (next) word = word.slice(0, next.index);
+    var trimmed = word.replace(/[,;]+$/, '');
+    // `NAME=value` with nothing around '=' and no code punctuation after it: an .env line, where brackets are ordinary
+    var env = trimmed === word && /^[A-Z][A-Z0-9_]*=$/.test(prefix);
+    if (/^#/.test(trimmed) && !(/=$/.test(prefix) && !/^#\{/.test(trimmed))) return '';
+    if (/^[{[]/.test(trimmed) && (!env || /^(?:\{[{%]|\[\[|\{[^{}]*\}$|\[[^[\]]*\]$)/.test(trimmed))) return '';
+    // `code[i - 1]`
+    if (/^[A-Za-z_$][\w$.]*\[[\w$.]+$/.test(trimmed) && /^ [-+*\/%] /.test(text.substr(at + word.length, 3))) return '';
+    if (!env) {
+      trimmed = trimmed.slice(0, closesOutside(trimmed)).replace(/[,;]+$/, '');
+      if (/^[A-Za-z_$][\w$.]*\[(?:-?\d{1,3}|(?:\+\+|--)?[A-Za-z](?:\+\+|--)?|index|idx|\w*:\w*)?\]$/.test(trimmed)) return ''; // `argv[1]`, `tokens[i]`, `s[1:]`, `string[]`
+      if (/^(?:typing\.|t\.)?(?:Optional|Union|List|Dict|Tuple|Set|Literal|Annotated|Final|ClassVar|list|dict|tuple|set)\[/.test(trimmed)) return '';
+    }
+    if ((env ? /["`]/ : /(?:^|[^\w])["'`]|["'`](?:[^\w]|$)/).test(trimmed)) return strict; // a string starts or ends inside: code
+    return trimmed;
+  }
+
+  // CREDENTIALS often names a file, a mode (`credentials: "include"`) or a type, so its value must look like a password
+  function isPlainCredentialsValue(prefix, val) {
+    return /credentials?["']?[ \t]*(?:\?\?|\|\||[?:+])?[=:]?[ \t]*$/i.test(prefix) &&
+      (!/[A-Za-z]/.test(val) || !/[\d!@#$%^&*+=?|]/.test(val) || /^(?:arn:|~|[A-Za-z]:\\|%)|\//.test(val) || ASSET_NAME_RE.test(val));
   }
 
   // Prose that names a password and then gives it (#62). Each rule starts at its password word or verb, and the
@@ -290,7 +378,7 @@
   }
 
   function isVariableReference(val) {
-    return /^(?:\$|\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
+    return isShellReference(val) || /^(?:\{\{|%[A-Za-z_][A-Za-z0-9_]*%$)/.test(val);
   }
 
   // A command-line password flag's value (#28): not a $VAR, an existing placeholder, the next flag or a port mapping.
@@ -405,52 +493,63 @@
   // A secret-named key, then whitespace, '(' or (after a Ruby symbol) ',' and a quoted value (#158). The key run
   // starts after a non-key character (not a $VAR) and must reach a quote first, so a long run is scanned once; a
   // getter's argument names a secret.
-  var SPACED_SECRET_RE = new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]+(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|' +
-    'PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|TOKEN|(?<![A-Za-z])PASS))' +
-    '([ \\t]*\\([ \\t]*|[ \\t]*,[ \\t]*|[ \\t]+))(["\'])([^"\'\\r\\n]{6,})\\4', 'gi');
+  function spacedSecretRe(words, flags) {
+    return new RegExp('(?<![A-Za-z0-9_.:$@%{-])(?=:?[A-Za-z0-9_.-]+(?:[ \\t]*[(,][ \\t]*|[ \\t]+)["\'])((:?[A-Za-z0-9_.-]*(?:' + words + '))' +
+      '([ \\t]*\\([ \\t]*|[ \\t]*,[ \\t]*|[ \\t]+))(["\'])([^"\'\\r\\n]{6,})\\4', flags);
+  }
+  var SPACED_SECRET_RES = [spacedSecretRe(SECRET_STEMS + '|' + SECRET_ENDINGS, 'gi'), spacedSecretRe(CAMEL_ENDINGS, 'g')];
   var SECRET_GETTER_RE = /^(?:get|read|load|fetch|find|has|is|check|validate|verify|lookup|require|resolve|delete|remove|show|print|log)(?:[-_A-Z0-9]|$)/;
   // A quoted, Ruby symbol or subscript key (#163): `os.environ["DB_PASSWORD"] = "…"`, `$config['password'] = '…'`,
   // `config[:password] ||= "…"`, Perl `$cfg{password} = '…'`, `'password' => '…'` and `:password => "…"`. A bare
   // `password => "…"` is a JavaScript arrow function unless it fills the line (#165). The first lookahead bounds the key, so a long run stays linear.
-  var KEY_WORDS = '(?:(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|' +
-    'AUTH[_-]?TOKEN|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY)[\\w.-]{0,60}|TOKEN|(?<![A-Za-z])PASS)';
-  var KEY_NAME = '[\\w.:\\/ -]{0,60}?' + KEY_WORDS;
+  var KEY_WORDS = '(?:(?:' + SECRET_STEMS + ')[\\w.-]{0,60}|' + SECRET_ENDINGS + ')';
+  function keyName(words) {
+    return '[\\w.:\\/ -]{0,60}?' + words;
+  }
   // A string with an optional prefix (b"…", @"…", N'…', r#"…"#); it may hold the other quotes and escapes (#164)
   var STRING_VALUE = '(?:[bruf]{1,2}#{0,3}|[@$LN]{1,2})?("""|\'\'\'|["\'`]))((?:(?!\\2)[^\\\\\\r\\n]|\\\\.){6,})(?=\\2)';
-  var KEYED_SECRET_RES = [
-    new RegExp('([[{](?=[^\\]}\\r\\n]{1,140}[\\]}])[ \\t]*(?:@?["\'`]|:)?' + KEY_NAME + '["\'`]?[ \\t]*[\\]}][ \\t]*(?:\\?\\?|\\|\\||\\+)?[=:][ \\t]*' +
-      STRING_VALUE, 'gi'),
-    new RegExp('((?:["\'](?=[^"\'\\r\\n]{1,140}["\'][ \\t]*=>)' + KEY_NAME + '["\']|(?<![\\w:]):(?=[\\w.-]{1,140}[ \\t]*=>)' + KEY_NAME + ')[ \\t]*=>[ \\t]*' +
-      STRING_VALUE, 'gi'),
+  function keyedSecretRes(words, i) {
+    var name = keyName(words);
+    return [
+    new RegExp('([[{](?=[^\\]}\\r\\n]{1,140}[\\]}])[ \\t]*(?:@?["\'`]|:)?' + name + '["\'`]?[ \\t]*[\\]}][ \\t]*(?:\\?\\?|\\|\\||\\+)?[=:][ \\t]*' +
+      STRING_VALUE, 'g' + i),
+    new RegExp('((?:["\'](?=[^"\'\\r\\n]{1,140}["\'][ \\t]*=>)' + name + '["\']|(?<![\\w:]):(?=[\\w.-]{1,140}[ \\t]*=>)' + name + ')[ \\t]*=>[ \\t]*' +
+      STRING_VALUE, 'g' + i),
     // the declared type between the key and '=' (#164): `password: str | None =`, `apiKey?: string =`, `KEY: &'static str =`,
     // Go `apiKey string =`, T-SQL `@password NVARCHAR(50) =`, C `password[32] =`; or no type, for the strings 11a leaves
-    new RegExp('((?<![\\w.-])["\']?[\\w.-]{0,60}?' + KEY_WORDS + '(?:["\']?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:+]?=|:)|' +
+    new RegExp('((?<![\\w.-])["\']?[\\w.-]{0,60}?' + words + '(?:["\']?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:+]?=|:)|' +
       '[?!]?[ \\t]*:[ \\t]*(?:&(?:\'\\w+[ \\t]+)?)?(?:[A-Za-z_][\\w.]{0,40}|\\[[\\w; \\t]{0,20}\\])' +
       '(?:[ \\t]*(?:\\[[\\w., |\\t]{0,40}\\]|<[\\w., |\\t]{0,40}>|[?!]|\\|[ \\t]*[A-Za-z_]\\w{0,40})){0,4}[ \\t]*=|' +
       '[ \\t]+(?:\\*?string|\\[\\]byte|n?(?:var)?char2?[ \\t]*(?:\\([ \\t]*\\w{1,10}[ \\t]*\\))?|n?text)[ \\t]*=|' +
-      '[ \\t]*\\[[\\w +*]{0,30}\\][ \\t]*=)[ \\t]*' + STRING_VALUE, 'gi'),
+      '[ \\t]*\\[[\\w +*]{0,30}\\][ \\t]*=)[ \\t]*' + STRING_VALUE, 'g' + i),
     // JSON written inside a string: `curl -d "{\"password\": \"…\"}"` (#164)
-    new RegExp('(\\\\{1,7}["\']' + KEY_NAME + '\\\\{1,7}["\'][ \\t]*:[ \\t]*(\\\\{1,7}["\']))((?:(?!\\\\{1,7}["\'])[^\\r\\n]){6,})(?=\\2)', 'gi')
+    new RegExp('(\\\\{1,7}["\']' + name + '\\\\{1,7}["\'][ \\t]*:[ \\t]*(\\\\{1,7}["\']))((?:(?!\\\\{1,7}["\'])[^\\r\\n]){6,})(?=\\2)', 'g' + i)
   ];
+  }
+  var KEYED_SECRET_RES = keyedSecretRes(KEY_WORDS, 'i').concat(keyedSecretRes(CAMEL_ENDINGS, ''));
   // A secret behind other code or operators (#165). Prose such as `errors.password || "Password is required"` stays.
-  var KEY_START = '(?<![\\w.-])["\']?[\\w.-]{0,60}?' + KEY_WORDS;
-  var FALLBACK_SECRET_RES = [
+  function fallbackSecretRes(words, i) {
+    var name = keyName(words);
+    var start = '(?<![\\w.-])["\']?[\\w.-]{0,60}?' + words;
+    return [
     // the fallback of a read: `password = env("X") ?: "…"`, `process.env.API_KEY || "…"`, `os.getenv("API_KEY") or "…"`
-    new RegExp('(' + KEY_START + '["\']?[ \\t]*:?[=:][ \\t]*[\\w.$?!]{1,80}(?:\\([^()\\r\\n]{0,80}\\)|\\[[^\\]\\r\\n]{0,80}\\])?' +
-      '[ \\t]*(?:\\|\\||\\?\\?|\\?:|\\bor\\b)[ \\t]*' + STRING_VALUE, 'gi'),
-    new RegExp('(' + KEY_START + '(?:[ \\t]*(?:\\|\\||\\?\\?|\\?:)|["\'][ \\t]*[)\\]]{1,2}[ \\t]*(?:\\|\\||\\?\\?|\\?:|or\\b))[ \\t]*' + STRING_VALUE, 'gi'),
+    new RegExp('(' + start + '["\']?[ \\t]*:?[=:][ \\t]*[\\w.$?!]{1,80}(?:\\([^()\\r\\n]{0,80}\\)|\\[[^\\]\\r\\n]{0,80}\\])?' +
+      '[ \\t]*(?:\\|\\||\\?\\?|\\?:|\\bor\\b)[ \\t]*' + STRING_VALUE, 'g' + i),
+    new RegExp('(' + start + '(?:[ \\t]*(?:\\|\\||\\?\\?|\\?:)|["\'][ \\t]*[)\\]]{1,2}[ \\t]*(?:\\|\\||\\?\\?|\\?:|or\\b))[ \\t]*' + STRING_VALUE, 'g' + i),
     // the default in `${DB_PASSWORD:-…}` (shell, Compose) and `${db.password:…}` (Spring), or in any variable under a secret key;
     // `:?` and `:+` give a message or another value, `${TOKEN:0:8}` is a substring
-    new RegExp('((?:' + KEY_START + '["\']?[ \\t]*[=:][ \\t]*["\']?(?:\\$\\{[\\w.-]{1,60}:[-=]?){1,3}|\\$\\{[\\w.-]{0,60}?' + KEY_WORDS + ':[-=]?)())' +
-      '((?![?+$]|-?\\d{1,9}:)[^\\s"\'`{}][^\\r\\n"\'`{}]{5,})(?=\\})', 'gi'),
+    new RegExp('((?:' + start + '["\']?[ \\t]*[=:][ \\t]*["\']?(?:\\$\\{[\\w.-]{1,60}:[-=]?){1,3}|\\$\\{[\\w.-]{0,60}?' + words + ':[-=]?)())' +
+      '((?![?+$]|-?\\d{1,9}:)[^\\s"\'`{}][^\\r\\n"\'`{}]{5,})(?=\\})', 'g' + i),
     // a bare `password => "…"` (Logstash, Puppet, Perl) only as a whole line; elsewhere it is an arrow function
-    new RegExp('(^[ \\t]*' + KEY_START + '[ \\t]*=>[ \\t]*' + STRING_VALUE + '(?=["\'`]{1,3}[ \\t]*,?[ \\t]*(?:#.*)?\\r?$)', 'gim'),
+    new RegExp('(^[ \\t]*' + start + '[ \\t]*=>[ \\t]*' + STRING_VALUE + '(?=["\'`]{1,3}[ \\t]*,?[ \\t]*(?:#.*)?\\r?$)', 'gm' + i),
     // Scala `"password" -> "…"` and Kotlin `"password" to "…"` as a map entry, R `password <- "…"`
-    new RegExp('((?:(?:^|[(,])[ \\t]*["\']' + KEY_NAME + '["\'][ \\t]*(?:->|to\\b)|' + KEY_START + '[ \\t]*<-)[ \\t]*' + STRING_VALUE, 'gim'),
+    new RegExp('((?:(?:^|[(,])[ \\t]*["\']' + name + '["\'][ \\t]*(?:->|to\\b)|' + start + '[ \\t]*<-)[ \\t]*' + STRING_VALUE, 'gm' + i),
     // a string in parentheses or a wrapper that only holds it: `password: SecretStr = SecretStr("…")`, `[]byte("…")`
-    new RegExp('(' + KEY_START + '["\']?(?:[ \\t]*:[ \\t]*[\\w.]{1,40})?[ \\t]*:?[=:][ \\t]*(?:new[ \\t]+)?(?:(?:pydantic\\.)?Secret(?:Str|Bytes)|' +
-      'SecretString::(?:new|from)|String(?:::from)?|std::string|str|aws\\.String|Buffer\\.from|\\[\\]byte|Some)?\\([ \\t]*' + STRING_VALUE, 'gi')
+    new RegExp('(' + start + '["\']?(?:[ \\t]*:[ \\t]*[\\w.]{1,40})?[ \\t]*:?[=:][ \\t]*(?:new[ \\t]+)?(?:(?:pydantic\\.)?Secret(?:Str|Bytes)|' +
+      'SecretString::(?:new|from)|String(?:::from)?|std::string|str|aws\\.String|Buffer\\.from|\\[\\]byte|Some)?\\([ \\t]*' + STRING_VALUE, 'g' + i)
   ];
+  }
+  var FALLBACK_SECRET_RES = fallbackSecretRes(KEY_WORDS, 'i').concat(fallbackSecretRes(CAMEL_ENDINGS, ''));
   var PROSE_VALUE_RE = /^\s*[A-Za-z][A-Za-z',]*(?: [A-Za-z',]+)+[.!?:]*\s*$/;
   function opensInsideString(prefix, quoteChar) {
     return prefix.charAt(0) === quoteChar && prefix.indexOf(quoteChar, 1) === (prefix.slice(-1) === quoteChar ? prefix.length - 1 : -1);
@@ -482,11 +581,118 @@
     [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, /((?:^|[ \t])[<>])([^\s'"<>]+)/g],
     [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, /((?:^|[ \t])[<>])([^\s'"<>]+)/g]
   ];
-  var SECRET_NAME_RE = /SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|(?:TOKEN|(?<![A-Z])PASS)$/i;
+  var SECRET_NAME_RE = new RegExp(SECRET_STEMS + '|(?:' + SECRET_ENDINGS + ')$', 'i');
+  function isSecretName(name) {
+    return SECRET_NAME_RE.test(name) || new RegExp(CAMEL_ENDINGS + '$').test(name);
+  }
+
+  // A secret's name and its value in two fields (#171): Kubernetes and ECS `name:` / `value:`, AWS tags, CloudFormation
+  // parameters, Postman, Terraform lists and aws_ssm_parameter; at most three plain fields may stand between them.
+  // Each rule ends right before the value, or captures it. Every gap is bounded, so they stay linear.
+  function pairRules(words, i) {
+    var NAME = '[\\w.:/ -]{0,100}?(?:' + words + ')';
+    var NAME_KEY = '["\']?(?:[Nn]ame|[Kk]ey|ParameterKey)["\']?[ \\t]*[:=][ \\t]*';
+    var VALUE_KEY = '["\']?(?:[Vv]alue|ParameterValue)["\']?[ \\t]*[:=][ \\t]*';
+    var SEP = '(?:[ \\t]*,)?(?:[ \\t]*(?:#|//)[^\\r\\n]{0,200}(?=[\\r\\n]))?\\s{0,200}';
+    var FIELD = '(?!' + NAME_KEY + '|' + VALUE_KEY + ')["\']?[\\w-]{1,40}["\']?[ \\t]*[:=][ \\t]*(?:"[^"\\r\\n]{0,200}"|\'[^\'\\r\\n]{0,200}\'|[\\w./-]{1,80})' + SEP;
+    var QUOTED_NAME = '(?:(["\'])(' + NAME + ')\\2|(' + NAME + ')(?=[\\s,]))';
+    return {
+      forward: new RegExp('(?<![\\w$-])(' + NAME_KEY + ')' + QUOTED_NAME + '(' + SEP + '(?:' + FIELD + '){0,3}?(?<![\\w.-])(?:[\\w.-]{1,60}\\[\\d{1,4}\\]\\.)?)(' + VALUE_KEY + ')', 'g' + i),
+      // the value first, as the first field of its object
+      captured: [
+        new RegExp('((?<=[{(]\\s{0,80}|(?:^|\\n)[ \\t]{0,80}-[ \\t]{1,8})' + VALUE_KEY + '["\']?)((?<=")[^"\\r\\n]{6,500}(?=")|(?<=\')[^\'\\r\\n]{6,500}(?=\')|(?<!["\'])[^\\s"\',{}[\\]]{6,200})' +
+          '(?=["\']?' + SEP + '(?:' + FIELD + '){0,3}?' + NAME_KEY + '(["\']?)' + NAME + '\\3(?=[\\s,})]|$))', 'g' + i),
+        // Terraform `variable "db_password" { default = "…" }`
+        new RegExp('(\\bvariable[ \\t]+"' + NAME + '"[ \\t]*\\{\\s{0,200}(?:(?!default\\b)\\w{1,40}[ \\t]*=[^\\r\\n]{0,300}\\r?\\n\\s{0,200}){0,6}default[ \\t]*=[ \\t]*")([^"\\r\\n]{6,500})(?=")', 'g' + i),
+        // Spring <property name="password"><value>…</value>, Hadoop <name>db.password</name><value>…</value>
+        new RegExp('(<[\\w:.-]+[^<>]{0,300}?\\s(?:name|key)=["\']' + NAME + '["\'][^<>]{0,300}>\\s{0,200}<value>)([^<\\r\\n]{6,500})(?=</value>)', 'g' + i),
+        new RegExp('(<name>\\s{0,20}' + NAME + '\\s{0,20}</name>\\s{0,200}<value>)([^<\\r\\n]{6,500})(?=</value>)', 'g' + i)
+      ]
+    };
+  }
+  var PAIR_RULES = [pairRules(SECRET_NAME_ENDINGS + '|CREDENTIALS?', 'i'), pairRules(CAMEL_ENDINGS, '')];
+  var PAIR_VALUE_RE = /(["'`])((?:(?!\1)[^\\\r\n]|\\.)*)\1/y;
+  // a form's label for a password field, not a password
+  var LABEL_RE = /\b(?:your|enter|here|password|secret|token|key|required)\b/i;
+
+  /** The values of secrets named in a neighbouring field: { start, end } offsets in `text`, in order (#171). */
+  function pairedSecrets(text) {
+    var hits = [];
+    if (!/value\b|\bvariable\b/i.test(text)) return hits;
+    var add = function (start, value, name) {
+      if (isSkippableEnvValue(value) || value.toLowerCase() === name.toLowerCase() || VALIDATION_RULE_RE.test(value)) return;
+      if (PROSE_VALUE_RE.test(value) && LABEL_RE.test(value)) return;
+      if (isPlainCredentialsValue(name, value)) return;
+      hits.push({ start: start, end: start + value.length });
+    };
+    PAIR_RULES.slice(0, CAMEL_KEY_RE.test(text) ? 2 : 1).forEach(function (rules) {
+      var m;
+      rules.forward.lastIndex = 0;
+      while ((m = rules.forward.exec(text))) {
+        var at = m.index + m[0].length;
+        var name = m[3] || m[4];
+        PAIR_VALUE_RE.lastIndex = at;
+        var quoted = PAIR_VALUE_RE.exec(text);
+        rules.forward.lastIndex = at;
+        if (quoted) {
+          add(at + 1, quoted[2], name);
+          continue;
+        }
+        var value = readBareValue(text, at, at - m[6].length, m[6]);
+        // JavaScript or Terraform: `{ name: "password", value: form.password }`, `value = var.db_password`
+        if (m[2] && (m[5].indexOf(',') >= 0 || /=[ \t]*$/.test(m[6]))) continue;
+        if (isUnquotedCodeValue(m[6], value) || /^[&*!]/.test(value)) continue;
+        if (m[5].indexOf(',') >= 0 && !/[^A-Za-z_$.]/.test(value)) continue;
+        add(at, value, name);
+      }
+      rules.captured.forEach(function (re) {
+        text.replace(re, function (full, prefix, value) {
+          var offset = arguments[arguments.length - 2];
+          add(offset + prefix.length, value, '');
+          return full;
+        });
+      });
+    });
+    return hits.sort(function (a, b) { return a.start - b.start; }).filter(function (hit, index, all) {
+      return !index || hit.start >= all[index - 1].end;
+    });
+  }
+
+  // Chinese labels (#173): `密码：…`, `数据库密码是 …`, `"密码": "…"`
+  var CHINESE_PASSWORD_RE = /((?:密码|密碼|口令)["'`”’」]?[ \t]*(?:=>|[：:=]|是|为|為)[：:]?[ \t]*)(["'`“‘「]?)([!-~]{6,200})/g;
+  function chinesePassword(prefix, quote, run, rest) {
+    var value = run.split(/["'`]/)[0].replace(/[.,;:)\]}]+$/, '');
+    if (isProsePassword(value) || (/^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) return value;
+    // letters only: a translation or a sentence unless it stands alone after a colon or '='
+    var alone = !quote && /[：:=][ \t]*$/.test(prefix) && !/^[ \t]*[A-Za-z]/.test(rest);
+    return alone && /^[A-Za-z][A-Za-z-]*$/.test(value) && !isSkippableEnvValue(value) ? value : '';
+  }
 
   // `Authorization: <scheme> [name=]<credential>` as an HTTP header, curl -H, dict/JSON, PHP `=>` or
   // Header.Set("Authorization", …). Basic keeps rule 7a; Bearer's value is already a placeholder by then (#49).
   var AUTH_HEADER_RE = /(\b(?:Proxy-)?Authorization(?:["'`]\]?[ \t]*(?:=>|[:=,])|[ \t]*[:=])[ \t]*(?:["'`][ \t]*)?(?!Basic[ \t])[A-Za-z][\w-]{0,30}(?:=|[ \t]+(?:[A-Za-z]\w{0,20}=)?))([A-Za-z0-9._~+\/=:-]{16,})(?![^\s"'`,;)}\]])/gi;
+
+  var ASSIGNED_STEMS = '(?:' + SECRET_STEMS + '|(?:BOT|REFRESH|ACCESS|API|BEARER)[_-]?TOKEN)[A-Za-z0-9_.-]{0,200}';
+  var ASSIGNED_WORDS = '(?:' + ASSIGNED_STEMS + '|' + SECRET_ENDINGS + '|CREDENTIALS?)';
+  // rules 11a and 11b
+  var QUOTED_ASSIGNMENT_RE = new RegExp('(?<![A-Za-z0-9_.-])(["\']?(?=[A-Za-z0-9_.-]+["\']?[ \\t]*(?:\\?\\?|\\|\\||\\?)?[=:])[A-Za-z0-9_.-]*' + ASSIGNED_WORDS +
+    '["\']?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:]?=|:)[ \\t]*(?:(?:&[^\\s"\']+|!!?[\\w!]*)[ \\t]+)*)(["\'])([^"\'\\r\\n]{6,})\\2', 'gi');
+  function unquotedAssignmentRe(words, flags) {
+    return new RegExp('(^\\+?|[ \\t;,"\']|(?<![$#{%])\\{|--(?:from-literal|env|build-arg|set|set-string)=)((?=[A-Za-z0-9_.-]+[ \\t]*(?:\\?\\?|\\|\\||[?+])?[=:])[A-Za-z0-9_.-]*' + words +
+      '[ \\t]*(?:\\?\\?=|\\|\\|=|[?:+]?=|:)[ \\t]*)((?:(?:&[^\\s"\']+|!!?[\\w!]*)[ \\t]+)*)', flags);
+  }
+  var UNQUOTED_ASSIGNMENT_RES = [unquotedAssignmentRe(ASSIGNED_WORDS, 'gim'), unquotedAssignmentRe(CAMEL_ENDINGS, 'gm')];
+  var QUERY_SECRET_RE = new RegExp('([?&][A-Za-z0-9_.-]*(?:' + SECRET_STEMS + '|' + SECRET_ENDINGS + '|SIG|SIGNATURE)=)([^&#\\s"\'<>]{6,})', 'gi');
+  // rule 11e: an element, a key/name attribute with a value attribute, a key/name attribute with element text
+  function xmlSecretRes(words, flags) {
+    var name = '[\\w.:-]*?(?:' + words + ')';
+    return [
+      new RegExp('(<(' + name + ')(?:\\s[^<>]{0,300})?>)([^<\\r\\n]+)(</\\2>)', flags),
+      new RegExp('(<[\\w:.-]+[^<>]{0,300}?\\s(?:key|name)=(["\'])' + name + '\\2[^<>]{0,300}?\\svalue=(["\']))([^"\'<>\\r\\n]+)(\\3)', flags),
+      new RegExp('(<([\\w:.-]+)[^<>]{0,300}?\\s(?:key|name)=(["\'])' + name + '\\3[^<>]{0,300}>)([^<\\r\\n]+)(</\\2>)', flags)
+    ];
+  }
+  var XML_SECRET_RES = xmlSecretRes(SECRET_NAME_ENDINGS, 'gi').concat(xmlSecretRes(CAMEL_ENDINGS, 'g'));
 
   var REGISTRY_CREDENTIAL_RES = [
     // starts at ':_auth…=' and only then looks back for '//', not at every '//' of a long line of URLs (#52)
@@ -947,7 +1153,7 @@
       }
     );
     text = text.replace(
-      /(\bcurl\b(?:(?!\bcurl\b)[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:)([^\s'"]+)/g,
+      /(\bcurl\b(?:(?!\bcurl\b)[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:['"]?)([^\s'"]+)/g,
       function (full, prefix, password) {
         if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('HTTP_AUTH', password);
@@ -976,7 +1182,7 @@
     });
     SECRET_ARGUMENT_RES.forEach(function (re) {
       text = text.replace(re, function (full, prefix, name, value) {
-        if (!(SECRET_NAME_RE.test(name) || WP_SALT_NAME_RE.test(name)) || !isCliPassword(value) || isSkippableEnvValue(value)) return full;
+        if (!(isSecretName(name) || WP_SALT_NAME_RE.test(name)) || !isCliPassword(value) || isSkippableEnvValue(value)) return full;
         // a call's label or sample text: t('password', 'Enter your password'), 'put your unique phrase here'
         if (name.toLowerCase() === value.toLowerCase() || (/^[A-Za-z][a-z]*(?: [a-z]+)+$/.test(value) && /\b(?:your|here|password)\b/.test(value))) {
           return full;
@@ -1098,7 +1304,22 @@
 
     // 11a″. Quoted, symbol and subscript keys (#163), typed declarations and prefixed or quote-holding strings (#164).
     // They run before 11a, whose value stops at an escaped quote.
-    KEYED_SECRET_RES.concat(FALLBACK_SECRET_RES).forEach(function (re, index) {
+    // 11a‴. A name and its value in two fields (#171)
+    var paired = pairedSecrets(text);
+    if (paired.length) {
+      var pieces = [];
+      var done = 0;
+      paired.forEach(function (hit) {
+        pieces.push(text.slice(done, hit.start), recordMatch('ENV_SECRET', text.slice(hit.start, hit.end)));
+        done = hit.end;
+      });
+      text = pieces.join('') + text.slice(done);
+    }
+
+    var camel = CAMEL_KEY_RE.test(text);
+    var keyedRules = KEYED_SECRET_RES.concat(FALLBACK_SECRET_RES);
+    keyedRules.forEach(function (re, index) {
+      if (!camel && !re.ignoreCase) return;
       text = text.replace(re, function (full, prefix, quoteChar, secretVal) {
         if (isSkippableEnvValue(secretVal) || VALIDATION_RULE_RE.test(secretVal)) return full;
         if (CODE_BETWEEN_STRINGS_RE.test(secretVal) || opensInsideString(prefix, quoteChar)) return full;
@@ -1116,9 +1337,8 @@
     // In 11a and 11b a lookahead first checks that the key run reaches '=' or ':', so a long run that never does
     // fails once instead of retrying every secret word inside it (#52). It needs a key character, or every space in
     // a run would rescan the rest, and the run after the secret word is bounded (#166).
-    var quotedEnvRe = /(?<![A-Za-z0-9_.-])(["']?(?=[A-Za-z0-9_.-]+["']?[ \t]*(?:\?\?|\|\||\?)?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||\?)?[=:]))[A-Za-z0-9_.-]{0,200}["']?[ \t]*(?:\?\?=|\|\|=|[?:]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)(["'])([^"'\r\n]{6,})\2/gi;
-    text = text.replace(quotedEnvRe, function (full, assignmentPrefix, quoteChar, secretVal) {
-      if (isSkippableEnvValue(secretVal)) return full;
+    text = text.replace(QUOTED_ASSIGNMENT_RE, function (full, assignmentPrefix, quoteChar, secretVal) {
+      if (isSkippableEnvValue(secretVal) || isPlainCredentialsValue(assignmentPrefix, secretVal)) return full;
       // `"password:"; send "…"`: the quote after the colon closes the string the key opened in, so no value follows (#57)
       if (opensInsideString(assignmentPrefix, quoteChar)) return full;
       return assignmentPrefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
@@ -1127,21 +1347,47 @@
     // 11b. Unquoted .env / YAML / INI secret assignments, also Make's `?=`, `:=` and `+=` (#158)
     // The key may also follow ';' (Server=db;Password=...), ',' (mount -o user=a,password=..., #59) or a quote
     // ("X-API-Key: ..."), not just a line start or a space.
-    var unquotedEnvRe = /(^|[ \t;,"']|--from-literal=)((?=[A-Za-z0-9_.-]+[ \t]*(?:\?\?|\|\||[?+])?[=:])[A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|CLIENT[_-]?SECRET|SIGNING[_-]?KEY|WEBHOOK[_-]?SECRET|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|BOT[_-]?TOKEN|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|BEARER[_-]?TOKEN|TOKEN(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:])|(?<![A-Za-z])PASS(?=["']?[ \t]*(?:\?\?|\|\||[?+])?[=:]))[A-Za-z0-9_.-]{0,200}[ \t]*(?:\?\?=|\|\|=|[?:+]?=|:)[ \t]*(?:(?:&[^\s"']+|!!?[\w!]*)[ \t]+)*)([^\s"'#;,\r\n}{[\]]{6,})/gim;
-    text = text.replace(unquotedEnvRe, function (full, lead, assignmentPrefix, secretVal) {
-      if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignmentPrefix, secretVal)) return full;
-      // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)
-      if (/:[ \t]*$/.test(assignmentPrefix) && /^[&*]/.test(secretVal)) return full;
-      if (YAML_REFERENCE_TAG_RE.test(assignmentPrefix + secretVal)) return full;
-      // Go: `token := &cfg` / `*flagToken` take an address or dereference a pointer (#158)
-      if (/:=[ \t]*$/.test(assignmentPrefix) && /^[&*]/.test(secretVal)) return full;
-      return lead + assignmentPrefix + recordMatch('ENV_SECRET', secretVal);
+    UNQUOTED_ASSIGNMENT_RES.forEach(function (re) {
+      if (!camel && !re.ignoreCase) return;
+      var parts = [];
+      var copied = 0;
+      var m;
+      re.lastIndex = 0;
+      while ((m = re.exec(text))) {
+        var keyStart = m.index + m[1].length;
+        var at = m.index + m[0].length;
+        var assignment = m[2];
+        var secretVal = readBareValue(text, at, keyStart, assignment + m[3]);
+        if (secretVal.length < 6 && m[3]) {
+          // not a YAML anchor or tag after all: `PASSWORD=!abcdef next`
+          at -= m[3].length;
+          secretVal = readBareValue(text, at, keyStart, assignment);
+        } else {
+          assignment += m[3];
+        }
+        re.lastIndex = at + secretVal.length;
+        if (isSkippableEnvValue(secretVal) || isUnquotedCodeValue(assignment, secretVal) || isPlainCredentialsValue(assignment, secretVal)) continue;
+        // a longer word that starts as code: `getPassword(a,b);`
+        var strict = stickyMatch(BARE_VALUE_RE, text, at);
+        if (strict !== secretVal && (isUnquotedCodeValue(assignment, strict) || CODE_REFERENCE_RE.test(strict))) continue;
+        // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)
+        if (/:[ \t]*$/.test(assignment) && /^[&*]/.test(secretVal)) continue;
+        if (YAML_REFERENCE_TAG_RE.test(assignment + secretVal)) continue;
+        // Go: `token := &cfg` / `*flagToken` take an address or dereference a pointer (#158)
+        if (/:=[ \t]*$/.test(assignment) && /^[&*]/.test(secretVal)) continue;
+        parts.push(text.slice(copied, at), recordMatch('ENV_SECRET', secretVal));
+        copied = at + secretVal.length;
+      }
+      if (copied) text = parts.join('') + text.slice(copied);
     });
 
     // 11a'. A quoted value given to a secret-named key with no '=' or ':' (#158): Groovy/Gradle
     // `storePassword "…"` and `storePassword("…")`, nginx `proxy_set_header X-Api-Key "…";`, Capistrano
     // `set :password, "…"`. Only a quoted value on the same line counts.
-    text = text.replace(SPACED_SECRET_RE, function (full, prefix, key, separator, quoteChar, secretVal) {
+    SPACED_SECRET_RES.forEach(function (re) {
+      if (camel || re.ignoreCase) text = text.replace(re, spacedSecret);
+    });
+    function spacedSecret(full, prefix, key, separator, quoteChar, secretVal) {
       // letters and spaces only is a label or prose (`f.label :password, "Password"`, `password "is required"`)
       // and SQL `IDENTIFIED BY PASSWORD '*<hash>'` names a stored MySQL hash (#155)
       if (isSkippableEnvValue(secretVal) || /^[A-Za-z][A-Za-z' ]*[.!?:]?$/.test(secretVal) || /^\*[0-9A-F]{40}$/i.test(secretVal)) return full;
@@ -1150,7 +1396,7 @@
       if (/^[A-Z0-9_-]+$/.test(name)) name = name.toLowerCase();
       if (SECRET_GETTER_RE.test(name.charAt(0).toLowerCase() + name.slice(1))) return full;
       return prefix + quoteChar + recordMatch('ENV_SECRET', secretVal) + quoteChar;
-    });
+    }
 
     // 11b'. A YAML secret written as a block scalar (`password: |`, `api_token: >-`, #156): every following line
     // indented deeper than the key is part of the value and is masked on its own, so the layout stays.
@@ -1158,7 +1404,7 @@
       var yamlLines = text.split('\n');
       for (var li = 0; li < yamlLines.length; li++) {
         var keyLine = YAML_BLOCK_KEY_RE.exec(yamlLines[li]);
-        if (!keyLine || !SECRET_NAME_RE.test(keyLine[3])) continue;
+        if (!keyLine || !isSecretName(keyLine[3])) continue;
         while (li + 1 < yamlLines.length) {
           var blockLine = yamlLines[li + 1];
           var indent = /^[ \t]*/.exec(blockLine)[0].length;
@@ -1173,8 +1419,7 @@
     }
 
     // 11c. URL query parameters (?api_key=...&q=1): the value stops at '&', so the rest of the query is kept.
-    var queryParamRe = /([?&][A-Za-z0-9_.-]*(?:SECRET|PASSWORD|PASSPHRASE|PASSWD|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTH[_-]?TOKEN|SIGNING[_-]?KEY|SESSION[_-]?SECRET|ENCRYPTION[_-]?KEY|MASTER[_-]?KEY|REFRESH[_-]?TOKEN|ACCESS[_-]?TOKEN|API[_-]?TOKEN|TOKEN|SIG|SIGNATURE)=)([^&#\s"'<>]{6,})/gi;
-    text = text.replace(queryParamRe, function (full, paramPrefix, secretVal) {
+    text = text.replace(QUERY_SECRET_RE, function (full, paramPrefix, secretVal) {
       if (isSkippableEnvValue(secretVal)) return full;
       return paramPrefix + recordMatch('ENV_SECRET', secretVal);
     });
@@ -1187,26 +1432,17 @@
 
     // 11e. XML config (#46): <password>v</password>, <add key="ApiKey" value="v"/>, <entry key="db.password">v</entry>.
     // The name must end in a secret word, so <passwordPolicy> or key="TokenLifetime" stay.
-    var xmlName = '[\\w.:-]*?(?:secret|password|passphrase|passwd|pwd|api[_-]?key|(?:private|access|signing|encryption|master)[_-]?key|token)';
     var xmlValue = function (full, head, secretVal, tail) {
       if (isSkippableEnvValue(secretVal)) return full;
       return head + recordMatch('ENV_SECRET', secretVal) + tail;
     };
-    text = text.replace(new RegExp('(<(' + xmlName + ')(?:\\s[^<>]{0,300})?>)([^<\\r\\n]+)(</\\2>)', 'gi'), function (full, head, tag, val, tail) {
-      return xmlValue(full, head, val, tail);
+    XML_SECRET_RES.forEach(function (re, index) {
+      if (!camel && !re.ignoreCase) return;
+      text = text.replace(re, function (full, head, name, q, val, tail) {
+        // the element rule has no quote group, the attribute rule captures the value's quote as its tail
+        return index % 3 === 0 ? xmlValue(full, head, q, val) : xmlValue(full, head, val, tail);
+      });
     });
-    text = text.replace(
-      new RegExp('(<[\\w:.-]+[^<>]{0,300}?\\s(?:key|name)=(["\'])' + xmlName + '\\2[^<>]{0,300}?\\svalue=(["\']))([^"\'<>\\r\\n]+)(\\3)', 'gi'),
-      function (full, head, q1, q2, val, tail) {
-        return xmlValue(full, head, val, tail);
-      }
-    );
-    text = text.replace(
-      new RegExp('(<([\\w:.-]+)[^<>]{0,300}?\\s(?:key|name)=(["\'])' + xmlName + '\\3[^<>]{0,300}>)([^<\\r\\n]+)(</\\2>)', 'gi'),
-      function (full, head, tag, q, val, tail) {
-        return xmlValue(full, head, val, tail);
-      }
-    );
 
     // 11f. Passwords written in prose (#62): "the password is X", "Password for root is: X", "Password - X",
     // "use password X". A quoted value always counts; an unquoted one only when it looks like a password.
@@ -1222,6 +1458,12 @@
       });
     });
 
+    text = text.replace(CHINESE_PASSWORD_RE, function (full, prefix, quote, run, offset, whole) {
+      var value = chinesePassword(prefix, quote, run, whole.substr(offset + full.length, 8));
+      if (!value) return full;
+      return prefix + quote + recordMatch('ENV_SECRET', value) + run.slice(value.length);
+    });
+
     // 12. Keys with no known prefix (#24): a random-looking token of 20+ characters in a value position —
     // a whole quoted string, or the value after `name =` / `name:` / `Header: [Token]`.
     if (options.entropyDetection !== false) {
@@ -1233,7 +1475,7 @@
         return quote + recordMatch('ENV_SECRET', token) + quote;
       });
       text = text.replace(
-        /(^|[\s;,{(\["'])((?:export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*[=:][ \t]*(?:(?:Token|ApiKey|Key)[ \t]+)?)([A-Za-z0-9+\/=_~.-]{20,})(?=$|[\s;,)}\]"'])/gm,
+        /(^|[\s;,{(\["'])((?:export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*[=:][ \t]*(?:(?:Token|ApiKey|Key)[ \t]+)?(?:base64:)?)([A-Za-z0-9+\/=_~.-]{20,})(?=$|[\s;,)}\]"'])/gm,
         function (full, lead, prefix, token) {
           if (!looksLikeRandomSecret(token, hasCredentialHint(prefix))) return full;
           return lead + prefix + recordMatch('ENV_SECRET', token);
@@ -1397,8 +1639,18 @@
    * scanner reports each block once on its first line and skips the lines it spans.
    */
   SessionVault.prototype.findKeyBlocks = function (lines) {
-    var blocks = { starts: {}, covered: {} };
+    var blocks = { starts: {}, covered: {}, paired: {} };
     var text = lines.join('\n');
+    // values named on another line (#171)
+    var line = 0;
+    var lineStart = 0;
+    pairedSecrets(text).forEach(function (hit) {
+      for (var eol = text.indexOf('\n', lineStart); eol !== -1 && eol < hit.start; eol = text.indexOf('\n', lineStart)) {
+        line++;
+        lineStart = eol + 1;
+      }
+      (blocks.paired[line] = blocks.paired[line] || []).push(text.slice(hit.start, hit.end));
+    });
     if (!/PRIVATE KEY|PuTTY-User-Key-File-/.test(text)) return blocks;
     var probe = new SessionVault();
     var placeholders = probe.sanitize(text).placeholdersUsed;
@@ -1410,10 +1662,24 @@
         var first = text.slice(0, at).split('\n').length - 1;
         var last = first + value.split('\n').length - 1;
         (blocks.starts[first] = blocks.starts[first] || []).push(token);
-        for (var line = first; line <= last; line++) blocks.covered[line] = true;
+        for (var at2 = first; at2 <= last; at2++) blocks.covered[at2] = true;
       }
     }
     return blocks;
+  };
+
+  /** One line of a line-by-line scan, with what findKeyBlocks saw in the whole text; null when it has nothing to scan. */
+  SessionVault.prototype.scanLine = function (line, index, blocks, options) {
+    if (blocks.starts[index]) return { totalRedactions: 1, placeholdersUsed: blocks.starts[index] };
+    if (blocks.covered[index] || !line || line.length > 4000) return null;
+    var result = this.sanitize(line, options);
+    var self = this;
+    var tokens = result.placeholdersUsed.slice();
+    (blocks.paired[index] || []).forEach(function (value) {
+      var token = self.intern('ENV_SECRET', value);
+      if (tokens.indexOf(token) < 0) tokens.push(token);
+    });
+    return { totalRedactions: result.totalRedactions + tokens.length - result.placeholdersUsed.length, placeholdersUsed: tokens };
   };
 
   SessionVault.prototype.buildSecretAuditReport = function (targets, options) {
@@ -1452,11 +1718,8 @@
 
       for (var lineIdx = 0; lineIdx < scanLines.length; lineIdx++) {
         var scanLine = scanLines[lineIdx];
-        var lineRes;
-        if (keyBlocks.starts[lineIdx]) lineRes = { totalRedactions: 1, placeholdersUsed: keyBlocks.starts[lineIdx] };
-        else if (keyBlocks.covered[lineIdx] || !scanLine || scanLine.length > 4000) continue;
-        else lineRes = scanVault.sanitize(scanLine, options);
-        if (lineRes.totalRedactions > 0) {
+        var lineRes = scanVault.scanLine(scanLine, lineIdx, keyBlocks, options);
+        if (lineRes && lineRes.totalRedactions > 0) {
           for (var p = 0; p < lineRes.placeholdersUsed.length; p++) {
             var ph = lineRes.placeholdersUsed[p];
             var rawVal = scanVault.tokenToSecret[ph] || '';

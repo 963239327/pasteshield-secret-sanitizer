@@ -2112,3 +2112,142 @@ test.describe('personal data (#90)', function () {
     assert.equal(Core.parsePolicyConfig('{"redactPhones": "yes"}').redactPhones, undefined);
   });
 });
+
+test.describe('leaks by shape of the name or value', function () {
+  var P = 'Tr0ub4dor-Horse88';
+  // each text hides `secret` and nothing else, and restores to itself
+  function masks(rows) {
+    rows.forEach(function (row) {
+      var vault = Core.createVault();
+      var res = vault.sanitize(row[0]);
+      assert.equal(res.sanitizedText, row[0].split(row[1]).join(res.placeholdersUsed[0]), row[0]);
+      assert.equal(res.placeholdersUsed.length, 1, row[0]);
+      assert.equal(vault.restore(res.sanitizedText).restoredText, row[0]);
+      var lines = row[0].split(/\r?\n/);
+      var scan = Core.createVault();
+      var blocks = scan.findKeyBlocks(lines);
+      var found = lines.filter(function (line, i) { var r = scan.scanLine(line, i, blocks, {}); return r && r.totalRedactions === 1; });
+      assert.equal(found.length, 1, 'a line-by-line scan sees it too: ' + row[0]);
+    });
+  }
+  function keeps(rows) {
+    rows.forEach(function (text) { assert.equal(Core.createVault().sanitize(text).sanitizedText, text, text); });
+  }
+  function withP(texts) { return texts.map(function (text) { return [text.replace('%P', P), P]; }); }
+
+  test('a password that starts with a slash is not a path (#174)', function () {
+    masks(['/8Kx!pQ2vN7', '/x9$Kp!2q', '/Ab3dEf9hJk2mNpQr', '/ab3def9hjk2mnpq='].map(function (v) { return ['DB_PASSWORD=' + v, v]; }));
+    keeps(['DB_PASSWORD=/run/secrets/Db2!', 'password=/login', 'password: "/login-v2"', 'password=/reset2?a=1', 'password: /^[A-Z0-9a-z]{8,}$/,']);
+  });
+
+  test('a value whose secret name is in a neighbouring field (#171)', function () {
+    masks(withP([
+      'env:\n  - name: DB_PASSWORD\n    value: %P',
+      'env:\r\n  - name: "DB_PASSWORD" # main\r\n    value: "%P"\r\n',
+      '- name: dbPass\n  value: %P',
+      '- value: %P\n  name: DB_PASSWORD',
+      '- value: "%P"\n  name: "dbPass"',
+      '"environment": [{"name": "DB_PASSWORD", "value": "%P"}]',
+      '{\n  "name": "DB_PASSWORD",\n  "value": "%P"\n}',
+      '{"value": "%P", "name": "DB_PASSWORD"}',
+      '[{"Key": "SECRET_KEY_BASE", "Value": "%P"}]',
+      '{"key": "password", "type": "text", "value": "%P"}',
+      '{"key": "DB_CREDENTIALS", "value": "%P"}',
+      'environment = [\n  { name = "DB_PASSWORD", value = "%P" }\n]',
+      'resource "aws_ssm_parameter" "p" {\n  name = "/prod/db/password"\n  type = "SecureString"\n  value = "%P"\n}',
+      'variable "db_password" {\n  type = string\n  default = "%P"\n}',
+      '- ParameterKey: DBPassword\n  ParameterValue: %P',
+      '--parameters ParameterKey=DBPassword,ParameterValue=%P',
+      'helm install a b --set env[0].name=DB_PASSWORD,env[0].value=%P',
+      '<property name="password">\n  <value>%P</value>\n</property>',
+      '<property>\n  <name>db.password</name>\n  <value>%P</value>\n</property>'
+    ]));
+    keeps([
+      '- name: DB_PASSWORD\n  valueFrom:\n    secretKeyRef:\n      name: db\n      key: password',
+      '- name: DB_PASSWORD\n  value: $(DB_PASSWORD)', '- name: DB_PASSWORD\n  value: ${DB_PASSWORD}',
+      '- name: DB_PASSWORD\n  value: "{{ .Values.dbPassword }}"', '- name: DB_PASSWORD\n  value: *shared-pw1',
+      '- name: TOKEN_TTL\n  value: 3600s-long', '- name: password\n  image: nginx-1.2.3\n- name: x\n  value: hello-world1',
+      '{ name = "DB_PASSWORD", value = var.db_password2 }', '{ name: "password", value: form.password1 }',
+      'name = "DB_PASSWORD"\n  value = random_password2.db', '{ name: password, value: someValue }', '{ name: "password", value: "Enter your password" }',
+      '{"name": "password", "value": "Password"}', '{"name": "password", "value": "required|min:8"}',
+      '{"key": "credentials", "value": "same-origin"}', '- name: DB_PASSWORD\n  value: settings.password1'
+    ]);
+    var res = Core.createVault().sanitize('- name: DB_PASSWORD\n  value: ' + P + '\n- name: LOG_LEVEL\n  value: debug-verbose1\n- name: API_TOKEN\n  value: "' + P + '2"\n');
+    assert.equal(res.sanitizedText, '- name: DB_PASSWORD\n  value: <ENV_SECRET_1>\n- name: LOG_LEVEL\n  value: debug-verbose1\n- name: API_TOKEN\n  value: "<ENV_SECRET_2>"\n');
+    // one value named from both sides is masked once
+    assert.equal(Core.createVault().sanitize('{"name": "password", "value": "' + P + '", "key": "secret"}').sanitizedText,
+      '{"name": "password", "value": "<ENV_SECRET_1>", "key": "secret"}');
+  });
+
+  test('a line-by-line scan adds a value named on another line to what the line shows itself (#171)', function () {
+    var lines = ['- name: DB_PASSWORD', '  value: ' + P + ' # ' + F.EMAIL, 'x'.repeat(4001)];
+    var vault = Core.createVault();
+    var blocks = vault.findKeyBlocks(lines);
+    assert.deepEqual(vault.scanLine(lines[1], 1, blocks, {}), { totalRedactions: 2, placeholdersUsed: ['<EMAIL_1>', '<ENV_SECRET_1>'] });
+    assert.equal(vault.scanLine(lines[2], 2, blocks, {}), null);
+  });
+
+  test('an unquoted value keeps its #, commas, quotes and brackets (#172)', function () {
+    masks([
+      'DB_PASSWORD=@', 'export DB_PASSWORD=@', '- DB_PASSWORD=@', '+DB_PASSWORD=@', 'spring.datasource.password=@', 'password: @', 'docker run -e DB_PASSWORD=@ app',
+      'docker run --env=DB_PASSWORD=@ app'
+    ].reduce(function (rows, line) {
+      return rows.concat(['Tr0ub4dor#Horse88', 'Tr0ub4dor,Horse88', 'Tr0ub4dor;Horse88', "Tr0ub4dor'Horse88", 'Tr0ub4dor{Horse88}x', 'Tr0ub[4dor]Horse88', 'abc#Horse88Battery']
+        .map(function (value) { return [line.replace('@', value), value]; }));
+    }, []).concat(withP([
+      'DB_PASSWORD=%P # prod', 'DB_PASSWORD=%P,', 'Server=db;Password=%P;Encrypt=true', 'Password=%P;Encrypt=true', 'password=%P,uid=1', 'password: %P,user: me',
+      'mount -o user=a,password=%P,uid=1', '{password: %P}', '{user: a,\npassword: %P}', '[[a,\npassword: %P]]'
+    ]), [
+      ['DB_PASSWORD={abc}Horse88', '{abc}Horse88'], ['DB_PASSWORD=[abc]Horse88', '[abc]Horse88'], ['DB_PASSWORD=#Horse88Battery', '#Horse88Battery'],
+      ['DB_PASSWORD=Horse88]', 'Horse88]'], ['DB_PASSWORD=[abcHorse88', '[abcHorse88'], ["DB_PASSWORD=Horse88+'x", "Horse88+'x"], ['password: Horse88]x', 'Horse88]x'], ['password: Battery[staple]', 'Battery[staple]'], ['PASSWORD=!abcdef next', '!abcdef'], ['-e DB_PASSWORD=abcd(Horse88, app', 'abcd(Horse88']
+    ]));
+    keeps([
+      'password = get_pwd();', 'f(user, password=password)', 'password = hash(pw, salt)', 'password = hashOf(form.password);', 'password = config["db"]["password"]', 'password = argv[2];',
+      'token = tokens[i]', 'textToken = tokens[++i];', 'lastToken = code[match.index - 1]', 'password = line[10:]', 'token = getToken(a.b,c);', 'token = process.env.TOKEN,', 'password={password}',
+      'password: {type: string}', 'names: Optional[str]', 'token: Optional[Token1] = None', 'password: string[];', 'passwords: [a, b]', 'password: #{pw_value}', 'PASSWORD=#{pw_value}', 'PASSWORD={{pw_value}}', 'PASSWORD=[abcdef]', 'password: #abcdefgh', 'x password=#abcdefgh',
+      'credentials: this.#request.credentials,', 'toPass: info.expect?.toPass', 'psk: NodeJS.ArrayBufferView;', '<Input password={form.password} />', "password = 'a' + b;", 'password = f("a")'
+    ]);
+    assert.equal(Core.createVault().sanitize('password: <DB_PASSWORD_1>#Horse88').sanitizedText, 'password: <DB_PASSWORD_1>#Horse88');
+  });
+
+  test('names that end in pass, pw, psk, passcode, jwt key or credentials (#173)', function () {
+    masks(withP([
+      'dbPass: "%P"', 'smtpPass = "%P"', '{"userPass": "%P"}', 'dbPass=%P', 'DB_PW=%P', 'ROOT_PW="%P"', 'DB_CREDENTIALS=%P', 'credentials: "%P"', 'passcode: %P', 'psk=%P', 'wifiPsk = "%P"',
+      'JWT_KEY=%P', 'jwtKey: "%P"', 'config["dbPass"] = "%P"', "define('dbPass', '%P')", '<dbPass>%P</dbPass>', 'const dbPass: string = "%P"', 'dbPass = env.DB_PASS || "%P"'
+    ]).concat([['APP_KEY=base64:7mQ2xVb9TnKc4RsWp1LhYd8GfZe3JuAo6NiBtCvXy0E=', '7mQ2xVb9TnKc4RsWp1LhYd8GfZe3JuAo6NiBtCvXy0E=']]));
+    keeps([
+      'compass: "north-east1"', 'bypass = "north-east1"', 'passed: 12345678', 'BYPASS_MODE=enabled-1', 'fetch(u, {credentials: "include"})', 'credentials: "same-origin"',
+      'GOOGLE_APPLICATION_CREDENTIALS=/etc/gcp/key.json', 'GOOGLE_APPLICATION_CREDENTIALS=gcp-key1.json', 'AWS_CREDENTIALS="arn:aws:iam::12:role=x"', 'credentials: "12345678"',
+      'creds = service_account.Credentials(info)', "withCredentials([string(credentialsId: 'id1', variable: 'X')])", 'max_tokens: 4096000'
+    ]);
+  });
+
+  test('passwords after a Chinese label (#173)', function () {
+    masks(withP(['数据库密码：%P', '密码: %P', '密码是 %P', '密码为%P，请保密', '密碼為：%P。', '"密码": "%P"', "'口令' => '%P'", '口令=%P', '密码：“%P”', '登录密码: %P.'])
+      .concat([['密码：CorrectHorseBattery', 'CorrectHorseBattery'], ['密码：83920174', '83920174']]));
+    keeps(['密码：请联系管理员', '密码长度为 8 到 16 位', '"密码": "Password"', '密码: Password', '密码是 required', '密码：Forgotten your password', '密码：$DB_PASS', '密码：************']);
+  });
+
+  test('a password that starts with a dollar sign is no variable (#174)', function () {
+    var D = '$ummer2026!Prod';
+    masks(["DB_PASSWORD='@'", 'DB_PASSWORD=@', 'password: "@"', '{"password": "@"}', '<password>@</password>', "mysql -u root -p'@' app", "curl -u admin:'@' https://x.example",
+      "curl -u 'admin:@' https://x.example", 'The password is @'].map(function (text) { return [text.split('@').join(D), D]; }));
+    masks([['password: "$a-b!c"', '$a-b!c'], ['password: "$ecret@host9"', '$ecret@host9'], ['password: "$1abcdef"', '$1abcdef'], ['password: "$row[password]!"', '$row[password]!']]);
+    keeps(['$DB_PASS', '${DB_PASS}', '$DB_PASS-suffix', '$DB_USER:$DB_PASS', '$DB_USER$DB_PASS', '$env:DB_PASS', '$DB_PASS@host1', '$(cat /run/secret)', '$[variables.pw]', '$$DB_PASS', '$password',
+      '$this->password', '$cfg.db.password', '$Config::password', '$request->input(9)', '$get_pw(12)', '$DB_PASS&user=1', '$DB_PASS>out.txt', '$2b$10$abcdefghijklmnopqrstuv',
+      '$argon2id$v=19$m=65536', '$19.99/mo', '$100,000', '$pw goes here!', '$ummer2026', '$DB_PASS\\n', '$HOME/$DB_PASS']
+      .map(function (value) { return 'password: "' + value + '"'; }).concat(['DB_PASSWORD=$(cat /run/secret)', 'mysql -p"$DB_PASS" app', 'curl -u "$USER:$PASS" https://x.example']));
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174)', function () {
+    ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,']
+      .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
+      .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
+      .forEach(function (text) {
+        var started = Date.now();
+        Core.createVault().sanitize(text);
+        Core.createVault().findKeyBlocks([text]);
+        assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 20)) + ' took ' + (Date.now() - started) + ' ms');
+      });
+  });
+});

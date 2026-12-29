@@ -545,17 +545,14 @@ async function runScan(opts) {
     var keyBlocks = scanVault.findKeyBlocks(lines);
     for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
       var rawLine = lines[lineIdx];
-      var lineRes;
-      if (keyBlocks.starts[lineIdx]) lineRes = { totalRedactions: 1, placeholdersUsed: keyBlocks.starts[lineIdx] };
-      else if (keyBlocks.covered[lineIdx] || !rawLine || rawLine.length > 4000) continue;
-      else lineRes = scanVault.sanitize(rawLine, {
+      var lineRes = scanVault.scanLine(rawLine, lineIdx, keyBlocks, {
         redactEmails: opts.redactEmails,
         redactInternalIps: opts.redactInternalIps,
         entropyDetection: opts.entropyDetection,
         redactPersonalData: opts.redactPersonalData,
         redactPhones: opts.redactPhones
       });
-      if (lineRes.totalRedactions > 0) {
+      if (lineRes && lineRes.totalRedactions > 0) {
         for (var p = 0; p < lineRes.placeholdersUsed.length; p++) {
           var ph = lineRes.placeholdersUsed[p];
           /* node:coverage ignore next 2 */ // scanVault is fresh, so every placeholder has a value and metadata

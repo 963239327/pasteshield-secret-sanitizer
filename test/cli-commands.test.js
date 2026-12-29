@@ -708,6 +708,17 @@ test.describe('scan', function () {
     assert.ok(!out.includes(F.OPENAI_KEY) && !out.includes(F.EMAIL), 'raw secrets never appear');
   });
 
+  test('a password named on the line above, or with special characters, fails the scan (#171, #172, #174)', async function () {
+    var texts = ['env:\n  - name: DB_PASSWORD\n    value: Tr0ub4dor-Horse88\n', 'DB_PASSWORD=abc#Horse88Battery\n', "DB_PASSWORD='$ummer2026!Prod'\n"];
+    for (var text of texts) {
+      var dir = h.writeTree(tmp('leak-shapes'), { 'app.yaml': text });
+      var res = await h.captureOutput(function () { return cli.runScan(args(['scan', dir, '--json'])); });
+      assert.equal(res.result, 2, text);
+      var findings = JSON.parse(res.stdout).findings;
+      assert.deepEqual(findings.map(function (f) { return [f.line, f.category]; }), [[text.split('\n').length - 1, 'ENV_SECRET']]);
+    }
+  });
+
   test('skips files it cannot read and reports CLEAN', async function () {
     var dir = h.writeTree(tmp('unreadable'), { 'locked.env': 'OWNER=' + F.EMAIL, 'ok.txt': 'clean' });
     var locked = path.join(dir, 'locked.env');
