@@ -1879,6 +1879,20 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
   await done(t);
 });
 
+test('content: a text file of exactly 5 MB is still masked, not held back (#148)', async function () {
+  var t = await startContent('<div id="zone"></div>');
+  dragSupport(t.win);
+  var got = [];
+  t.doc.getElementById('zone').addEventListener('drop', function (ev) { got.push(ev.dataTransfer.files[0]); ev.preventDefault(); });
+  var head = 'GITHUB_TOKEN=' + F.GITHUB_PAT + '\n';
+  var file = new t.win.File([head + 'plain line\n'.repeat(5 * 1024 * 1024 / 11 + 1).slice(0, 5 * 1024 * 1024 - head.length)], 'app.log', { type: '' });
+  assert.equal(file.size, 5 * 1024 * 1024);
+  drop(t.win, t.doc.getElementById('zone'), transfer(t.win, [file]));
+  for (var i = 0; i < 200 && !got.length; i++) await wait(50);
+  assert.equal(got.length, 1, 'the page receives the masked copy');
+  assert.equal((await got[0].text()).indexOf(F.GITHUB_PAT), -1);
+});
+
 test('content: a large file of unknown type is judged by its first 64 KB: text is held back, binary goes as it is (#148)', async function () {
   var t = await startContent('<div id="zone"></div><input id="up" type="file" multiple><div id="ed" contenteditable="true"></div>');
   dragSupport(t.win);
