@@ -2203,6 +2203,7 @@ test.describe('leaks by shape of the name or value', function () {
     ]));
     keeps([
       'password = get_pwd();', 'f(user, password=password)', 'password = hash(pw, salt)', 'password = hashOf(form.password);', 'password = config["db"]["password"]', 'password = argv[2];',
+      'password: ctx.token,b', 'api_key=req.body.password,x', 'self.password = config.password,user', 'password: password;x', 'secret: getPwd({a:1,b:2})',
       'token = tokens[i]', 'textToken = tokens[++i];', 'lastToken = code[match.index - 1]', 'password = line[10:]', 'token = getToken(a.b,c);', 'token = process.env.TOKEN,', 'password={password}',
       'password: {type: string}', 'names: Optional[str]', 'token: Optional[Token1] = None', 'password: string[];', 'passwords: [a, b]', 'password: #{pw_value}', 'PASSWORD=#{pw_value}', 'PASSWORD={{pw_value}}', 'PASSWORD=[abcdef]', 'password: #abcdefgh', 'x password=#abcdefgh',
       'credentials: this.#request.credentials,', 'toPass: info.expect?.toPass', 'psk: NodeJS.ArrayBufferView;', '<Input password={form.password} />', "password = 'a' + b;", 'password = f("a")'
