@@ -485,6 +485,14 @@ test('content: replies show known placeholders in an overlay and never change th
   await wait(50);
   assert.equal(t.cs.revealed()[1].hidden, false, 'a scroll places the values again');
 
+  geo.cover = t.cs.notice.host;
+  t.cs.layout();
+  assert.equal(t.cs.revealed()[1].hidden, true, 'hidden under our own notice');
+  geo.cover = null;
+  t.cs.notice.dismiss.click();
+  await wait(50);
+  assert.equal(t.cs.revealed()[1].hidden, false, 'shown again once the notice closes (#169)');
+
   assert.equal(t.cs.reveal(t.doc.createTextNode('<OPENAI_KEY_1>')), 0, 'a detached text node');
   assert.equal(t.cs.reveal(t.cs.notice.host), 0, 'our own elements');
   assert.equal(t.cs.reveal(t.doc.getElementById('box')), 2, 'an input is skipped; its block is the page');

@@ -2,6 +2,18 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.30] - 2026-12-29
+
+### Fixed
+- **Secrets behind a quoted or indexed key are masked**: `os.environ["DB_PASSWORD"] = "…"`, PHP `$config['password'] = '…'` and `'password' => '…'`, Ruby `:password => "…"`; they used to go out in clear ([#163](https://github.com/963239327/pasteshield-secret-sanitizer/issues/163))
+- **Secrets in typed declarations and prefixed strings are masked**: Python `password: str = "…"` and `b"…"`, TypeScript `let apiKey: string = "…"`, C `char password[] = "…"`, C# `@"…"`, and values that hold a quote ([#164](https://github.com/963239327/pasteshield-secret-sanitizer/issues/164))
+- **Secrets written as a fallback or a default are masked**: `process.env.API_KEY || "…"`, `${DB_PASSWORD:-…}` in shell scripts and Compose files, and Logstash `password => "…"` ([#165](https://github.com/963239327/pasteshield-secret-sanitizer/issues/165))
+- **Replies show the real values again once PasteShield's own notice closes** (browser extension): a value the notice covered used to stay a placeholder ([#169](https://github.com/963239327/pasteshield-secret-sanitizer/issues/169))
+- **Text with very long runs of spaces or dots no longer freezes masking**: 300 KB of them now takes well under a second ([#166](https://github.com/963239327/pasteshield-secret-sanitizer/issues/166))
+
+### Changed
+- **The Marketplace and Open VSX page says where the publisher is verified**: on Open VSX, not on the VS Code Marketplace ([#167](https://github.com/963239327/pasteshield-secret-sanitizer/issues/167))
+
 ## [1.2.29] - 2026-12-28
 
 ### Fixed

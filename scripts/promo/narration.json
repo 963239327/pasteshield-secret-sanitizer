@@ -1,0 +1,26 @@
+{
+  "voice": {
+    "instruct": "Low, warm male voice, about forty years old, American accent. Speaks slowly and calmly, like a patient teacher explaining software to a colleague: relaxed pace, even volume, clear consonants, a short natural pause between sentences. Close studio microphone, silent room.",
+    "reference": "Hi, and welcome. In this short video, I'll show you how to record a task in your browser, and turn it into a clear guide that anyone on your team can follow.",
+    "say": { "PasteShield": "Paste Shield", ".env": "dot env", "VS Code": "V S Code" }
+  },
+  "cuts": {
+    "demo-16x9": {
+      "hook": "Do you paste code into ChatGPT or Claude? Your API keys go with it.",
+      "env": "This .env file holds an OpenAI key, a GitHub token and a database password. Paste it into a chat, and all three leave your computer.",
+      "paste": "With the free PasteShield extension, they turn into placeholders as you paste. That is all the AI gets.",
+      "reply": "Send it as usual. When the answer uses a placeholder, you see the real value, on your screen only. Copy the code, and the real values come along.",
+      "typed": "Type a key by hand? Press Enter once to mask it, and again to send.",
+      "sites": "It works on ChatGPT, Claude, Gemini, Copilot, Perplexity and more.",
+      "editor": "In VS Code and Cursor, one shortcut copies your code with the secrets masked.",
+      "restore": "Another one puts the real values back into the answer.",
+      "end": "Everything runs on your computer. No account, no cloud, no telemetry. Get PasteShield free for Chrome, Edge and VS Code."
+    },
+    "short-9x16": {
+      "hook": "Stop pasting your API keys into ChatGPT.",
+      "paste": "This free extension masks secrets as you paste. The AI only sees placeholders.",
+      "reply": "When it answers, your real values show up on your screen only.",
+      "end": "PasteShield. Free for Chrome, Edge and VS Code."
+    }
+  }
+}

@@ -300,6 +300,8 @@
       notice.status.textContent = '';
       // focus inside a hidden panel would fall to <body>: give it back to the input the user pasted into
       if (hadFocus && noticeTarget && noticeTarget.isConnected) noticeTarget.focus();
+      // the values it covered show again (#169)
+      scheduleLayout();
     }
 
     /** Inserts text where the user pasted, through the page's own paste handling when it has one. */
