@@ -1,0 +1,43 @@
+1
+00:00:00,553 --> 00:00:01,433
+Wait, wait.
+
+2
+00:00:01,433 --> 00:00:02,453
+Don't paste that!
+
+3
+00:00:02,453 --> 00:00:04,193
+Your API keys are in there.
+
+4
+00:00:04,576 --> 00:00:08,086
+Okay… try it with this extension on.
+
+5
+00:00:08,086 --> 00:00:12,546
+You paste, and look: your keys turn into placeholders.
+
+6
+00:00:12,546 --> 00:00:14,156
+That's all the AI gets.
+
+7
+00:00:14,456 --> 00:00:15,776
+And when it answers?
+
+8
+00:00:15,776 --> 00:00:17,946
+There are your real keys.
+
+9
+00:00:17,946 --> 00:00:19,936
+But only on your screen.
+
+10
+00:00:20,066 --> 00:00:21,646
+It's called PasteShield.
+
+11
+00:00:21,646 --> 00:00:26,686
+It's free, for Chrome, Edge and VS Code.
