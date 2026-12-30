@@ -2,8 +2,7 @@
 // Prints PasteShield's daily VS Code Marketplace page views, installs and uninstalls (#162).
 // Usage: node scripts/marketplace-report.mjs [from: YYYY-MM-DD, default 2026-12-15]
 // — means the store sent no record for that day, which is not the same as 0.
-// Reads the publisher hub's own data (GET only) through Studio HQ's signed-in `marketplace` session.
-import { createRequire } from 'node:module';
+// Reads the publisher hub's own data (GET only) through the saved `marketplace` session.
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -54,11 +53,12 @@ export async function readStats(page, days) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const from = process.argv[2] || '2026-12-15';
   const to = new Date().toISOString().slice(0, 10);
-  const { attach } = await import(pathToFileURL(path.join(os.homedir(), 'StudioHQ', 'ops', 'creds-browser.mjs')).href);
-  const { chromium } = createRequire(import.meta.url)('playwright');
-  const { browser, page } = await attach(chromium, 'pasteshield');
+  // the saved publisher session (accounts.md); its helper keeps the session file as it is
+  const { openAuthed } = await import(pathToFileURL(path.join(os.homedir(), 'MyGames', 'oops-only-guy', 'scripts', 'listings.mjs')).href);
+  const { ctx, close } = await openAuthed('marketplace');
+  const page = await ctx.newPage();
   try {
     const stats = await readStats(page, Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1);
     console.log(`Read ${new Date().toISOString()} from the publisher hub\n\n${dailyTable(stats, from, to)}`);
-  } finally { await browser.close(); }
+  } finally { await close(); }
 }
