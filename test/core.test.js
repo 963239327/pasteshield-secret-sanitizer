@@ -2282,7 +2282,8 @@ test.describe('leaks by shape of the name or value', function () {
       "INSERT INTO users (id, name) VALUES (1, 'Tarn7vexol');", 'INSERT INTO users (id, password) VALUES (?, ?)', "INSERT INTO users (id, password) VALUES ($1, crypt($2, gen_salt('bf')))",
       "INSERT INTO users (id, password) VALUES (1, 'Tarn7vexol", 'COPY users (id, name) FROM stdin;\n1\tTarn7vexol\n\\.', 'COPY users (id, password) FROM stdin;\n1\n',
       "| password | The user's password, 8 long |", '| password | required |', '| user | Tarn7vexol |', 'type U struct {\n  Password    string\n  Address2    string\n}',
-      'user    password\n\nTarn7vexol x1y2z3w4', 'user    password\nTarn7vexol x1', 'user    password   age\nsvc     required   3d'
+      'user    password\n\nTarn7vexol x1y2z3w4', 'user    password\nTarn7vexol x1', 'user    password   age\nsvc     required   3d',
+      'id   note         password\n1    build4217\n', 'user    password   age\nbuild4217xyzabcdefgh  3d\n'
     ]);
   });
 
