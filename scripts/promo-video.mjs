@@ -399,7 +399,7 @@ async function filmPage(cut, voice, extDir) {
     await keycap('Paste  ⌘V / Ctrl+V'); await wait(260);
     c.mark('paste');
     await page.keyboard.press('ControlOrMeta+V');
-    await page.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('<OPENAI_KEY_1>'), null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('[data-editor]').textContent.match(/<OPENAI_KEY_\d{6}>/), null, { timeout: 5000 });
     c.mark('masked');
     const held = await editor.innerText();
     noRaw(held, 'the chat input');

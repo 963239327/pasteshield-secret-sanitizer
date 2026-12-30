@@ -160,7 +160,7 @@ function page(html, url) {
 async function startContent(html, stored, opts) {
   var win = page(html, opts && opts.url);
   var ext = fakeExt(stored, opts);
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: ext });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: ext, firstNumber: opts && 'firstNumber' in opts ? opts.firstNumber : 1 });
   await cs.ready;
   return { win: win, doc: win.document, ext: ext, cs: cs };
 }
@@ -1301,6 +1301,49 @@ function textItem(text, types) {
   return { types: types || ['text/plain', 'text/html'], getType: function () { return Promise.resolve({ text: function () { return Promise.resolve(text); } }); } };
 }
 
+test('content: after a reload, an old reply keeps its placeholder when a different key is pasted (#175)', async function () {
+  var html = '<div id="chat"></div><textarea id="box"></textarea>';
+  var otherKey = F.OPENAI_KEY.slice(0, -4) + 'Zq7W';
+  var tokenIn = function (box) { return /<OPENAI_KEY_\d+>/.exec(box.value)[0]; };
+  // [reply already in the page when key B is pasted, reply rendered after it]
+  for (var late of [false, true]) {
+    var first = await startContent(html, null, { firstNumber: undefined });
+    paste(first.win, first.doc.getElementById('box'), 'OPENAI_API_KEY=' + F.OPENAI_KEY);
+    var oldToken = tokenIn(first.doc.getElementById('box'));
+    await done(first);
+
+    var t = await startContent(html, null, { firstNumber: undefined });
+    stubGeometry(t);
+    var chat = t.doc.getElementById('chat');
+    var box = t.doc.getElementById('box');
+    var addReply = function (token) {
+      var p = t.doc.createElement('p');
+      p.textContent = 'use ' + token;
+      chat.appendChild(p);
+      return p;
+    };
+    var old = late ? null : addReply(oldToken);
+    paste(t.win, box, 'OPENAI_API_KEY=' + otherKey);
+    old = old || addReply(oldToken);
+    var newToken = tokenIn(box);
+    assert.notEqual(newToken, oldToken);
+    var fresh = addReply(newToken);
+    assert.equal(t.cs.reveal(old), 0, 'the old reply keeps its placeholder');
+    assert.equal(t.cs.reveal(fresh), 1);
+    assert.deepEqual(t.cs.revealed().map(function (s) { return s.value; }), [otherKey]);
+
+    selectContents(t.win, old);
+    assert.equal(copyEvent(t.win, old).event.defaultPrevented, false, 'copying the old reply changes nothing');
+    selectContents(t.win, fresh);
+    assert.equal(copyEvent(t.win, fresh).data.getData('text/plain'), 'use ' + otherKey);
+
+    box.value = '';
+    paste(t.win, box, 'OPENAI_API_KEY=' + otherKey);
+    assert.equal(tokenIn(box), newToken, 'the same secret keeps one name within a page load');
+    await done(t);
+  }
+});
+
 test('settings: copies restore real values by default; the copy notice counts them (#79)', function () {
   assert.equal(Settings.normalize({}).restoreCopies, true);
   assert.equal(Settings.normalize({ restoreCopies: false }).restoreCopies, false);
@@ -1474,7 +1517,7 @@ test('content: in Firefox the transfers the page reads are made by the page, so 
   dragSupport(win);
   var made = 0;
   win.wrappedJSObject = { DataTransfer: function () { made += 1; return new win.DataTransfer(); } };
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt(), firstNumber: 1 });
   await cs.ready;
   var t = { win: win, doc: win.document, cs: cs };
   var got = [];
@@ -1833,7 +1876,7 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
       Object.defineProperty(this, 'clipboardData', { value: own });
     }
   };
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt(), firstNumber: 1 });
   await cs.ready;
   var t = { win: win, doc: win.document, cs: cs };
   var box = t.doc.getElementById('box');
@@ -2099,7 +2142,7 @@ test('content: Send checks the composer next to it, also one the page focused be
     '<div id="ed" contenteditable="true"></div><button id="send" aria-label="Send prompt">S</button></main>');
   var box = win.document.getElementById('box');
   box.focus();
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt(), firstNumber: 1 });
   await cs.ready;
   var t = { win: win, doc: win.document, cs: cs };
   var send = t.doc.getElementById('send');
