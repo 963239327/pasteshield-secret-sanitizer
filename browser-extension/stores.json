@@ -1,9 +1,9 @@
 {
   "firefox": {
     "sent": {
-      "version": "1.2.30",
-      "sha256": "6bad3877cc57d953eedcede62e54a162a396fde73e47a0d455a0afc225e90096",
-      "date": "2026-12-29"
+      "version": "1.2.31",
+      "sha256": "eb88e9beb90c96fd69877046261e1c83c8199d00dfca4b64f924a8e2c08e2ecd",
+      "date": "2026-12-30"
     }
   },
   "edge": {
@@ -17,9 +17,9 @@
   "chrome": {
     "item": "ijnbemfmajeojenchanlfcjkgoaidnde",
     "sent": {
-      "version": "1.2.30",
-      "sha256": "c48cbd29fe40970f05c2eea2daa46f6d0abc2425e9d00b47e7e8768699cd254c",
-      "date": "2026-12-29"
+      "version": "1.2.31",
+      "sha256": "c5e2bb56ad1bf4f67fbff7ddc55359796cf149743a07d7ec4a497f95f8117327",
+      "date": "2026-12-30"
     }
   }
 }
