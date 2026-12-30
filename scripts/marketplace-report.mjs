@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prints PasteShield's daily VS Code Marketplace page views, installs and uninstalls (#162).
 // Usage: node scripts/marketplace-report.mjs [from: YYYY-MM-DD, default 2026-12-15]
-// — means the store sent no record for that day, which is not the same as 0.
+// — means the store sent no count for that day; it seems to leave out zeros.
 // Reads the publisher hub's own data (GET only) through the saved `marketplace` session.
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,8 @@ const HUB = 'https://marketplace.visualstudio.com/manage/publishers/craftleaf-st
 const STATS = '/_apis/gallery/publishers/craftleaf-studio/extensions/pasteshield-ai-secret-sanitizer/stats';
 const SERIES = ['webPageViews', 'installCount', 'uninstallCount'];
 const DAY = 86400000;
+// The store sends only counts above 0, so a short window can lack a series; read back to the first release.
+const HISTORY = '2026-11-15';
 
 export function dailyTable(stats, from, to) {
   if (!Array.isArray(stats?.dailyStats)) throw new Error('No dailyStats in the Marketplace response; its format changed.');
@@ -58,7 +60,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { ctx, close } = await openAuthed('marketplace');
   const page = await ctx.newPage();
   try {
-    const stats = await readStats(page, Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1);
+    const stats = await readStats(page, Math.round((Date.parse(to) - Date.parse(HISTORY)) / DAY) + 1);
     console.log(`Read ${new Date().toISOString()} from the publisher hub\n\n${dailyTable(stats, from, to)}`);
   } finally { await close(); }
 }
