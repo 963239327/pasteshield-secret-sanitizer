@@ -91,9 +91,11 @@ The hooks need Node.js 16 or later. They are the same as `pasteshield hook insta
 
 ## Hide Secrets on Screen (Free)
 
+![PasteShield in VS Code: a .env file and an appsettings.json side by side, with every fake secret value drawn as dots while the key names, the port and the log level stay readable](https://raw.githubusercontent.com/963239327/pasteshield-secret-sanitizer/main/assets/editor-hide-on-screen.png)
+
 Streaming, recording a demo or sharing your screen? When a `.env*`, `.npmrc`, `.pypirc`, `credentials`, `*.tfvars`, `secrets*.yaml`/`.json`, `appsettings*.json` or `docker-compose*.yml` file is open, PasteShield draws each secret value as `••••••••` in the editor, using the same 14 detectors as copy and paste masking, so a database URL, a PEM key or a token in YAML is hidden too, not just `KEY=value` lines. Your file is not changed. Turn it off with **PasteShield: Toggle Hide Secrets on Screen** or the `pasteshield.hideOnScreen.enabled` setting; `pasteshield.hideOnScreen.allFiles` also covers every other file.
 
-**What it does not cover:** VS Code shows file text in places an extension cannot paint over. Before you share your screen, close or avoid the Search view, diff and Source Control views, hovers, the Find widget, Outline and breadcrumbs, sticky scroll, the minimap, inline AI suggestions and the terminal. Text can also show for a moment in three cases: before PasteShield starts after VS Code opens, when you open a file or switch tabs, and while you type a new value (until about 0.2 seconds after you stop). Do not type or paste a new secret while you share your screen. Only the places PasteShield detects are hidden: the same text elsewhere in the file, such as a service name equal to a password, stays visible.
+**What it does not cover:** VS Code shows file text in places an extension cannot paint over. Before you share your screen, close or avoid the Search view, diff and Source Control views, hovers, the Find widget, Outline and breadcrumbs, sticky scroll, the minimap, inline AI suggestions and the terminal. Text can also show for a moment in three cases: before PasteShield starts after VS Code opens, when you open a file or switch tabs, and while you type a new value (until about 0.2 seconds after you stop). Do not type or paste a new secret while you share your screen. Only the places PasteShield detects are hidden: the same text elsewhere in the file, such as a service name equal to a password, stays visible. In Restricted Mode (a folder you have not trusted) PasteShield does not run, so nothing is hidden.
 
 ---
 

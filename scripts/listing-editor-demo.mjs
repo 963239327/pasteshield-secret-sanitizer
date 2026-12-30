@@ -4,10 +4,11 @@
 //     beside it, what Copy Sanitized Selection (Cmd+Alt+C) put on the clipboard, pasted into an untitled editor.
 //   assets/editor-restore-reply.png: an AI-style reply holding those placeholders and, beside it, the same reply
 //     after Restore (Cmd+Alt+R) put the fake values back.
+//   assets/editor-hide-on-screen.png: a .env and an appsettings.json from disk, their fake values drawn as dots (#161).
 // The workbench is code-server (free release tarball, local port, no account, telemetry off) with the released
 // .vsix installed, in muted headless Chromium at 1280x800. HOME and user data live in a scratch folder, so no
 // personal path or agent install shows up. Fails when a placeholder or the status-bar item is missing, or when a
-// fake secret value appears in the masked pane of the hero.
+// fake secret value appears in the masked pane of the hero or is painted in the last image.
 //
 // Usage: node scripts/listing-editor-demo.mjs --code-server <dir with bin/code-server> --vsix <released .vsix> [--out <dir>]
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -93,7 +94,7 @@ try {
     if (window.speechSynthesis) window.speechSynthesis.speak = () => {};
   });
   await context.route(/\/api\/send|google-analytics|googletagmanager|gameanalytics|umami|plausible|dc\.services\.visualstudio\.com|mobile\.events\.data\.microsoft\.com/, (r) => r.abort());
-  const page = await context.newPage();
+  let page = await context.newPage();
   await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('.monaco-workbench').waitFor({ timeout: 60000 });
   const status = page.locator('.statusbar-item', { hasText: 'PasteShield' }).first();
@@ -142,10 +143,13 @@ try {
     await page.waitForTimeout(1200);
   }
 
-  for (const [part, toggle] of [['sidebar', 'Primary Side Bar'], ['auxiliarybar', 'Secondary Side Bar'], ['panel', 'Panel']]) {
-    if (await page.locator('.part.' + part).first().isVisible()) await run('View: Toggle ' + toggle + ' Visibility');
+  async function showEditorsOnly() {
+    for (const [part, toggle] of [['sidebar', 'Primary Side Bar'], ['auxiliarybar', 'Secondary Side Bar'], ['panel', 'Panel']]) {
+      if (await page.locator('.part.' + part).first().isVisible()) await run('View: Toggle ' + toggle + ' Visibility');
+    }
+    await clearNotifications();
   }
-  await clearNotifications();
+  await showEditorsOnly();
 
   // Shot A: sample .env | sanitized copy.
   await run('PasteShield: Open a Sample .env with Fake Secrets');
@@ -208,7 +212,48 @@ try {
   if (!SAMPLE_SECRETS.slice(0, 3).every((s) => shownRestored.includes(s))) throw new Error('restored pane lacks the fake values');
   await settle();
   await page.screenshot({ path: path.join(outDir, 'editor-restore-reply.png') });
-  console.log(JSON.stringify({ placeholders, status: statusA, shots: ['editor-copy-sanitized.png', 'editor-restore-reply.png'] }));
+
+  // Shot C: credential files from disk, their values drawn as dots.
+  const [openai, aws, github, password] = SAMPLE_SECRETS;
+  const files = {
+    '.env': ['# Shop API, local development', 'OPENAI_API_KEY=' + openai, 'AWS_ACCESS_KEY_ID=' + aws, 'GITHUB_TOKEN=' + github,
+      'DATABASE_URL=postgres://shop:' + password + '@localhost:5432/shop', '', 'PORT=3000', 'LOG_LEVEL=debug', ''].join('\n'),
+    'appsettings.json': JSON.stringify({
+      Logging: { LogLevel: { Default: 'Information' } },
+      Database: { Host: 'localhost', Name: 'shop', Password: password },
+      OpenAI: { Model: 'gpt-5', ApiKey: openai },
+      GitHub: { Token: github }
+    }, null, 2) + '\n'
+  };
+  const project = path.join(scratch, 'shop');
+  fs.mkdirSync(project);
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(project, name), text);
+  page = await context.newPage();
+  await page.goto(base + '/?folder=' + encodeURIComponent(project), { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('.statusbar-item', { hasText: 'PasteShield' }).first().waitFor({ timeout: 60000 });
+  await showEditorsOnly();
+  for (const name of Object.keys(files)) {
+    await page.keyboard.press(MOD + '+P');
+    await page.locator('.quick-input-widget input').fill(name);
+    await page.locator('.quick-input-list .monaco-list-row', { hasText: name }).first().waitFor();
+    await page.keyboard.press('Enter');
+    await page.locator('.tab', { hasText: name }).first().waitFor();
+  }
+  await run('View: Move Editor into Right Group');
+  await settle();
+  await clearNotifications();
+  const painted = await page.evaluate((secrets) => {
+    const spans = [...document.querySelectorAll('.view-line span span')];
+    const parts = spans.filter((s) => s.textContent.length >= 6 && secrets.some((v) => v.includes(s.textContent)));
+    return {
+      hidden: parts.filter((s) => getComputedStyle(s).opacity === '0').length,
+      visible: parts.filter((s) => getComputedStyle(s).opacity !== '0').length,
+      dots: spans.filter((s) => getComputedStyle(s, '::before').content.includes('••••')).length
+    };
+  }, SAMPLE_SECRETS);
+  if (painted.visible || !painted.hidden || painted.dots < 7) throw new Error('fake secrets are not all hidden: ' + JSON.stringify(painted));
+  await page.screenshot({ path: path.join(outDir, 'editor-hide-on-screen.png') });
+  console.log(JSON.stringify({ placeholders, status: statusA, painted, shots: ['editor-copy-sanitized.png', 'editor-restore-reply.png', 'editor-hide-on-screen.png'] }));
 } catch (err) {
   const debug = path.join(outDir, 'listing-editor-demo-failure.png');
   for (const p of browser.contexts().flatMap((c) => c.pages())) await p.screenshot({ path: debug }).catch(() => {});

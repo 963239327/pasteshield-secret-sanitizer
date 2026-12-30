@@ -4,6 +4,9 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 
 ## [Unreleased]
 
+### Added
+- **Secret values in `.env` and credential files are drawn as dots on screen**, for streaming, demos and screen sharing: also in `.npmrc`, `.pypirc`, `credentials`, `*.tfvars`, `secrets*.yaml`/`.json`, `appsettings*.json` and `docker-compose*.yml`. The file is not changed. On by default; turn it off with **PasteShield: Toggle Hide Secrets on Screen**. The README lists the places it cannot cover, such as the Search view, diffs and the terminal ([#161](https://github.com/963239327/pasteshield-secret-sanitizer/issues/161))
+
 ### Fixed
 - **An old reply no longer shows a newer key after a reload** (browser extension): placeholder numbers started at 1 on every page load, so a reply from before the reload could show, and copy, the key you pasted last. Each page load now starts at a random six-digit number, for example `<OPENAI_KEY_482130>` ([#175](https://github.com/963239327/pasteshield-secret-sanitizer/issues/175))
 
