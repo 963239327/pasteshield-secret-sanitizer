@@ -13,6 +13,7 @@
 // without JS; its browser button goes to the visitor's store on desktop Chrome and Edge and is gone elsewhere (#152).
 // In both languages the install steps start with `ext install <our id>` and search by that id, as a same-named
 // extension ranks above ours for "PasteShield" (#167), and the copy has no package size or detector count (#168).
+// It promises no absolute safety, and the sample it opens with is made up, comes out masked and restores (#177).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -146,6 +147,18 @@ const checkCopy = (lang, { steps, text }) => {
   for (const step of steps) if (/search|搜索/i.test(step) && !step.includes(EXTENSION_ID)) failures.push(`${lang}: install step searches without the extension ID: "${step}"`);
   const stale = /\b\d+ ?KB (?:auditable|package)|安装包仅|\b\d+ (?:built-in|(?:secret |PII |& )*detectors)|\d+ ?大(?:核心|内置)|无供应链/i.exec(text);
   if (stale) failures.push(`${lang}: the copy states a package size, a detector count or a risk-free supply chain: "${stale[0]}"`);
+  const promise = /never leak|zero[- ]leak|\b0 secrets\b|safe prompt|\bsafely\b|告别[^。]{0,12}误粘|可安全发给/i.exec(text);
+  if (promise) failures.push(`${lang}: the copy promises that no secret can leak: "${promise[0]}"`);
+};
+const checkSample = async (page, where) => {
+  const v = await page.evaluate(() => Object.fromEntries(['rawInputArea', 'sanitizedOutputArea', 'restoreTestArea'].map((id) => [id, document.getElementById(id).value])));
+  const secrets = [...v.rawInputArea.matchAll(/^[A-Z_]+(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z_]*=(\S{8,})$/gm)].map((m) => m[1]);
+  if (!/made-up/.test(v.rawInputArea)) failures.push(`${where}: the sample the playground opens with does not say it is made up`);
+  if (!secrets.length) failures.push(`${where}: found no KEY=value secret in the opening sample`);
+  for (const s of secrets) if (v.sanitizedOutputArea.includes(s) || v.restoreTestArea.includes(s)) failures.push(`${where}: a sample secret is still in the masked prompt or the simulated reply`);
+  await page.locator('#runRestoreBtn').click({ timeout: 3000 });
+  const restored = await page.evaluate(() => document.getElementById('restoreTestArea').value);
+  if (!secrets.some((s) => restored.includes(s))) failures.push(`${where}: Restore did not put a sample value back`);
 };
 const links = new Set();
 const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
@@ -157,6 +170,7 @@ try {
     await context.route(/umami|google-analytics|googletagmanager|gameanalytics|\/api\/send/, (route) => route.abort());
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'load' });
+    await checkSample(page, `${width}×${height}`).catch((e) => failures.push(`${width}×${height}: cannot run the opening sample (${e.message.split('\n')[0]})`));
     for (const lang of ['en', 'zh']) {
       if (lang === 'zh') {
         await page.locator('#langToggleBtn').click({ timeout: 3000 }).catch((e) => failures.push(`${width}×${height}: cannot tap 中文 / EN (${e.message.split('\n')[0]})`));
