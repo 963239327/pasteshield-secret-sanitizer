@@ -89,7 +89,7 @@ function captionParts({ text, seconds, words }, max) {
 const icon = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'assets', 'icon-512.png')).toString('base64');
 const capCss = (tall) => `position:fixed;left:0;right:0;bottom:${tall ? 170 : 0}px;height:${tall ? 150 : CAP_H}px;display:flex;align-items:center;` +
   `justify-content:center;padding:0 ${tall ? 26 : 60}px;box-sizing:border-box;text-align:center;font:650 ${tall ? 27 : 28}px/1.3 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;` +
-  'color:#fff;transition:background .4s;z-index:2147483000';
+  'color:#fff;text-wrap:balance;transition:background .4s;z-index:2147483000';
 const BAND = '#060912';
 const keyCss = 'position:fixed;padding:9px 16px;border-radius:10px;background:#f8fafc;color:#0b1020;font:700 20px/1 -apple-system,"SF Pro Text",Arial,sans-serif;' +
   'box-shadow:0 5px 0 #94a3b8,0 10px 30px #0009;opacity:0;transition:opacity .15s;z-index:2147483647;white-space:nowrap;transform:translateX(-50%)';
@@ -107,7 +107,7 @@ function stage({ cap, key, ptr, band, now }) {
   svg.style.transform = `translate(${innerWidth * 0.62}px,${innerHeight * 0.5}px)`;
   window.band = () => { capEl.style.background = band; };
   if (now) window.band();
-  window.cap = (t) => { capEl.textContent = t; if (t) window.band(); };
+  window.cap = (t) => { capEl.textContent = t.replace(/VS Code/g, 'VS\u00a0Code'); if (t) window.band(); };
   window.pointTo = (x, y) => { svg.style.transform = `translate(${x}px,${y}px)`; svg.style.opacity = 1; };
   window.hidePointer = () => { svg.style.opacity = 0; };
   window.keycap = (text, x, y) => { keyEl.textContent = text; keyEl.style.left = x + 'px'; keyEl.style.top = y + 'px'; keyEl.style.opacity = 1; setTimeout(() => { keyEl.style.opacity = 0; }, 1000); };
@@ -625,6 +625,7 @@ function join(takes) {
     for (const [k, v] of Object.entries(t.marks)) all.marks[`${t.name}.${k}`] = v + at;
     all.end += t.end;
   }
+  all.captions.forEach((c, i) => { if (all.captions[i + 1]) c.to = Math.min(c.to, all.captions[i + 1].from); });
   return all;
 }
 
@@ -654,7 +655,7 @@ function render(cut, film) {
   const inputs = frameList(film, path.join(OUT, `${cut}.txt`));
   const filters = [`[0:v]fps=30,scale=${W}:${H}:flags=lanczos:in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p[v]`];
   film.placed.forEach((p, i) => { inputs.push('-i', p.wav); filters.push(`[${i + 1}:a]adelay=delays=${Math.round(p.at * 1000)}:all=1[a${i}]`); });
-  filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,volume=4dB,alimiter=limit=0.84:level=false,apad[a]`);
+  filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,highpass=f=70,volume=4dB,alimiter=limit=0.72:level=false,apad[a]`);
   const mp4 = path.join(FINAL, `${cut}.mp4`);
   ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', '-t', film.end.toFixed(3), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
     '-profile:v', 'high', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', mp4);
