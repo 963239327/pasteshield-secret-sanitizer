@@ -1,0 +1,35 @@
+{
+  "june": {
+    "who": "an American woman in her late twenties, quick and bright",
+    "qwen": "A young American woman in her late twenties, a developer talking to the teammate sitting next to her. Not a presenter and not an announcer: a real person, unscripted, close to the microphone. Bright, slightly breathy voice with a smile in it, stretching the words she cares about. Big natural pitch changes, uneven rhythm, real pauses and breaths.",
+    "moss": "A young American woman in her late twenties, a developer talking to the teammate next to her, unscripted and close to the microphone. Bright, slightly breathy voice. Natural breaths, uneven rhythm, big pitch changes.",
+    "short": {
+      "take": "short-9x16.june.moss.17614",
+      "model": "OpenMOSS-Team/MOSS-VoiceGenerator",
+      "batch": "takes <out> short-9x16 moss 8 june 8 (seed 17608, the batch's take 7 of 8)",
+      "made": "GitHub ubuntu-24.04-arm runner, CPU, float32, 2026-12-30"
+    }
+  },
+  "sam": {
+    "who": "an American man in his mid thirties, low and easygoing",
+    "qwen": "An American man in his mid thirties, a senior developer leaning over to a colleague's screen. Low, slightly gravelly, easygoing voice with dry humour, like chatting over coffee, never like a narrator or a commercial. Loose rhythm: some words rushed together, some drawn out, short thinking pauses, the voice dropping at the ends of sentences.",
+    "moss": "An American man in his mid thirties, a senior developer leaning over to a colleague's screen. Low, slightly gravelly, easygoing voice, chatting over coffee, not narrating. Loose rhythm, thinking pauses, audible breaths.",
+    "short": {
+      "take": "short-9x16.sam.moss.17713",
+      "model": "OpenMOSS-Team/MOSS-VoiceGenerator",
+      "batch": "takes <out> short-9x16 moss 8 sam 8 (seed 17708, the batch's take 6 of 8)",
+      "made": "GitHub ubuntu-24.04-arm runner, CPU, float32, 2026-12-30"
+    }
+  },
+  "nora": {
+    "who": "a British woman in her late forties, warm and husky",
+    "qwen": "A British woman in her late forties with a warm, husky, lived-in voice and a natural southern English accent. She talks like a friend telling you something useful across the kitchen table. Expressive melody, soft breaths between phrases, unhurried but lively.",
+    "moss": "A British woman in her late forties with a warm, husky, lived-in voice and a natural southern English accent, telling a friend something useful across the kitchen table. Expressive melody, soft breaths between phrases.",
+    "short": {
+      "take": "short-9x16.nora.moss.17812",
+      "model": "OpenMOSS-Team/MOSS-VoiceGenerator",
+      "batch": "takes <out> short-9x16 moss 8 nora 8 (seed 17808, the batch's take 5 of 8)",
+      "made": "GitHub ubuntu-24.04-arm runner, CPU, float32, 2026-12-30"
+    }
+  }
+}

@@ -6,7 +6,8 @@
  *    "What the AI receives" is a canvas drawing of the text the page sent, so the extension's local reveal, which paints
  *    the real values over any placeholder in page text, cannot cover it.
  *  - Editor: the released .vsix in a real VS Code workbench (code-server on 127.0.0.1, scratch HOME, telemetry off).
- * The narration comes from scripts/promo/tts.py, which writes <out>/voice.json. Writes <out>/final/: <cut>.mp4 with its
+ * The narration comes from scripts/promo/tts.py, which writes <out>/voice.json (the Short is one passage: its lines follow
+ * each other without a gap, so the scenes change in the pauses). Writes <out>/final/: <cut>.mp4 with its
  * captions burned in and as .srt and .vtt, a poster frame, browser.gif, editor.gif, and for the media gate (D-030) full-size
  * frames and a contact sheet of each file. A video goes public only after the owner's yes on a decision issue.
  *
@@ -78,7 +79,7 @@ function captionParts({ text, seconds, words }, max) {
   const total = text.split(/\s+/).length;
   let before = 0;
   const parts = chunks.map((chunk) => {
-    const at = before === 0 ? 0 : words[Math.min(words.length - 1, Math.round(before * words.length / total))][1];
+    const at = before === 0 ? Math.max(0, words[0][1] - 0.12) : words[Math.min(words.length - 1, Math.round(before * words.length / total))][1];
     before += chunk.split(/\s+/).length;
     return { text: chunk, at };
   });
@@ -373,9 +374,9 @@ async function filmPage(cut, voice, extDir) {
 
     let c = await cast(page, cut, 'page', voice);
     await wait(300);
-    let line = await c.say('hook', false);
+    let line = await c.say('hook', tall);
     if (tall) { await line.word(/api/i, 0.5); await page.evaluate(() => window.heat('all')); }
-    await line.done(0.3);
+    await line.done(tall ? 0 : 0.3);
 
     if (voice.env) {
       await page.evaluate(() => { window.cap(''); window.show('env'); }); await wait(350);
@@ -390,12 +391,12 @@ async function filmPage(cut, voice, extDir) {
     }
 
     // paste: the question is typed first, then the .env goes in
-    await page.evaluate(() => { window.cap(''); window.show('chat'); }); await wait(350);
+    await page.evaluate(() => { window.cap(''); window.show('chat'); }); if (!tall) await wait(350);
     line = await c.say('paste');
     await click('[data-editor]', 0.3, 0.5);
     await page.keyboard.type(tall ? 'Why the 401? My config:' : QUESTION, { delay: 12 });
     await page.evaluate((t) => navigator.clipboard.writeText(t), ENV);
-    await line.word(tall ? /masks/i : /turn/i, 0.35, -0.1);
+    await line.word(tall ? /paste/i : /turn/i, 0.35, tall ? -0.2 : -0.1);
     await keycap('Paste  ⌘V / Ctrl+V'); await wait(260);
     c.mark('paste');
     await page.keyboard.press('ControlOrMeta+V');
@@ -405,7 +406,7 @@ async function filmPage(cut, voice, extDir) {
     noRaw(held, 'the chat input');
     await wait(500);
     await point('[data-editor]', 0.72, 0.6);
-    await line.done(0.7);
+    await line.done(tall ? 0 : 0.7);
 
     // send, answer, reveal, copy
     line = await c.say('reply');
@@ -430,7 +431,7 @@ async function filmPage(cut, voice, extDir) {
       PLACEHOLDER.lastIndex = 0;
       c.mark('copied');
     }
-    await line.done(0.9);
+    await line.done(tall ? 0 : 0.9);
 
     if (voice.typed) {
       await page.evaluate(() => { window.dismissNotice(); window.cap(''); });
@@ -457,6 +458,7 @@ async function filmPage(cut, voice, extDir) {
     }
 
     await page.evaluate(() => window.cap(''));
+    if (tall) line = await c.say('end');
     await leaveChat();
     const takes = [];
     if (voice.sites) {
@@ -466,8 +468,9 @@ async function filmPage(cut, voice, extDir) {
       takes.push(await c.stop());
       c = await cast(page, cut, 'end', voice);
     }
-    await page.evaluate(() => window.show('end')); await wait(400);
-    line = await c.say('end'); await line.done(1.6);
+    await page.evaluate(() => window.show('end'));
+    if (!tall) { await wait(400); line = await c.say('end'); }
+    await line.done(1.6);
     takes.push(await c.stop());
     if (errors.length) console.log('PAGE ERRORS: ' + errors.join('; '));
     return takes;
