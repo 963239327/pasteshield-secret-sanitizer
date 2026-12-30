@@ -228,6 +228,16 @@ test('the README one-click MCP install links run the same command as its JSON bl
     'https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-secret-sanitizer.mcpb');
 });
 
+test('every in-page README link goes to one of its headings (#180)', function () {
+  var readme = fs.readFileSync(path.join(h.ROOT, 'README.md'), 'utf8').replace(/^```[\s\S]*?^```/gm, '');
+  var anchors = Array.from(readme.matchAll(/^#{1,6} (.+)$/gm), function (m) {
+    return m[1].toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
+  });
+  var links = Array.from(readme.matchAll(/\]\(#([^)]+)\)/g), function (m) { return m[1]; });
+  assert.ok(links.length > 0);
+  assert.deepEqual(links.filter(function (l) { return !anchors.includes(l); }), []);
+});
+
 test('commands name PasteShield once in the Command Palette and in context menus (#143)', function () {
   var commands = require('../vscode-extension/package.json').contributes.commands;
   commands.forEach(function (c) {
