@@ -2240,8 +2240,55 @@ test.describe('leaks by shape of the name or value', function () {
       .map(function (value) { return 'password: "' + value + '"'; }).concat(['DB_PASSWORD=$(cat /run/secret)', 'mysql -p"$DB_PASS" app', 'curl -u "$USER:$PASS" https://x.example']));
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174)', function () {
-    ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,']
+  test('a value whose secret name is a column header (#181)', function () {
+    masks(withP([
+      'id,username,password\n1,svc,%P\n2,bob,\n', 'username,password\r\nsvc,%P\r\n', '"id","user name","Password"\n"1","svc","%P"\n', 'id;user;password\n1;svc;%P',
+      'id\tuser\tpassword\n1\tsvc\t%P\n', 'id,note,password\n1,"a, b ""q""\nc",%P\n', ',username,password\n0,svc,%P\n', 'id, username, password\n1, svc, %P\n',
+      'username, password\nsvc, %P\n', 'userName,apiKey\nsvc,%P\n', '用户名,密码\nsvc,%P\n', 'id,password\n<ID_1>\n1,%P\n',
+      ' id | username |  password  \n----+----------+------------\n  1 | svc      | %P\n(1 row)\n', '  password  \n------------\n %P\n(1 row)\n',
+      '+----+------------+\n| id | password   |\n+----+------------+\n|  1 | %P |\n+----+------------+\n', '+------------+\n| password   |\n+------------+\n| %P |\n+------------+\n',
+      '┌────┬──────────┐\n│ id │ password │\n├────┼──────────┤\n│ 1  │ %P │\n└────┴──────────┘', 'id|username|password\n1|svc|%P\n',
+      '| User | Password |\n|---|---|\n| svc | `%P` |\n', '-[ RECORD 1 ]-------\nid       | 1\npassword | %P\n',
+      "[('id', 'username', 'password'), (1, 'svc', '%P'), (2, 'x', None)]", "('id', 'password')\n(datetime.date(2026, 1, 2), '%P')", '[["id","password"],["a","%P"]]',
+      '     1\tid,password\n     2\t1,%P\n', '+id,password\n+1,%P\n', 'Output: id,password\n1,%P\n'
+    ]));
+    masks([['id,password\n1,letmein\n', 'letmein'], [' id | password \n----+----------\n  1 | correct horse battery\n', 'correct horse battery'],
+      ['+----+------------+\n| id | password   |\n+----+------------+\n|  1 | Tarn|7vex  |\n+----+------------+\n', 'Tarn|7vex']]);
+    masks(withP(['    Key Content            : %P\n', '    关键内容            : %P\r\n', '    Schlüsselinhalt            : %P\n']));
+    masks([['    Key Content            : correct horse battery', 'correct horse battery']]);
+  });
+
+  test('a table without a secret column, code and prose stay as they are (#181)', function () {
+    keeps([
+      'id,username,city\n1,svc,Tarn7vexol\n', 'Enter your password, then look at this:\nid,username,city\n1,svc,Tarn7vexol\n', 'id,password\n1,NULL\n2,\n3,(null)\n4,[NULL]\n5,********',
+      '+----+----------+\n| id | password |\n+----+----------+\n|  1 | NULL     |\n+----+----------+\n(1 row)\n', '  password  \n------------\n \n(1 row)\n',
+      'user,password_last_changed,password_enabled\nsvc,2026-01-02T00:00:00,not_supported1', 'token,count\nhelloworld,5', 'SELECT id,username,password\nFROM users,accounts,orders2',
+      'id,password\n\nTarn7vexol,x1,y2\n', 'id,"pass\nword",password\nabcd1234,Tarn7vexol\n', 'token,count\nhelloworld again,5\n1234-5678,6\n', '| Secret | Description |\n|---|---|\n| `NPM_TOKEN` | publish1 |\n| deploy key | must be 8 long |', 'password | user\nTarn7vexol | svc',
+      'function f(\n  username, password,\n  email1, address2,\n)', 'login(user, password)\nlogin(a1, b2password)', '"password","x"; "a"\n"Tarn7vexol","y"; "b"',
+      'fields = [("user", "password"), ("email", "api_token")]', "[['Provider.c1.refreshToken', 'r'], ['Provider.c1.idToken1', 'i']]", "('a', 'password'\n('b', 'Tarn7vexol')", '["password" "b"]',
+      'Password\n--------\nYour passwd1 rule\n', 'Key Content: the intro to x1',
+      '"' + new Array(302).join('password","') + '"', '["' + new Array(302).join('password","') + 'b"]'
+    ]);
+  });
+
+  test('the output of a command that prints one bare password (#181)', function () {
+    var read = 'security find-generic-password -s app -w';
+    [
+      [read, 'correct horse 9\n', '<ENV_SECRET_1>\n'], ['security find-internet-password -wa me 2>&1', 'letmein\n', '<ENV_SECRET_1>\n'],
+      [read, 'security: SecKeychainSearchCopyNext: The item was not found.\n', null], [read + '; ls -l', 'letmein\ntotal 8\n', '<ENV_SECRET_1>\ntotal 8\n'],
+      ['echo "$(' + read + ')"', 'letmein', '<ENV_SECRET_1>'], ['PW=$(' + read + ')\necho done', 'done\n', null], [read + ' >/dev/null && echo stored', 'stored\n', null],
+      [read + ' | pbcopy; echo copied', 'copied\n', null], ['security find-generic-password -s app', 'letmein\n', null],
+      ['sudo nmcli -s -g 802-11-wireless-security.psk connection show Home', 'letmein\n', '<ENV_SECRET_1>\n'], ['nmcli -g NAME connection', 'Home-net\n', null],
+      [['secret-tool lookup app db'], 'Output: letmein\nExit Code: 0\n<exited with exit code 0>', 'Output: <ENV_SECRET_1>\nExit Code: 0\n<exited with exit code 0>'],
+      ['secret-tool lookup app db', 'password=<ENV_SECRET_1>', null], [undefined, 'letmein', null]
+    ].forEach(function (row) {
+      assert.equal(Core.createVault().sanitize(row[1], { command: row[0] }).sanitizedText, row[2] || row[1], String(row[0]));
+    });
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181)', function () {
+    ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
+      'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

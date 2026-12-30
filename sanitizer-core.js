@@ -620,7 +620,7 @@
   // a form's label for a password field, not a password
   var LABEL_RE = /\b(?:your|enter|here|password|secret|token|key|required)\b/i;
 
-  /** The values of secrets named in a neighbouring field: { start, end } offsets in `text`, in order (#171). */
+  /** The values of secrets named in a neighbouring field: { start, end } offsets in `text` (#171). */
   function pairedSecrets(text) {
     var hits = [];
     if (!/value\b|\bvariable\b/i.test(text)) return hits;
@@ -658,10 +658,288 @@
         });
       });
     });
-    return hits.sort(function (a, b) { return a.start - b.start; }).filter(function (hit, index, all) {
+    return hits;
+  }
+
+  // Tables (#181): the secret's name is a column header and its value stands in a later row. CSV with `,` `;` or tab,
+  // psql, mysql, Markdown and box-drawing tables, `a|b` lists, and Python or JSON rows.
+  var TABLE_HINT_RE = /secret|pass|pwd|pw|psk|token|key|密码|密碼|口令/i;
+  var COLUMN_NAME_RE = /^[\w?\u0080-\uffff][\w?\u0080-\uffff .#\/@-]{0,60}(?: ?\([^()]{0,40}\))?$/;
+  // `password_changed_at`, `access_key_1_active`: about a secret, not the secret
+  var ABOUT_SECRET_RE = new RegExp('^(?:is|has|needs?|must|require[sd]?|num|max|min)_|_(?:ids?|arn|names?|types?|at|on|by|date|time|timestamp|ts|age|days|ttl|' +
+    'expir\\w*|enabled|disabled|active|status|state|used|change[ds]?|created|updated|modified|rotated|rotation|last_\\w+|counts?|length|len|limit|attempts|' +
+    'failures|errors?|required|policy|hint|question|region|service|ur[li]|path|file|version|strength|score|scopes?|lifetime|history|require_current)$', 'i');
+  var STATEMENT_RE = /^(?:select|insert|update|delete|from|where|import|export|return|def|var|let|const|class|public|private|and|or|the)\b/i;
+  var EMPTY_CELL_RE = /^(?:\W*(?:null|none|nil|n\/a|not[ _]\w+|no[ _]\w+|empty|unknown|redacted|hidden|varchar)\W*|[*•.xX_-]+|\d{4}-\d\d-\d\d(?:[T ].*)?)$/i;
+  var NUMBER_CELL_RE = /^-?\d+(?:\.\d+)?$/;
+  var ENV_NAME_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
+  // rules between rows, also Markdown's |---|
+  var TABLE_RULE_RE = /^(?=.*[-=\u2500-\u257f])[\s|+:=\-\u2500-\u257f]+$/;
+
+  function isSecretColumn(name) {
+    var words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[ .-]+/g, '_');
+    return (isSecretName(words) || /(?:密码|密碼|口令)$/.test(words)) && !ABOUT_SECRET_RE.test(words);
+  }
+
+  /** `weak`: the table may be prose, documentation or code, so the value must look like a password. */
+  function isSecretCell(name, value, weak) {
+    if (isSkippableEnvValue(value) || EMPTY_CELL_RE.test(value)) return false;
+    if (ENV_NAME_RE.test(value) && isSecretName(value)) return false;
+    // tokens are also words (NLP) and design values
+    if (/token$/i.test(name) && (/\s/.test(value) || !(value.length >= 16 || (/\d/.test(value) && /[A-Za-z]/.test(value))))) return false;
+    return !weak || (!/\s/.test(value) && isProsePassword(value));
+  }
+
+  /** The secret columns of a header row ({ index: name }), or null when the row is no header or names no secret. */
+  function secretColumns(names) {
+    var columns = null;
+    var filled = 0;
+    for (var i = 0; i < names.length; i++) {
+      if (!names[i]) continue;
+      if (!COLUMN_NAME_RE.test(names[i]) || STATEMENT_RE.test(names[i])) return null;
+      filled++;
+      if (isSecretColumn(names[i])) (columns = columns || {})[i] = names[i];
+    }
+    // one trailing comma: an argument list, not a header
+    if (names.length > 1 && (filled < 2 || (!names[names.length - 1] && names[names.length - 2]))) return null;
+    return columns;
+  }
+
+  function trimmedCell(text, start, end) {
+    while (start < end && /\s/.test(text.charAt(start))) start++;
+    while (end > start && /\s/.test(text.charAt(end - 1))) end--;
+    return { start: start, end: end };
+  }
+
+  var QUOTED_CELL_RE = / *"((?:[^"]|""){0,4000})" *(?=[,;\t\r\n]|$)/y;
+  /** One CSV record from `at`; a quoted cell may hold delimiters and line breaks. */
+  function delimitedRow(text, at, delimiter) {
+    var cells = [];
+    for (;;) {
+      QUOTED_CELL_RE.lastIndex = at;
+      var quoted = QUOTED_CELL_RE.exec(text);
+      var after = quoted ? text.charAt(at + quoted[0].length) : '';
+      if (quoted && (after === delimiter || !/[,;\t]/.test(after))) {
+        var open = at + quoted[0].indexOf('"') + 1;
+        cells.push({ start: open, end: open + quoted[1].length });
+        at += quoted[0].length;
+      } else {
+        var stop = at;
+        while (stop < text.length && text.charAt(stop) !== delimiter && text.charAt(stop) !== '\n') stop++;
+        cells.push(trimmedCell(text, at, stop));
+        at = stop;
+      }
+      if (text.charAt(at) !== delimiter) break;
+      at++;
+    }
+    return { cells: cells, next: lineEnd(text, at) + 1 };
+  }
+
+  /** `spaced`: only a bar with blanks around it divides cells, so a password may hold one. */
+  function barRow(text, at, end, spaced) {
+    var cells = [];
+    var line = trimmedCell(text, at, end);
+    var from = line.start;
+    for (var i = line.start; i <= line.end; i++) {
+      var bar = i < line.end && /[|\u2502\u2503\u2551]/.test(text.charAt(i));
+      if (bar && spaced && !((i === line.start || /\s/.test(text.charAt(i - 1))) && (i === line.end - 1 || /\s/.test(text.charAt(i + 1))))) continue;
+      if (!bar && i < line.end) continue;
+      cells.push(trimmedCell(text, from, i));
+      from = i + 1;
+    }
+    if (/[|\u2502\u2503\u2551]/.test(text.charAt(line.start))) {
+      cells.shift();
+      if (cells.length > 1 && from > line.end) cells.pop();
+    }
+    return { cells: cells, next: end + 1 };
+  }
+
+  function lineEnd(text, at) {
+    var end = text.indexOf('\n', at);
+    return end < 0 ? text.length : end;
+  }
+
+  // what a tool prints before each line: a number (`cat -n`, `grep -n`, file viewers), a diff mark, or `Output: `
+  var LINE_PREFIX_RE = /(?:([ \t]*\d{1,7}(?:[:|→\t]|\. ))|([+-])(?=[\w"|])|[A-Z][a-z]+: )?/y;
+  function rowStart(text, at, header) {
+    LINE_PREFIX_RE.lastIndex = at;
+    var prefix = LINE_PREFIX_RE.exec(text);
+    if (!header || (prefix[1] && header.numbered) || (prefix[2] && header.diff)) at += prefix[0].length;
+    return { at: at, numbered: Boolean(prefix[1]), diff: Boolean(prefix[2]) };
+  }
+
+  /** How to read the table whose header is the line at `at`: { columns, count, weak, read, next }, or null. */
+  function tableHeader(text, at, end) {
+    var first = rowStart(text, at);
+    var line = text.slice(first.at, end);
+    var bars = /[|\u2502\u2503\u2551]/.test(line);
+    var following = end < text.length ? rowStart(text, end + 1, first).at : text.length;
+    var rule = text.slice(following, lineEnd(text, following));
+    var ruled = TABLE_RULE_RE.test(rule);
+    var single = !bars && ruled && /^-+\s*$/.test(rule) && /^ /.test(line); // psql with one column
+    var table = null;
+    var use = function (read, weak) {
+      var row = read(first.at, end);
+      if (row.next > end + 1) return false;
+      var columns = secretColumns(row.cells.map(function (cell) { return text.slice(cell.start, cell.end); }));
+      if (!columns) return false;
+      table = { columns: columns, count: row.cells.length, indexed: row.cells[0].start === row.cells[0].end, weak: weak, read: read, prefix: first, next: end + 1 };
+      return true;
+    };
+    if (single) {
+      // its rows start with a blank and end at `(1 row)`; a Markdown heading has neither
+      if (/^[^\n]*\n(?: [^\n]*\n){1,5000}\(\d+ rows?\)/.test(text.slice(end + 1, end + 200000))) use(function (from, to) {
+        return { cells: text.charAt(from) === ' ' ? [trimmedCell(text, from, to)] : [], next: to + 1 };
+      }, false);
+      return table;
+    }
+    if (bars) {
+      var spaced = /(?:^|\s)[|\u2502\u2503\u2551](?:\s|$)/.test(line);
+      var drawn = /[\u2502\u2503\u2551]/.test(line) || (ruled && rule.indexOf('+') >= 0);
+      if (!drawn && !ruled && spaced) return null;
+      use(function (from, to) {
+        var row = barRow(text, from, to, spaced);
+        return table && spaced && row.cells.length !== table.count ? barRow(text, from, to, false) : row;
+      }, !drawn && ruled);
+      return table && (table.count > 1 || drawn) ? table : null;
+    }
+    ['\t', ';', ','].some(function (delimiter) {
+      if (line.indexOf(delimiter) < 0) return false;
+      return use(function (from) { return delimitedRow(text, from, delimiter); }, delimiter !== '\t' && line.indexOf(delimiter + ' ') >= 0 ? 'unless numbered' : false);
+    });
+    return table;
+  }
+
+  function tableSecrets(text) {
+    var hits = [];
+    if (!TABLE_HINT_RE.test(text)) return hits;
+    var value = function (cell) { return text.slice(cell.start, cell.end); };
+    var at = 0;
+    while (at < text.length) {
+      var end = lineEnd(text, at);
+      var line = end - at < 4000 ? text.slice(at, end) : '';
+      var table = TABLE_HINT_RE.test(line) && /[,;\t|\u2502\u2503\u2551]|^ +[\w ]+$/.test(line) ? tableHeader(text, at, end) : null;
+      at = end + 1;
+      while (table && at < text.length) {
+        end = lineEnd(text, at);
+        var from = rowStart(text, at, table.prefix).at;
+        if (TABLE_RULE_RE.test(text.slice(from, end))) {
+          at = end + 1;
+          continue;
+        }
+        var row = table.read(from, end);
+        if (row.cells.length !== table.count || (table.indexed && !value(row.cells[0]))) {
+          // an earlier rule may have masked a delimiter with its cell, so such a row does not end the table
+          if (!hasExistingPlaceholder(text.slice(from, end))) break;
+          at = end + 1;
+          continue;
+        }
+        var weak = table.weak === 'unless numbered' ? !row.cells.some(function (cell) { return NUMBER_CELL_RE.test(value(cell)); }) : table.weak;
+        Object.keys(table.columns).forEach(function (index) {
+          var cell = row.cells[index];
+          var marked = /^(`+|\*\*)(.+)\1$/.exec(value(cell));
+          if (marked) cell = { start: cell.start + marked[1].length, end: cell.end - marked[1].length };
+          if (isSecretCell(table.columns[index], value(cell), weak)) hits.push(cell);
+        });
+        at = row.next;
+      }
+    }
+    return hits;
+  }
+
+  // psql \x: `password | value` under `-[ RECORD 1 ]---`
+  var EXPANDED_ROW_RE = /^([\w?.-]{1,63}) *\| ([^\r\n]+)/gm;
+  function expandedSecrets(text) {
+    var hits = [];
+    if (text.indexOf('-[ RECORD ') < 0) return hits;
+    text.replace(EXPANDED_ROW_RE, function (full, name, value, offset) {
+      var cell = trimmedCell(full, full.length - value.length, full.length);
+      if (isSecretColumn(name) && isSecretCell(name, full.slice(cell.start, cell.end), false)) hits.push({ start: offset + cell.start, end: offset + cell.end });
+      return full;
+    });
+    return hits;
+  }
+
+  // one element of a flat Python or JSON list: a string, or a number, None, Decimal('1.5'), datetime(…)
+  var LIST_CELL_RE = /\s{0,200}(?:[bu]?(?:'((?:[^'\\\n]|\\.){0,500})'|"((?:[^"\\\n]|\\.){0,500})")|[\w.+-]{1,60}(?:\([^()\n]{0,200}\))?)\s{0,200}/y;
+  function listRow(text, at, isHeader) {
+    var close = text.charAt(at) === '(' ? ')' : ']';
+    var row = { cells: [], strings: true, next: 0 };
+    at++;
+    while (row.cells.length < 300) {
+      LIST_CELL_RE.lastIndex = at;
+      var cell = LIST_CELL_RE.exec(text);
+      if (!cell) return null;
+      var string = cell[1] === undefined ? cell[2] : cell[1];
+      if (string === undefined) row.strings = false;
+      if (isHeader && (!COLUMN_NAME_RE.test(string || '') || string.indexOf('.') >= 0)) return null;
+      var start = at + cell[0].search(/["']/) + 1;
+      row.cells.push(string === undefined ? null : { start: start, end: start + string.length });
+      at += cell[0].length;
+      if (text.charAt(at) === close) {
+        row.next = at + 1;
+        return row;
+      }
+      if (text.charAt(at) !== ',') return null;
+      at++;
+    }
+    return null;
+  }
+
+  function listSecrets(text) {
+    var hits = [];
+    if (!TABLE_HINT_RE.test(text)) return hits;
+    var opener = /[([](?=\s{0,200}["'])/g;
+    var m;
+    while ((m = opener.exec(text))) {
+      var header = listRow(text, m.index, true);
+      if (!header || header.cells.length < 2) continue;
+      var columns = secretColumns(header.cells.map(function (cell) { return text.slice(cell.start, cell.end); }));
+      if (!columns) continue;
+      var next = header.next;
+      for (;;) {
+        next += /^\s{0,200},?\s{0,200}/.exec(text.substr(next, 401))[0].length;
+        var row = text.charAt(next) === m[0] ? listRow(text, next) : null;
+        if (!row || row.cells.length !== header.cells.length) break;
+        Object.keys(columns).forEach(function (index) {
+          var cell = row.cells[index];
+          // rows of only strings may be code: [("user", "password"), ("email", "address")]
+          if (cell && isSecretCell(columns[index], text.slice(cell.start, cell.end), row.strings)) hits.push(cell);
+        });
+        next = row.next;
+      }
+      opener.lastIndex = next;
+    }
+    return hits;
+  }
+
+  /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
+  function secretsNamedElsewhere(text) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text)).sort(function (a, b) {
+      return a.start - b.start;
+    }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
     });
   }
+
+  // Commands whose whole output is one password (#181): the macOS keychain, NetworkManager and the Linux keyring. A
+  // command in `$(…)` prints nothing itself unless echo or printf shows it.
+  // Output that goes to a file, the clipboard or a digest is not printed either.
+  var BARE_SECRET_COMMAND_RE = new RegExp('(?:^|[\\n;&|]|\\b(?:echo|printf)\\b[^\\n;&|]{0,200}(?:\\$\\(|`))[ \\t]*(?:sudo[ \\t]+)?(?:' +
+    'security[ \\t]+find-(?:generic|internet)-password\\b(?=[^\\n;&|]*[ \\t]-[a-z]*w)|' +
+    'nmcli\\b(?=[^\\n;&|]*[ \\t](?:-g|--get-values)[ \\t=]*[^\\s;&|]*(?:psk|password|wep-key))|' +
+    'secret-tool[ \\t]+lookup\\b)(?![^\\n;&|]*(?:[^2\\n;&|]>|\\|[ \\t]*(?:pbcopy|wc|md5|shasum|sha256sum)\\b))');
+  // what an agent or the command itself prints around that output
+  var OUTPUT_WRAPPER_RE = /^(?:\s*$|(?:security|Command|Directory|Output|Stdout|Stderr|Error|Exit code|Signal|Background PIDs|Process Group PGID|Wall time|Chunk ID|Original token count|Total output lines):(?:\s|$)|Process exited with code \d|<(?:exited with|shellId|command with)\b.*>$|\[PasteShield |\((?:none|no output|empty)\)$)/i;
+  /** Which output lines of `command` are a password: null for none. Beside other commands, only lines without blanks. */
+  function bareSecretLine(command) {
+    var shell = Array.isArray(command) ? command.join('\n') : String(command || '');
+    if (!BARE_SECRET_COMMAND_RE.test(shell)) return null;
+    return /[;&\n]\s*\S/.test(shell.replace(/\d?>&\d/g, '')) ? /^\S{4,}$/ : /\S/;
+  }
+
+  // `netsh wlan show profile … key=clear` in English, Chinese, German, French and Spanish (#181)
+  var NETSH_KEY_RE = /(^[ \t]*(?:Key Content|关键内容|Schlüsselinhalt|Contenu de la clé|Contenido de la clave)[ \t]+:[ \t]*)(\S[^\r\n]{4,62}\S)(?=[ \t]*\r?$)/gmi;
 
   // Chinese labels (#173): `密码：…`, `数据库密码是 …`, `"密码": "…"`
   var CHINESE_PASSWORD_RE = /((?:密码|密碼|口令)["'`”’」]?[ \t]*(?:=>|[：:=]|是|为|為)[：:]?[ \t]*)(["'`“‘「]?)([!-~]{6,200})/g;
@@ -1087,6 +1365,15 @@
       });
     }
 
+    // 0. The output of a command that prints one password and nothing else (#181)
+    var bareLine = bareSecretLine(options.command);
+    if (bareLine) {
+      text = text.replace(/^(Output: )?([^\r\n]+)/gm, function (full, prefix, line) {
+        if (!bareLine.test(line) || OUTPUT_WRAPPER_RE.test(line) || hasExistingPlaceholder(line)) return full;
+        return (prefix || '') + recordMatch('ENV_SECRET', line);
+      });
+    }
+
     // 1. Multi-line PEM / OpenSSH / PGP Private Key Blocks (PGP armor ends in `PRIVATE KEY BLOCK-----`, #157)
     applyWholeMatch(
       'PRIVATE_KEY_BLOCK',
@@ -1311,8 +1598,11 @@
 
     // 11a″. Quoted, symbol and subscript keys (#163), typed declarations and prefixed or quote-holding strings (#164).
     // They run before 11a, whose value stops at an escaped quote.
-    // 11a‴. A name and its value in two fields (#171)
-    var paired = pairedSecrets(text);
+    text = text.replace(NETSH_KEY_RE, function (full, prefix, secretVal) {
+      return hasExistingPlaceholder(secretVal) ? full : prefix + recordMatch('ENV_SECRET', secretVal);
+    });
+    // 11a‴. A name and its value in two fields (#171) or in a table's header and row (#181)
+    var paired = secretsNamedElsewhere(text);
     if (paired.length) {
       var pieces = [];
       var done = 0;
@@ -1649,7 +1939,7 @@
     // values named on another line (#171)
     var line = 0;
     var lineStart = 0;
-    pairedSecrets(text).forEach(function (hit) {
+    secretsNamedElsewhere(text).forEach(function (hit) {
       for (var eol = text.indexOf('\n', lineStart); eol !== -1 && eol < hit.start; eol = text.indexOf('\n', lineStart)) {
         line++;
         lineStart = eol + 1;
@@ -1681,8 +1971,8 @@
     var self = this;
     var tokens = result.placeholdersUsed.slice();
     (blocks.paired[index] || []).forEach(function (value) {
-      var token = self.intern('ENV_SECRET', value);
-      if (tokens.indexOf(token) < 0) tokens.push(token);
+      if (tokens.some(function (token) { return self.tokenToSecret[token] === value; })) return;
+      tokens.push(self.intern('ENV_SECRET', value));
     });
     return { totalRedactions: result.totalRedactions + tokens.length - result.placeholdersUsed.length, placeholdersUsed: tokens };
   };

@@ -708,8 +708,8 @@ test.describe('scan', function () {
     assert.ok(!out.includes(F.OPENAI_KEY) && !out.includes(F.EMAIL), 'raw secrets never appear');
   });
 
-  test('a password named on the line above, or with special characters, fails the scan (#171, #172, #174)', async function () {
-    var texts = ['env:\n  - name: DB_PASSWORD\n    value: Tr0ub4dor-Horse88\n', 'DB_PASSWORD=abc#Horse88Battery\n', "DB_PASSWORD='$ummer2026!Prod'\n"];
+  test('a password named on the line above or in a column header, or with special characters, fails the scan (#171, #172, #174, #181)', async function () {
+    var texts = ['env:\n  - name: DB_PASSWORD\n    value: Tr0ub4dor-Horse88\n', 'DB_PASSWORD=abc#Horse88Battery\n', "DB_PASSWORD='$ummer2026!Prod'\n", 'id,username,password\n1,svc,letmein\n'];
     for (var text of texts) {
       var dir = h.writeTree(tmp('leak-shapes'), { 'app.yaml': text });
       var res = await h.captureOutput(function () { return cli.runScan(args(['scan', dir, '--json'])); });

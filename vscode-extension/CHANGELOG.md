@@ -6,6 +6,7 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 
 ### Fixed
 - **An old reply no longer shows a newer key after a reload** (browser extension): placeholder numbers started at 1 on every page load, so a reply from before the reload could show, and copy, the key you pasted last. Each page load now starts at a random six-digit number, for example `<OPENAI_KEY_482130>` ([#175](https://github.com/963239327/pasteshield-secret-sanitizer/issues/175))
+- **Passwords in tables are masked**: a password column in CSV, TSV, `psql` and `mysql` output, Markdown tables or printed Python and JSON rows was left as it was, and `pasteshield scan` said CLEAN. The column header now counts as the name of every value below it. Wi-Fi keys shown by Windows `netsh` are masked too, and the agent hooks mask the output of commands that print one bare password: `security find-generic-password -w`, `nmcli -g …psk` and `secret-tool lookup` ([#181](https://github.com/963239327/pasteshield-secret-sanitizer/issues/181))
 
 ## [1.2.31] - 2026-12-30
 

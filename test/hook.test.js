@@ -508,6 +508,30 @@ test.describe('OpenAI Codex CLI events (#93)', function () {
   });
 });
 
+test('a command that prints one bare password is masked for every agent whose hooks see output (#181)', async function () {
+  var input = { command: 'security find-generic-password -s app -w' };
+  await withAgentDir(function () {
+    var run = { stdout: 'letmein\n', stderr: 'keychain unlocked', interrupted: false };
+    var out = hook.handleHookEvent(claude('PostToolUse', { tool_name: 'Bash', tool_input: input, tool_response: run }), {});
+    assert.deepEqual(out.hookSpecificOutput.updatedToolOutput, Object.assign({}, run, { stdout: '<ENV_SECRET_1>\n' }));
+    out = hook.handleHookEvent({ sessionId: 's', toolName: 'bash', toolArgs: JSON.stringify(input), toolResult: { textResultForLlm: 'letmein\n<exited with exit code 0>' } }, { host: 'copilot', event: 'postToolUse' });
+    assert.equal(out.modifiedResult.textResultForLlm, '<ENV_SECRET_1>\n<exited with exit code 0>');
+    out = hook.handleHookEvent({ session_id: 'g', hook_event_name: 'AfterTool', tool_name: 'run_shell_command', tool_input: input, tool_response: { llmContent: 'Output: letmein' } }, { host: 'gemini' });
+    assert.match(JSON.stringify(out), /Output: <ENV_SECRET_1>/);
+    assert.doesNotMatch(JSON.stringify(out), /letmein/);
+    out = hook.handleHookEvent({ session_id: 'c', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: input, tool_response: 'letmein' }, { host: 'codex' });
+    assert.match(JSON.stringify(out), /<ENV_SECRET_1>/);
+    assert.doesNotMatch(JSON.stringify(out), /letmein/);
+  });
+  var hooks = require('../bin/pasteshield-opencode').createHooks(Core, { fs: fs, path: path, agentDir: tmp('opencode-bare'), restoreShell: false });
+  var result = { output: 'letmein' };
+  await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'o', args: input }, result);
+  assert.match(result.output, /^<ENV_SECRET_1>\n/);
+  var part = { type: 'tool', state: { input: input, output: 'letmein' } };
+  await hooks['experimental.chat.messages.transform']({}, { messages: [{ info: { sessionID: 'o' }, parts: [part, { type: 'tool', state: { output: 'ok' } }] }] });
+  assert.equal(part.state.output, '<ENV_SECRET_1>');
+});
+
 test.describe('OpenCode plugin (#94)', function () {
   var opencode = require('../bin/pasteshield-opencode');
   var nodePath = require('node:path');

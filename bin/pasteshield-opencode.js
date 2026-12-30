@@ -69,7 +69,7 @@ function createHooks(Core, deps) {
   }
 
   /** Masks every string in value (paths aside); placeholder-shaped text keeps its number so no secret reuses it. */
-  function mask(sessionId, value) {
+  function mask(sessionId, value, command) {
     var vault = vaultFor(sessionId);
     var before = vault.size();
     var count = 0;
@@ -79,7 +79,7 @@ function createHooks(Core, deps) {
       while ((m = re.exec(s)) !== null) {
         if (!vault.tokenToSecret[m[0]]) vault.categoryCounters[m[1]] = Math.max(vault.categoryCounters[m[1]] || 0, Number(m[2]));
       }
-      var res = vault.sanitize(s, {});
+      var res = vault.sanitize(s, { command: command });
       count += res.totalRedactions;
       return res.sanitizedText;
     });
@@ -99,7 +99,7 @@ function createHooks(Core, deps) {
     },
     'tool.execute.after': async function (input, output) {
       if (typeof output.output !== 'string') return;
-      var masked = mask(input.sessionID, output.output);
+      var masked = mask(input.sessionID, output.output, (input.args || {}).command);
       if (!masked.count) return;
       output.output = masked.value + '\n\n[PasteShield masked ' + masked.count + ' secret' + (masked.count === 1 ? '' : 's') +
         ' in this output. Use the <NAME_N> placeholders as they are: file edits get the real values back automatically.]';
@@ -118,7 +118,7 @@ function createHooks(Core, deps) {
         (message.parts || []).forEach(function (part) {
           if (!part || part.type !== 'tool' || !part.state) return;
           if (part.state.input) part.state.input = mask(sessionId, part.state.input).value;
-          if (typeof part.state.output === 'string') part.state.output = mask(sessionId, part.state.output).value;
+          if (typeof part.state.output === 'string') part.state.output = mask(sessionId, part.state.output, (part.state.input || {}).command).value;
         });
       });
     },
