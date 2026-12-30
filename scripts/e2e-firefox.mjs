@@ -144,17 +144,18 @@ try {
     await driver.sleep(300);
     const text = () => run(`const ed = document.querySelector('[data-editor]'); return ed.tagName === 'TEXTAREA' ? ed.value : ed.textContent;`);
     const masked = await text();
-    assert.ok(masked.includes('<OPENAI_KEY_1>') && !masked.includes(SECRET), `${host}: masked on paste: ${JSON.stringify(masked)}`);
+    assert.ok(masked.match(/<OPENAI_KEY_\d{6}>/) && !masked.includes(SECRET), `${host}: masked on paste: ${JSON.stringify(masked)}`);
+    const [token] = masked.match(/<OPENAI_KEY_\d{6}>/);
     assert.ok(masked.includes('DEBUG=true'), `${host}: the rest arrives`);
     const notice = await run(`const n = document.querySelector('pasteshield-notice'); return n && n.shadowRoot.querySelector('[role=status]').textContent;`);
     assert.match(notice, /PasteShield masked 1 secret/);
 
-    await run(`const p = document.createElement('p'); p.id = 'reply'; p.textContent = 'Rotate <OPENAI_KEY_1> now'; document.querySelector('#replies').appendChild(p);
-      const q = document.createElement('p'); q.id = 'plain'; q.textContent = '<OPENAI_KEY_X>'; q.style.display = 'inline'; document.body.appendChild(q);`);
+    await run(`const p = document.createElement('p'); p.id = 'reply'; p.textContent = 'Rotate ' + arguments[0] + ' now'; document.querySelector('#replies').appendChild(p);
+      const q = document.createElement('p'); q.id = 'plain'; q.textContent = '<OPENAI_KEY_X>'; q.style.display = 'inline'; document.body.appendChild(q);`, token);
     await driver.sleep(800);
     // the value is drawn by the extension's overlay over the placeholder and, being longer, past its end
     const shown = await run(`const t = document.querySelector('#reply').firstChild; const r = document.createRange();
-      const at = t.nodeValue.indexOf('<'); r.setStart(t, at); r.setEnd(t, at + 14); const b = r.getClientRects()[0];
+      const at = t.nodeValue.indexOf('<'); r.setStart(t, at); r.setEnd(t, t.nodeValue.indexOf('>') + 1); const b = r.getClientRects()[0];
       const hit = (x) => document.elementFromPoint(x, b.top + b.height / 2).tagName;
       const o = document.querySelector('pasteshield-overlay');
       return { mid: hit(b.left + b.width / 2), past: hit(b.right + b.width * 0.6), plain: document.querySelector('#plain').textContent,
@@ -162,7 +163,7 @@ try {
         reply: document.querySelector('#reply').innerHTML };`, SECRET);
     assert.equal(shown.mid, 'PASTESHIELD-OVERLAY', `${host}: the reply's placeholder is revealed`);
     assert.equal(shown.past, 'PASTESHIELD-OVERLAY', `${host}: the real value is drawn`);
-    assert.equal(shown.reply, 'Rotate &lt;OPENAI_KEY_1&gt; now', `${host}: the page's nodes are untouched`);
+    assert.equal(shown.reply, `Rotate &lt;${token.slice(1, -1)}&gt; now`, `${host}: the page's nodes are untouched`);
     assert.equal(shown.open || shown.html || shown.text, false, `${host}: the page never holds the real value`);
 
     // a real click on the page's Copy button: the clipboard gets the real value, the page only an answer (#79)
@@ -176,7 +177,7 @@ try {
     await run(`document.querySelector('pasteshield-notice').shadowRoot.querySelector('button.primary').click();`);
     await driver.sleep(300);
     const original = await text();
-    assert.ok(original.includes(SECRET) && !original.includes('<OPENAI_KEY_1>'), `${host}: Paste original restores: ${JSON.stringify(original)}`);
+    assert.ok(original.includes(SECRET) && !original.match(/<OPENAI_KEY_\d{6}>/), `${host}: Paste original restores: ${JSON.stringify(original)}`);
     // Paste original is the user's choice: the next send goes out as it is (#103)
     await driver.findElement({ css: '[data-editor]' }).sendKeys(Key.ENTER);
     await driver.sleep(200);
@@ -189,7 +190,7 @@ try {
       .then(() => run('return window.attached[arguments[0] - 1];', n));
     let got = await attached(1);
     assert.deepEqual(got.map((f) => f.name), ['.env', 'shot.png'], `${host}: the page gets both files`);
-    assert.ok(got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: the picked .env is masked`);
+    assert.ok(got[0].text.match(/<OPENAI_KEY_\d{6}>/) && !got[0].text.includes(SECRET), `${host}: the picked .env is masked`);
     assert.equal(got[1].type, 'image/png', `${host}: the image goes as it is`);
     // the live region gets its text a moment after it appears
     await driver.wait(async () => /in \.env/.test(await run(`return document.querySelector('pasteshield-notice').shadowRoot.querySelector('[role=status]').textContent;`)),
@@ -200,17 +201,17 @@ try {
     await run(`const data = new DataTransfer(); data.items.add(new File([arguments[0]], 'app.env', { type: 'text/plain' }));
       document.querySelector('#dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
     got = await attached(3);
-    assert.ok(got[0].name === 'app.env' && got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: a dropped file is masked`);
+    assert.ok(got[0].name === 'app.env' && got[0].text.match(/<OPENAI_KEY_\d{6}>/) && !got[0].text.includes(SECRET), `${host}: a dropped file is masked`);
     await run(`const data = new DataTransfer(); data.setData('text/plain', arguments[0]);
       document.querySelector('[data-editor]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
     const droppedText = await run('return window.droppedText;');
-    assert.ok(droppedText.includes('<OPENAI_KEY_1>') && !droppedText.includes(SECRET), `${host}: dropped text reaches the editor masked: ${JSON.stringify(droppedText)}`);
+    assert.ok(droppedText.match(/<OPENAI_KEY_\d{6}>/) && !droppedText.includes(SECRET), `${host}: dropped text reaches the editor masked: ${JSON.stringify(droppedText)}`);
     // a pasted file (#85): Gecko builds a script-made paste from dataType / data, so the page adds the file to the event's own transfer
     await run(`const ev = new ClipboardEvent('paste', { dataType: 'text/plain', data: 'id_rsa', bubbles: true, cancelable: true });
       ev.clipboardData.items.add(new File([arguments[0]], 'id_rsa', { type: '' }));
       document.querySelector('[data-editor]').dispatchEvent(ev);`, ENV);
     got = await attached(4);
-    assert.ok(got[0].name === 'id_rsa' && got[0].text.includes('<OPENAI_KEY_1>') && !got[0].text.includes(SECRET), `${host}: a pasted file is masked`);
+    assert.ok(got[0].name === 'id_rsa' && got[0].text.match(/<OPENAI_KEY_\d{6}>/) && !got[0].text.includes(SECRET), `${host}: a pasted file is masked`);
     // a key typed by hand is masked when Enter sends it (#95): real key presses through WebDriver
     await run(`const ed = document.querySelector('[data-editor]'); if (ed.tagName === 'TEXTAREA') ed.value = ''; else ed.textContent = '';`);
     const box = await driver.findElement({ css: '[data-editor]' });
@@ -218,10 +219,10 @@ try {
     await box.sendKeys('my key ' + SECRET, Key.ENTER);
     assert.deepEqual(await run('return window.sent;'), [], `${host}: Enter with a typed key is stopped`);
     const typed = await text();
-    assert.ok(/^my key <OPENAI_KEY_1>\s*$/.test(typed), `${host}: the composer holds the masked text only: ${JSON.stringify(typed)}`);
+    assert.ok(/^my key <OPENAI_KEY_\d{6}>\s*$/.test(typed), `${host}: the composer holds the masked text only: ${JSON.stringify(typed)}`);
     await box.sendKeys(Key.ENTER);
     const sent = await run('return window.sent;');
-    assert.ok(sent.length === 1 && sent[0].includes('<OPENAI_KEY_1>') && !sent[0].includes(SECRET), `${host}: the next Enter sends the masked text`);
+    assert.ok(sent.length === 1 && sent[0].match(/<OPENAI_KEY_\d{6}>/) && !sent[0].includes(SECRET), `${host}: the next Enter sends the masked text`);
     console.log(`✓ ${host}: masked on paste, revealed locally, Copy gives real values, Paste original restores, files (picked, dropped, pasted) and dropped text masked, typed key masked at send`);
   }
 
@@ -230,7 +231,7 @@ try {
   await driver.sleep(800);
   await run(`const ed = document.querySelector('[data-editor]'); ed.focus();
     ed.dispatchEvent(new ClipboardEvent('paste', { dataType: 'text/plain', data: arguments[0], bubbles: true, cancelable: true }));`, ENV);
-  await driver.wait(async () => (await run('return document.querySelector("[data-editor]").value;')).includes('<OPENAI_KEY_1>'), 8000, 'own site: paste not masked');
+  await driver.wait(async () => (await run('return document.querySelector("[data-editor]").value;')).match(/<OPENAI_KEY_\d{6}>/), 8000, 'own site: paste not masked');
   assert.ok(!(await run('return document.querySelector("[data-editor]").value;')).includes(SECRET), 'own site: the key never reaches the input');
   assert.equal(await run('return /\\[native code\\]/.test(String(Clipboard.prototype.writeText));'), false, 'own site: the page-world copy script runs');
   console.log('✓ Pro own AI site: registered (isolated + page world), paste masked there');

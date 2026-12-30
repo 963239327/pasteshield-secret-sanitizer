@@ -7,12 +7,12 @@
 
 **Redact API keys, `.env` secrets, JWTs, database URIs, cloud connection strings & internal IPs before prompting ChatGPT, Claude, Cursor, or Copilot — and auto-unmask AI code replies in 1 hotkey (`Cmd+Alt+V`).**
 
-[![Install on VS Code Marketplace](https://img.shields.io/badge/VS_Code_Marketplace-v1.2.30_Live-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer)
-[![Install on Open VSX (Cursor / Windsurf / VSCodium)](https://img.shields.io/badge/Open_VSX_Verified-v1.2.30_Live-a60ee5?style=for-the-badge&logo=eclipseide&logoColor=white)](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer)
+[![Install on VS Code Marketplace](https://img.shields.io/badge/VS_Code_Marketplace-v1.2.31_Live-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer)
+[![Install on Open VSX (Cursor / Windsurf / VSCodium)](https://img.shields.io/badge/Open_VSX_Verified-v1.2.31_Live-a60ee5?style=for-the-badge&logo=eclipseide&logoColor=white)](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer)
 [![Live Browser Playground](https://img.shields.io/badge/Try_Live_Playground-100%25_In_Browser-06b6d4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/)
 [![Unlock PasteShield Pro / Team](https://img.shields.io/badge/PasteShield_Pro_%2F_Team-%249_Solo_%7C_%2429_Team-f59e0b?style=for-the-badge)](https://stardustdemo.gumroad.com/l/pasteshield-pro)
 
-[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-v1.2.30_Active-8b5cf6)](https://registry.modelcontextprotocol.io/v0.1/servers?search=pasteshield)
+[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-v1.2.31_Active-8b5cf6)](https://registry.modelcontextprotocol.io/v0.1/servers?search=pasteshield)
 [![Glama MCP Score](https://glama.ai/mcp/servers/963239327/pasteshield-secret-sanitizer/badges/score.svg)](https://glama.ai/mcp/servers/963239327/pasteshield-secret-sanitizer)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success)
 ![100% Local Vault](https://img.shields.io/badge/secret_vault-100%25_local-blue)
@@ -21,7 +21,7 @@
 
 [**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Chrome add-on (AI chat pages) →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde) · [**Edge add-on →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
 
-<img src="./assets/editor-copy-sanitized.png" alt="PasteShield in VS Code: a sample .env with fake keys on the left and, on the right, the copy for the AI with placeholders such as OPENAI_KEY_1; the status bar shows PasteShield (4)" width="900" />
+<img src="./assets/editor-demo.gif" alt="PasteShield in VS Code: Copy Sanitized turns the fake keys of a .env into placeholders such as OPENAI_KEY_1 for the AI, then Restore puts the real values back into the answer" width="900" />
 
 </div>
 
@@ -166,7 +166,7 @@ Also installable in 1 click from the [**Official Visual Studio Marketplace**](ht
    - **Keep restores across reloads (optional)** — the vault lives in memory by default; turn on `pasteshield.persistVault` to also keep the mappings in your OS keychain (VS Code SecretStorage, per workspace, expiring after `pasteshield.persistVaultHours`, default 24)
    - **Team `.pasteshield.json` + Pre-Commit Gate** — Run `pasteshield init-policy --install-hook` to enforce repo-level redaction rules across your team. The policy goes in the repository's top folder, where the hook reads it, even when you run the command from a subfolder. The hook runs the `pasteshield` CLI on your `PATH`, or else the release that installed it (pinned to its tag), it goes where Git runs hooks (husky's `.husky/pre-commit` or any `core.hooksPath`, from any subfolder or worktree), and it never replaces a pre-commit hook you already have: it prints the line to add instead. It also recommends the editor extension in `.vscode/extensions.json` (`--no-editor-recommendation` skips it) (`$29` 5-Seat Team Policy Pack / `$9` Solo Pro)
 
-**Offline / air-gapped install:** download [`pasteshield-ai-secret-sanitizer-1.2.30.vsix`](https://github.com/963239327/pasteshield-secret-sanitizer/releases/download/v1.2.30/pasteshield-ai-secret-sanitizer-1.2.30.vsix) from [GitHub Releases](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest), then run **`Extensions: Install from VSIX...`** from the Command Palette (or `code --install-extension pasteshield-ai-secret-sanitizer-1.2.30.vsix`). A `.vsix` install does not update itself: install the next release the same way.
+**Offline / air-gapped install:** download [`pasteshield-ai-secret-sanitizer-1.2.31.vsix`](https://github.com/963239327/pasteshield-secret-sanitizer/releases/download/v1.2.31/pasteshield-ai-secret-sanitizer-1.2.31.vsix) from [GitHub Releases](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest), then run **`Extensions: Install from VSIX...`** from the Command Palette (or `code --install-extension pasteshield-ai-secret-sanitizer-1.2.31.vsix`). A `.vsix` install does not update itself: install the next release the same way.
 
 ### Option B: Instant Zero-Install Browser Playground
 Need to scrub a crash log or `.env` snippet right now without installing anything?

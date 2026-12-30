@@ -21,7 +21,10 @@ const DB = 'postgres://admin:' + 'S3cretPassw0rd' + '@db.internal.example:5432/a
 const ENV = `OPENAI_API_KEY=${SECRET}\nDATABASE_URL=${DB}\nDEBUG=true\n`;
 // public test card numbers and SSNs in CSV fields (#96)
 const CSV = 'name,card,exp,cvc,ssn\nJane Doe,4111111111111111,12/26,123,123-45-6789\nJohn Roe,5555555555554444,01/27,456,219-09-9999\n';
-const csvMasked = (text) => text.includes('<CARD_NUMBER_2>') && text.includes('<SSN_2>') && !/4111111111111111|5555555555554444|123-45-6789/.test(text);
+// placeholder numbers start at a random six digits on each page load (#175)
+const namesOf = (text, category) => new Set(text.match(new RegExp(`<${category}_\\d{6}>`, 'g')));
+const keyIn = (text) => [...namesOf(text, 'OPENAI_KEY')][0];
+const csvMasked = (text) => namesOf(text, 'CARD_NUMBER').size === 2 && namesOf(text, 'SSN').size === 2 && !/4111111111111111|5555555555554444|123-45-6789/.test(text);
 
 const editorScript = (selfHandled) => `
   const editor = document.querySelector('[data-editor]');
@@ -46,12 +49,12 @@ const editorScript = (selfHandled) => `
     let i = 0; const step = () => { div.textContent = text.slice(0, i += 7); if (i < text.length) setTimeout(step, 20); }; step();
   };
   // like React: keeps its own text node and later removes it (#69), and a highlighter that splits the placeholder (#66)
-  window.addOwnedReply = () => {
-    const p = document.createElement('p'); p.className = 'owned'; const t = document.createTextNode('Rotate <OPENAI_KEY_1> today.');
+  window.addOwnedReply = (token) => {
+    const p = document.createElement('p'); p.className = 'owned'; const t = document.createTextNode('Rotate ' + token + ' today.');
     p.appendChild(t); document.querySelector('#replies').appendChild(p);
     window.finishOwnedReply = () => { p.removeChild(t); const b = document.createElement('strong'); b.textContent = 'Done.'; p.appendChild(b); };
     const pre = document.createElement('pre'); pre.className = 'split';
-    pre.innerHTML = 'export KEY=<span class="token operator">&lt;</span>OPENAI_KEY_<span>1&gt;</span>';
+    pre.innerHTML = 'export KEY=<span class="token operator">&lt;</span>OPENAI_KEY_<span>' + token.match(/[0-9]+/)[0] + '&gt;</span>';
     document.querySelector('#replies').appendChild(pre);
   };
   // the chat's own Copy button writes through navigator.clipboard (#79); the page records what it learns back
@@ -73,12 +76,12 @@ const editorScript = (selfHandled) => `
   document.addEventListener('paste', (e) => { if (e.clipboardData.files.length) { e.preventDefault(); keep(e.clipboardData.files); } });
   // the centre of the first placeholder in \`sel\`: what is drawn there
   window.drawnAt = (sel) => {
-    const el = document.querySelector(sel); const at = el.textContent.indexOf('<OPENAI_KEY_1>');
+    const el = document.querySelector(sel); const { 0: token, index: at } = el.textContent.match(/<OPENAI_KEY_[0-9]+>/);
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const r = document.createRange(); let pos = 0;
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const len = n.nodeValue.length;
       if (pos <= at && at < pos + len) r.setStart(n, at - pos);
-      if (pos < at + 14 && at + 14 <= pos + len) r.setEnd(n, at + 14 - pos);
+      if (pos < at + token.length && at + token.length <= pos + len) r.setEnd(n, at + token.length - pos);
       pos += len;
     }
     const b = r.getClientRects()[0];
@@ -193,6 +196,7 @@ fs.writeFileSync(path.join(filesDir, 'proj', '.env'), ENV);
 fs.writeFileSync(path.join(filesDir, 'proj', 'app.js'), 'console.log(1);\n');
 // a log too large to check on the page's thread (#148), its key on the first line
 fs.writeFileSync(path.join(filesDir, 'big.log'), ENV + 'k'.repeat(6 * 1024 * 1024));
+for (const name of ['nohup.out', 'app.log.1', 'catalina.out']) fs.writeFileSync(path.join(filesDir, name), ENV + 'k'.repeat(6 * 1024 * 1024));
 const errors = [];
 let context;
 try {
@@ -265,9 +269,9 @@ try {
   await trial.keyboard.press('ControlOrMeta+V');
   await trial.getByRole('status').filter({ hasText: 'PasteShield masked' }).waitFor({ timeout: 3000 });
   const trialText = await editorText(trial);
-  for (const tag of ['<OPENAI_KEY_1>', '<AWS_ACCESS_KEY_1>', '<GITHUB_TOKEN_1>', '<DB_URI_1>']) assert.ok(trialText.includes(tag), `sample: ${tag} in the chat`);
+  for (const category of ['OPENAI_KEY', 'AWS_ACCESS_KEY', 'GITHUB_TOKEN', 'DB_URI']) assert.equal(namesOf(trialText, category).size, 1, `sample: ${category} in the chat`);
   assert.ok(!/Fake|AKIA/.test(trialText.replace(/^#.*$/m, '')), `sample: no fake value reaches the chat: ${JSON.stringify(trialText)}`);
-  await trial.evaluate(() => window.addReply('Your keys: <OPENAI_KEY_1> and <GITHUB_TOKEN_1>.'));
+  await trial.evaluate((names) => window.addReply(`Your keys: ${names.join(' and ')}.`), [keyIn(trialText), ...namesOf(trialText, 'GITHUB_TOKEN')]);
   await trial.waitForTimeout(1200);
   const trialCdp = await context.newCDPSession(trial);
   const trialDom = JSON.stringify((await trialCdp.send('DOM.getDocument', { depth: -1, pierce: true })).root);
@@ -311,7 +315,7 @@ try {
     await pasteFromClipboard(p, ENV);
     await p.waitForFunction(() => {
       const el = document.querySelector('[data-editor]');
-      return (el.value || el.textContent).includes('<OPENAI_KEY_1>');
+      return (el.value || el.textContent).match(/<OPENAI_KEY_\d{6}>/);
     }, null, { timeout: 5000 });
     const masked = await editorText(p);
     assert.ok(!masked.includes(SECRET), `${url}: the key never reaches the input`);
@@ -321,7 +325,7 @@ try {
     await assert.doesNotReject(notice.filter({ hasText: 'PasteShield masked' }).waitFor({ timeout: 3000 }));
 
     // a reply that quotes the placeholder shows the value on screen, but the page never holds it
-    await p.evaluate(() => window.addReply('Rotate <OPENAI_KEY_1> today; keep <UNKNOWN_KEY_9> as is.'));
+    await p.evaluate((token) => window.addReply(`Rotate ${token} today; keep <UNKNOWN_KEY_9> as is.`), keyIn(masked));
     await p.waitForTimeout(1200);
     const cdp = await context.newCDPSession(p);
     const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
@@ -337,7 +341,7 @@ try {
     const leak = await p.evaluate((s) => document.documentElement.outerHTML.includes(s) || document.body.innerText.includes(s), SECRET);
     assert.equal(leak, false, `${url}: the page's DOM and text never hold the real value`);
     const replyText = await p.evaluate(() => document.querySelector('.reply').textContent);
-    assert.ok(replyText.includes('<OPENAI_KEY_1>') && replyText.includes('<UNKNOWN_KEY_9>'), `${url}: the page keeps the placeholders`);
+    assert.ok(replyText.includes(keyIn(masked)) && replyText.includes('<UNKNOWN_KEY_9>'), `${url}: the page keeps the placeholders`);
 
     // copying the reply gives the real value of this tab's placeholder, unknown ones unchanged (#79)
     const copied = `Rotate ${SECRET} today; keep <UNKNOWN_KEY_9> as is.`;
@@ -360,7 +364,7 @@ try {
     await p.waitForFunction(() => window.attached.length === 1, null, { timeout: 5000 });
     let [picked] = await p.evaluate(() => window.attached);
     assert.deepEqual(picked.map((f) => f.name), ['.env', 'shot.png'], `${url}: the page gets both files`);
-    assert.ok(picked[0].text.includes('<OPENAI_KEY_1>') && !picked[0].text.includes(SECRET), `${url}: the attached .env is masked`);
+    assert.ok(picked[0].text.match(/<OPENAI_KEY_\d{6}>/) && !picked[0].text.includes(SECRET), `${url}: the attached .env is masked`);
     assert.equal(picked[1].type, 'image/png', `${url}: the image goes as it is`);
     await p.getByRole('status').filter({ hasText: 'masked' }).filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
     await p.getByRole('button', { name: 'Attach original' }).click();
@@ -373,7 +377,7 @@ try {
     }, ENV);
     await p.waitForFunction(() => window.attached.length === 3, null, { timeout: 5000 });
     picked = (await p.evaluate(() => window.attached[2]))[0];
-    assert.ok(picked.name === 'app.env' && !picked.text.includes(SECRET) && picked.text.includes('<OPENAI_KEY_1>'), `${url}: a dropped file is masked`);
+    assert.ok(picked.name === 'app.env' && !picked.text.includes(SECRET) && picked.text.match(/<OPENAI_KEY_\d{6}>/), `${url}: a dropped file is masked`);
     // files without a text extension are read when they have no type (#84); a pasted file is masked like a drop (#85)
     await p.locator('#attach').setInputFiles(['credentials', 'id_rsa', 'customers.csv'].map((f) => path.join(filesDir, f)));
     await p.waitForFunction(() => window.attached.length === 4, null, { timeout: 5000 });
@@ -421,6 +425,26 @@ try {
       await p.locator('#attach').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(6 * 1024 * 1024) });
       await p.waitForFunction(() => window.attached.length === 8, null, { timeout: 5000 });
       assert.equal(await held.count(), 0, `${url}: a large image goes without a word`);
+      // a large file whose name says nothing is judged by its first 64 KB
+      const heldAs = (name) => p.getByRole('status').filter({ hasText: `held back ${name}: text files over 5 MB` });
+      for (const name of ['nohup.out', 'app.log.1', 'catalina.out']) {
+        for (const mimeType of ['', 'application/octet-stream']) {
+          await p.locator('#attach').setInputFiles({ name, mimeType, buffer: fs.readFileSync(path.join(filesDir, name)) });
+          await heldAs(name).waitFor({ timeout: 5000 });
+          await p.getByRole('button', { name: 'Dismiss' }).click();
+          await p.locator('#dropzone').evaluate((el, [n, type, env]) => {
+            const data = new DataTransfer();
+            data.items.add(new File([env, 'k'.repeat(6 * 1024 * 1024)], n, { type }));
+            el.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, composed: true }));
+          }, [name, mimeType, ENV]);
+          await heldAs(name).waitFor({ timeout: 5000 });
+          await p.getByRole('button', { name: 'Dismiss' }).click();
+        }
+      }
+      assert.equal(await p.evaluate(() => window.attached.length), 8, `${url}: large logs of unknown type never reach the page unasked`);
+      await p.locator('#attach').setInputFiles({ name: 'core.1', mimeType: '', buffer: Buffer.alloc(6 * 1024 * 1024) });
+      await p.waitForFunction(() => window.attached.length === 9, null, { timeout: 5000 });
+      assert.equal(await heldAs('core.1').count(), 0, `${url}: a large binary goes without a word`);
     }
 
     // the host's own uploader, through the browser's file chooser and a desktop drop of a real file (CDP) (#80)
@@ -433,7 +457,7 @@ try {
       await p.waitForFunction(() => window.hostFiles.length === 1, null, { timeout: 5000 });
       let [got] = await p.evaluate(() => window.hostFiles);
       assert.deepEqual([got.how, ...got.list.map((f) => f.name)], ['pick', '.env', 'shot.png'], `${url}: the ${host} uploader gets both picked files`);
-      assert.ok(got.list[0].text.includes('<OPENAI_KEY_1>') && !got.list[0].text.includes(SECRET), `${url}: the ${host} uploader gets the masked .env`);
+      assert.ok(got.list[0].text.match(/<OPENAI_KEY_\d{6}>/) && !got.list[0].text.includes(SECRET), `${url}: the ${host} uploader gets the masked .env`);
       await p.getByRole('status').filter({ hasText: 'in .env' }).waitFor({ timeout: 3000 });
       await p.getByRole('button', { name: 'Dismiss' }).click();
       const box = await p.locator('#host-drop').boundingBox();
@@ -443,13 +467,13 @@ try {
       await p.waitForTimeout(300);
       const drops = await p.evaluate(() => window.hostFiles.slice(1));
       assert.equal(drops.length, 1, `${url}: the ${host} uploader gets one drop`);
-      assert.ok(drops[0].how === 'drop' && drops[0].list[0].name === 'deploy.env' && drops[0].list[0].text.includes('<OPENAI_KEY_1>')
+      assert.ok(drops[0].how === 'drop' && drops[0].list[0].name === 'deploy.env' && drops[0].list[0].text.match(/<OPENAI_KEY_\d{6}>/)
         && !drops[0].list[0].text.includes(SECRET), `${url}: the ${host} uploader gets the dropped file masked`);
       await p.getByRole('button', { name: 'Dismiss' }).click();
     }
 
     // the page's own nodes are never replaced, so a framework can remove them; split placeholders are revealed too
-    await p.evaluate(() => window.addOwnedReply());
+    await p.evaluate((token) => window.addOwnedReply(token), keyIn(masked));
     await p.waitForTimeout(800);
     assert.equal(await p.evaluate(() => window.drawnAt('pre.split')), 'PASTESHIELD-OVERLAY', `${url}: a placeholder split by a highlighter is revealed (#66)`);
     assert.equal(await p.evaluate(() => window.drawnAt('p.owned')), 'PASTESHIELD-OVERLAY', `${url}: revealed in a page-owned node`);
@@ -498,11 +522,11 @@ try {
     await p.keyboard.press('Enter');
     assert.deepEqual(await sentList(), [], `${url}: Enter with a typed key is stopped`);
     const typed = await editorText(p);
-    assert.ok(/^my key <OPENAI_KEY_1>\s*$/.test(typed), `${url}: the composer holds the masked text only: ${JSON.stringify(typed)}`);
+    assert.ok(/^my key <OPENAI_KEY_\d{6}>\s*$/.test(typed), `${url}: the composer holds the masked text only: ${JSON.stringify(typed)}`);
     await p.getByRole('status').filter({ hasText: 'before sending. Press Enter again' }).waitFor({ timeout: 3000 });
     await p.keyboard.press('Enter');
     let sent = await sentList();
-    assert.ok(sent.length === 1 && sent[0].includes('<OPENAI_KEY_1>') && !sent[0].includes(SECRET), `${url}: the next Enter sends the masked text`);
+    assert.ok(sent.length === 1 && sent[0].match(/<OPENAI_KEY_\d{6}>/) && !sent[0].includes(SECRET), `${url}: the next Enter sends the masked text`);
     await p.keyboard.type('line ' + SECRET);
     await p.keyboard.press('Shift+Enter');
     assert.ok((await editorText(p)).includes(SECRET) && (await sentList()).length === 1, `${url}: Shift+Enter is a new line, not a send`);
@@ -559,7 +583,7 @@ try {
     await p.locator('#send').click();
     assert.deepEqual(await p.evaluate(() => window.sent), [], `${url}: Send with a typed key is stopped`);
     const typed = await editorText(p);
-    assert.ok(typed.includes('<OPENAI_KEY_1>') && !typed.includes(SECRET), `${url}: the composer holds the masked text: ${JSON.stringify(typed)}`);
+    assert.ok(typed.match(/<OPENAI_KEY_\d{6}>/) && !typed.includes(SECRET), `${url}: the composer holds the masked text: ${JSON.stringify(typed)}`);
     await p.close();
   }
   console.log('✓ a composer the page focused on load is checked on a Send click (#102)');
@@ -575,10 +599,30 @@ try {
   // #137: a listed name inside a secret value leaves the whole value masked
   const tail = '7Hq2mZ9x' + 'V4kR8tW1yB6n';
   await pasteFromClipboard(named, `Ask Acme Corp's Jane Doe about Dee, API_SECRET="Jane Doe ${tail}"`);
-  await named.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('<NAME_2>'), null, { timeout: 5000 });
-  assert.equal((await editorText(named)).trim(), "Ask <NAME_1>'s <NAME_2> about Dee, API_SECRET=\"<ENV_SECRET_1>\"");
+  await named.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('API_SECRET'), null, { timeout: 5000 });
+  assert.match((await editorText(named)).trim(), /^Ask (<NAME_\d{6}>)'s (?!\1)<NAME_\d{6}> about Dee, API_SECRET="<ENV_SECRET_\d{6}>"$/);
   await named.close();
   console.log('✓ names to mask: a free user\'s first 3 are masked, the 4th offers Pro (#129), a name inside a secret keeps it masked (#137)');
+
+  // #175: a reply from before a reload never shows the key pasted after it
+  const reloaded = await context.newPage();
+  await reloaded.goto('https://claude.ai/new');
+  const pasteKey = async (key) => {
+    await reloaded.waitForTimeout(800);
+    await pasteFromClipboard(reloaded, 'OPENAI_API_KEY=' + key);
+    await reloaded.waitForFunction(() => document.querySelector('[data-editor]').textContent.match(/<OPENAI_KEY_\d{6}>/), null, { timeout: 5000 });
+    return keyIn(await editorText(reloaded));
+  };
+  const nameA = await pasteKey(SECRET);
+  await reloaded.reload();
+  await reloaded.evaluate((name) => window.addReply(`Rotate ${name} today.`), nameA);
+  const nameB = await pasteKey(SECRET.slice(0, -4) + 'Zq7W');
+  assert.notEqual(nameB, nameA, 'a reload never reuses a placeholder name');
+  await reloaded.getByRole('button', { name: 'Dismiss' }).click();
+  await reloaded.waitForTimeout(1200);
+  assert.notEqual(await reloaded.evaluate(() => window.drawnAt('.reply')), 'PASTESHIELD-OVERLAY', 'the old reply keeps its placeholder');
+  await reloaded.close();
+  console.log('✓ after a reload an old reply keeps its placeholder when another key is pasted (#175)');
 
   // Pro: a verified key applies company domains (the content script relays the check through the worker)
   await options.getByLabel('Company domains, one per line').fill('corp.example');
@@ -591,7 +635,7 @@ try {
   await pro.goto('https://claude.ai/new');
   await pro.waitForTimeout(800);
   await pasteFromClipboard(pro, 'see https://build.corp.example/jobs');
-  await pro.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('<COMPANY_DOMAIN_1>'), null, { timeout: 5000 });
+  await pro.waitForFunction(() => document.querySelector('[data-editor]').textContent.match(/<COMPANY_DOMAIN_\d{6}>/), null, { timeout: 5000 });
   assert.ok(gumroadCalls >= 2, 'options page and content script each checked the key');
   console.log('✓ Pro key activates; company domains are masked in the chat');
   await pro.close();
@@ -608,7 +652,7 @@ try {
   await own.goto(OWN_SITE);
   await own.waitForTimeout(800);
   await pasteFromClipboard(own, ENV);
-  await own.waitForFunction(() => document.querySelector('[data-editor]').value.includes('<OPENAI_KEY_1>'), null, { timeout: 5000 });
+  await own.waitForFunction(() => document.querySelector('[data-editor]').value.match(/<OPENAI_KEY_\d{6}>/), null, { timeout: 5000 });
   assert.ok(!(await editorText(own)).includes(SECRET), 'own site: the key never reaches the input');
   assert.equal(await own.evaluate(() => /\[native code\]/.test(String(Clipboard.prototype.writeText))), false, 'own site: the page-world copy script runs');
 
@@ -676,10 +720,10 @@ try {
   await pasteFromClipboard(tab, ENV);
   await tab.waitForFunction(() => {
     const el = document.querySelector('[data-editor]');
-    return (el.value || el.textContent).includes('<OPENAI_KEY_1>');
+    return (el.value || el.textContent).match(/<OPENAI_KEY_\d{6}>/);
   }, null, { timeout: 5000 });
   const text = await editorText(tab);
-  assert.ok(!text.includes(SECRET) && !text.includes('<OPENAI_KEY_2>'), `the first paste is masked once: ${JSON.stringify(text)}`);
+  assert.ok(!text.includes(SECRET) && namesOf(text, 'OPENAI_KEY').size === 1, `the first paste is masked once: ${JSON.stringify(text)}`);
   assert.equal(await tab.evaluate(() => /\[native code\]/.test(String(Clipboard.prototype.writeText))), false, 'the page-world copy script runs');
   assert.deepEqual(tabErrors, [], 'no page errors in the open tab');
   console.log('✓ a chat tab open before the install is protected at once, and the welcome page says so (#119)');

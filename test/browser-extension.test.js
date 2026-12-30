@@ -160,7 +160,7 @@ function page(html, url) {
 async function startContent(html, stored, opts) {
   var win = page(html, opts && opts.url);
   var ext = fakeExt(stored, opts);
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: ext });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: ext, firstNumber: opts && 'firstNumber' in opts ? opts.firstNumber : 1 });
   await cs.ready;
   return { win: win, doc: win.document, ext: ext, cs: cs };
 }
@@ -1301,6 +1301,49 @@ function textItem(text, types) {
   return { types: types || ['text/plain', 'text/html'], getType: function () { return Promise.resolve({ text: function () { return Promise.resolve(text); } }); } };
 }
 
+test('content: after a reload, an old reply keeps its placeholder when a different key is pasted (#175)', async function () {
+  var html = '<div id="chat"></div><textarea id="box"></textarea>';
+  var otherKey = F.OPENAI_KEY.slice(0, -4) + 'Zq7W';
+  var tokenIn = function (box) { return /<OPENAI_KEY_\d+>/.exec(box.value)[0]; };
+  // [reply already in the page when key B is pasted, reply rendered after it]
+  for (var late of [false, true]) {
+    var first = await startContent(html, null, { firstNumber: undefined });
+    paste(first.win, first.doc.getElementById('box'), 'OPENAI_API_KEY=' + F.OPENAI_KEY);
+    var oldToken = tokenIn(first.doc.getElementById('box'));
+    await done(first);
+
+    var t = await startContent(html, null, { firstNumber: undefined });
+    stubGeometry(t);
+    var chat = t.doc.getElementById('chat');
+    var box = t.doc.getElementById('box');
+    var addReply = function (token) {
+      var p = t.doc.createElement('p');
+      p.textContent = 'use ' + token;
+      chat.appendChild(p);
+      return p;
+    };
+    var old = late ? null : addReply(oldToken);
+    paste(t.win, box, 'OPENAI_API_KEY=' + otherKey);
+    old = old || addReply(oldToken);
+    var newToken = tokenIn(box);
+    assert.notEqual(newToken, oldToken);
+    var fresh = addReply(newToken);
+    assert.equal(t.cs.reveal(old), 0, 'the old reply keeps its placeholder');
+    assert.equal(t.cs.reveal(fresh), 1);
+    assert.deepEqual(t.cs.revealed().map(function (s) { return s.value; }), [otherKey]);
+
+    selectContents(t.win, old);
+    assert.equal(copyEvent(t.win, old).event.defaultPrevented, false, 'copying the old reply changes nothing');
+    selectContents(t.win, fresh);
+    assert.equal(copyEvent(t.win, fresh).data.getData('text/plain'), 'use ' + otherKey);
+
+    box.value = '';
+    paste(t.win, box, 'OPENAI_API_KEY=' + otherKey);
+    assert.equal(tokenIn(box), newToken, 'the same secret keeps one name within a page load');
+    await done(t);
+  }
+});
+
 test('settings: copies restore real values by default; the copy notice counts them (#79)', function () {
   assert.equal(Settings.normalize({}).restoreCopies, true);
   assert.equal(Settings.normalize({ restoreCopies: false }).restoreCopies, false);
@@ -1474,7 +1517,7 @@ test('content: in Firefox the transfers the page reads are made by the page, so 
   dragSupport(win);
   var made = 0;
   win.wrappedJSObject = { DataTransfer: function () { made += 1; return new win.DataTransfer(); } };
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt(), firstNumber: 1 });
   await cs.ready;
   var t = { win: win, doc: win.document, cs: cs };
   var got = [];
@@ -1833,7 +1876,7 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
       Object.defineProperty(this, 'clipboardData', { value: own });
     }
   };
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt(), firstNumber: 1 });
   await cs.ready;
   var t = { win: win, doc: win.document, cs: cs };
   var box = t.doc.getElementById('box');
@@ -1876,6 +1919,65 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
   await wait(80);
   assert.equal(heard.length, 0, 'an error stops the paste too');
   assert.match(t.cs.notice.status.textContent, /^PasteShield stopped the paste of \.env/);
+  await done(t);
+});
+
+test('content: a text file of exactly 5 MB is still masked, not held back (#148)', async function () {
+  var t = await startContent('<div id="zone"></div>');
+  dragSupport(t.win);
+  var got = [];
+  t.doc.getElementById('zone').addEventListener('drop', function (ev) { got.push(ev.dataTransfer.files[0]); ev.preventDefault(); });
+  var head = 'GITHUB_TOKEN=' + F.GITHUB_PAT + '\n';
+  var file = new t.win.File([head + 'plain line\n'.repeat(5 * 1024 * 1024 / 11 + 1).slice(0, 5 * 1024 * 1024 - head.length)], 'app.log', { type: '' });
+  assert.equal(file.size, 5 * 1024 * 1024);
+  drop(t.win, t.doc.getElementById('zone'), transfer(t.win, [file]));
+  for (var i = 0; i < 200 && !got.length; i++) await wait(50);
+  assert.equal(got.length, 1, 'the page receives the masked copy');
+  assert.equal((await got[0].text()).indexOf(F.GITHUB_PAT), -1);
+});
+
+test('content: a large file of unknown type is judged by its first 64 KB: text is held back, binary goes as it is (#148)', async function () {
+  var t = await startContent('<div id="zone"></div><input id="up" type="file" multiple><div id="ed" contenteditable="true"></div>');
+  dragSupport(t.win);
+  var zone = t.doc.getElementById('zone');
+  var up = t.doc.getElementById('up');
+  var ed = t.doc.getElementById('ed');
+  var got = [];
+  var take = function (list) { got.push(Array.prototype.slice.call(list)); };
+  zone.addEventListener('drop', function (ev) { take(ev.dataTransfer.files); ev.preventDefault(); });
+  up.addEventListener('change', function () { take(up.files); });
+  ed.addEventListener('paste', function (ev) { take(ev.clipboardData.files); ev.preventDefault(); });
+  var ways = [
+    function (files) { drop(t.win, zone, transfer(t.win, files)); },
+    function (files) { up.files = transfer(t.win, files).files; up.dispatchEvent(new t.win.Event('change', { bubbles: true })); },
+    function (files) { pasteFile(t.win, ed, files); }
+  ];
+  var pad = 'k'.repeat(5 * 1024 * 1024);
+  var make = function (parts, name, type) { return new t.win.File(parts.concat(pad), name, { type: type || '' }); };
+  // the 64 KB cut falls inside the last of these characters
+  var held = [make(['GITHUB_TOKEN=' + F.GITHUB_PAT + '\n'], 'nohup.out'), make(['x\n'], 'app.log.1', 'application/octet-stream'),
+    make(['a' + '密'.repeat(30000)], 'catalina.out')];
+  var gone = make(['x'], 'gone.out');
+  gone.slice = function () { return { arrayBuffer: function () { return Promise.reject(new Error('gone')); } }; };
+  var nul = make(['\u0000'], 'core.1');
+  var latin = make([new Uint8Array([0xff, 0xfe, 0x41])], 'blob', 'application/octet-stream');
+  for (var way of ways) {
+    for (var file of held.concat(gone)) {
+      got.length = 0;
+      way([nul, file]);
+      await wait(60);
+      assert.equal(got.length, 0, file.name + ' waits');
+      assert.match(t.cs.notice.status.textContent, new RegExp('^PasteShield held back ' + file.name + ': text files over 5 MB'));
+      t.cs.notice.original.click();
+      assert.deepEqual(got, [[nul, file]], 'Attach unchecked');
+    }
+    got.length = 0;
+    way([nul, latin]);
+    assert.equal(got.length, 0, 'the page waits for the check');
+    await wait(60);
+    assert.deepEqual(got, [[nul, latin]], 'binary files go as they are');
+    assert.equal(t.cs.notice.panel.hidden, true, 'without a word');
+  }
   await done(t);
 });
 
@@ -2040,7 +2142,7 @@ test('content: Send checks the composer next to it, also one the page focused be
     '<div id="ed" contenteditable="true"></div><button id="send" aria-label="Send prompt">S</button></main>');
   var box = win.document.getElementById('box');
   box.focus();
-  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt() });
+  var cs = Content.start({ core: core, settings: Settings, document: win.document, window: win, ext: fakeExt(), firstNumber: 1 });
   await cs.ready;
   var t = { win: win, doc: win.document, cs: cs };
   var send = t.doc.getElementById('send');

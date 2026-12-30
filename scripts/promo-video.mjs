@@ -11,8 +11,8 @@
  * frames and a contact sheet of each file. A video goes public only after the owner's yes on a decision issue.
  *
  *   FFMPEG=<ffmpeg with libx264> ~/.cache/oog-wt/heavy.sh --exclusive node scripts/promo-video.mjs --out=<dir>
- *     --code-server=<dir with bin/code-server> --vsix=<released .vsix> [--only=<cut>] [--reuse=page,editor]
- * --reuse keeps the takes of an earlier run in the same --out: with both, only the rendering runs again.
+ *     --code-server=<dir with bin/code-server> --vsix=<released .vsix> [--only=<cut>] [--reuse=page,editor] [--gifs]
+ * --reuse keeps the takes of an earlier run in the same --out: with both, only the rendering runs again (--gifs: the GIFs).
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -368,7 +368,7 @@ async function filmPage(cut, voice, extDir) {
       return at;
     };
     const click = async (sel, dx, dy) => { const at = await point(sel, dx, dy); await wait(620); await page.mouse.click(...at); };
-    const keycap = async (text) => { const b = await editor.boundingBox(); await page.evaluate(([t, x, y]) => window.keycap(t, x, y), [text, tall ? css[0] / 2 : b.x + 170, Math.max(tall ? 230 : 90, b.y - 330)]); };
+    const keycap = async (text) => { const b = await editor.boundingBox(); await page.evaluate(([t, x, y]) => window.keycap(t, x, y), [text, tall ? css[0] / 2 : b.x + 170, tall ? 240 : 150]); };
     const leaveChat = async () => { await page.evaluate(() => { window.dismissNotice(); window.clearChat(); window.hidePointer(); }); await wait(380); };
 
     let c = await cast(page, cut, 'page', voice);
@@ -399,7 +399,7 @@ async function filmPage(cut, voice, extDir) {
     await keycap('Paste  ⌘V / Ctrl+V'); await wait(260);
     c.mark('paste');
     await page.keyboard.press('ControlOrMeta+V');
-    await page.waitForFunction(() => document.querySelector('[data-editor]').textContent.includes('<OPENAI_KEY_1>'), null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('[data-editor]').textContent.match(/<OPENAI_KEY_\d{6}>/), null, { timeout: 5000 });
     c.mark('masked');
     const held = await editor.innerText();
     noRaw(held, 'the chat input');
@@ -651,7 +651,7 @@ function render(cut, film) {
   const inputs = frameList(film, path.join(OUT, `${cut}.txt`));
   const filters = [`[0:v]fps=30,scale=${W}:${H}:flags=lanczos:in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p[v]`];
   film.placed.forEach((p, i) => { inputs.push('-i', p.wav); filters.push(`[${i + 1}:a]adelay=delays=${Math.round(p.at * 1000)}:all=1[a${i}]`); });
-  filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,apad[a]`);
+  filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,volume=4dB,alimiter=limit=0.84:level=false,apad[a]`);
   const mp4 = path.join(FINAL, `${cut}.mp4`);
   ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', '-t', film.end.toFixed(3), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
     '-profile:v', 'high', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', mp4);
@@ -683,7 +683,7 @@ function gif(name, film, parts, [w, h], fps = 15) {
     filters.push(`[${i}:v]fps=${fps},crop=${Math.round(css[0] * dpr)}:${Math.round((css[1] - CAP_H) * dpr)}:0:0,scale=${w}:${picture}:flags=lanczos,setsar=1,pad=${w}:${h}:0:0:color=0x060912,` +
       `drawtext=fontfile='/System/Library/Fonts/Supplemental/Arial Bold.ttf':textfile='${words}':fontsize=${Math.round((h - picture) * 0.3)}:fontcolor=white:x=(w-text_w)/2:y=${picture}+(${h - picture}-text_h)/2${i === parts.length - 1 ? ',tpad=stop_mode=clone:stop_duration=1.2' : ''}[p${i}]`);
   });
-  filters.push(`${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${parts.length}:v=1:a=0,split[x][y]`, '[x]palettegen=stats_mode=diff[pal]', '[y][pal]paletteuse=dither=none:diff_mode=rectangle[g]');
+  filters.push(`${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${parts.length}:v=1:a=0,split[x][y]`, '[x]palettegen=stats_mode=full[pal]', '[y][pal]paletteuse=dither=none:diff_mode=rectangle[g]');
   const file = path.join(FINAL, `${name}.gif`);
   ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[g]', '-loop', '0', file);
   ffmpeg('-i', file, '-vf', 'fps=1,scale=640:-2,tile=4x4:padding=6:color=white', '-frames:v', '1', '-q:v', '3', path.join(FINAL, `${name}-sheet.jpg`));
@@ -717,7 +717,7 @@ for (const cut of cuts) {
   if (!page || editor === null) continue;
   // the editor goes before the end card, the page's last take
   const film = join(editor ? [...page.slice(0, -1), ...editor, page.at(-1)] : page);
-  await step(`${cut} render`, () => render(cut, film));
+  if (!process.argv.includes('--gifs')) await step(`${cut} render`, () => render(cut, film));
   if (!editor) continue;
   const m = film.marks;
   await step('browser.gif', () => gif('browser', film, [
