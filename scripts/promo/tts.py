@@ -40,7 +40,7 @@ voices = json.load(open(os.path.join(HERE, "voices.json")))
 
 
 def say(text):
-    for shown, spoken in narration["say"].items():
+    for shown, spoken in narration.get("say", narration.get("voice", {}).get("say", {})).items():  # RedacStep keeps it under "voice"
         text = text.replace(shown, spoken)
     return text
 
