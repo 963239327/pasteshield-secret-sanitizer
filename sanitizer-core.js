@@ -802,8 +802,10 @@
 
   /**
    * Bidirectional in-memory session vault mapping real secrets <-> deterministic placeholders.
+   * Placeholders are numbered from `firstNumber` (default 1).
    */
-  function SessionVault() {
+  function SessionVault(firstNumber) {
+    this.firstNumber = firstNumber || 1;
     this.secretToToken = Object.create(null);
     this.tokenToSecret = Object.create(null);
     this.tokenMeta = Object.create(null);
@@ -924,7 +926,7 @@
       return this.secretToToken[compositeKey];
     }
     // Ensure we never collide with any existing token number in this category
-    var nextIndex = (this.categoryCounters[cat] || 0) + 1;
+    var nextIndex = Math.max(this.categoryCounters[cat] || 0, this.firstNumber - 1) + 1;
     var candidate = '<' + cat + '_' + nextIndex + '>';
     while (this.tokenToSecret[candidate] && this.tokenToSecret[candidate] !== rawSecret) {
       nextIndex += 1;
@@ -1861,8 +1863,8 @@
     };
   }
 
-  function createVault(initialLicenseKey) {
-    return new SessionVault(initialLicenseKey);
+  function createVault(options) {
+    return new SessionVault(options && options.firstNumber);
   }
 
   function cleanDiffPath(rawPath) {

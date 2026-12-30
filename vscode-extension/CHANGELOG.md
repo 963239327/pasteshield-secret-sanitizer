@@ -2,6 +2,11 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **An old reply no longer shows a newer key after a reload** (browser extension): placeholder numbers started at 1 on every page load, so a reply from before the reload could show, and copy, the key you pasted last. Each page load now starts at a random six-digit number, for example `<OPENAI_KEY_482130>` ([#175](https://github.com/963239327/pasteshield-secret-sanitizer/issues/175))
+
 ## [1.2.31] - 2026-12-30
 
 ### Fixed
