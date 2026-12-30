@@ -6,7 +6,8 @@
  *    "What the AI receives" is a canvas drawing of the text the page sent, so the extension's local reveal, which paints
  *    the real values over any placeholder in page text, cannot cover it.
  *  - Editor: the released .vsix in a real VS Code workbench (code-server on 127.0.0.1, scratch HOME, telemetry off).
- * The narration comes from scripts/promo/tts.py, which writes <out>/voice.json. Writes <out>/final/: <cut>.mp4 with its
+ * The narration comes from scripts/promo/tts.py, which writes <out>/voice.json (the Short is one passage: its lines follow
+ * each other without a gap, so the scenes change in the pauses). Writes <out>/final/: <cut>.mp4 with its
  * captions burned in and as .srt and .vtt, a poster frame, browser.gif, editor.gif, and for the media gate (D-030) full-size
  * frames and a contact sheet of each file. A video goes public only after the owner's yes on a decision issue.
  *
@@ -78,7 +79,7 @@ function captionParts({ text, seconds, words }, max) {
   const total = text.split(/\s+/).length;
   let before = 0;
   const parts = chunks.map((chunk) => {
-    const at = before === 0 ? 0 : words[Math.min(words.length - 1, Math.round(before * words.length / total))][1];
+    const at = before === 0 ? Math.max(0, words[0][1] - 0.12) : words[Math.min(words.length - 1, Math.round(before * words.length / total))][1];
     before += chunk.split(/\s+/).length;
     return { text: chunk, at };
   });
@@ -88,7 +89,7 @@ function captionParts({ text, seconds, words }, max) {
 const icon = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'assets', 'icon-512.png')).toString('base64');
 const capCss = (tall) => `position:fixed;left:0;right:0;bottom:${tall ? 170 : 0}px;height:${tall ? 150 : CAP_H}px;display:flex;align-items:center;` +
   `justify-content:center;padding:0 ${tall ? 26 : 60}px;box-sizing:border-box;text-align:center;font:650 ${tall ? 27 : 28}px/1.3 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;` +
-  'color:#fff;transition:background .4s;z-index:2147483000';
+  'color:#fff;text-wrap:balance;transition:background .4s;z-index:2147483000';
 const BAND = '#060912';
 const keyCss = 'position:fixed;padding:9px 16px;border-radius:10px;background:#f8fafc;color:#0b1020;font:700 20px/1 -apple-system,"SF Pro Text",Arial,sans-serif;' +
   'box-shadow:0 5px 0 #94a3b8,0 10px 30px #0009;opacity:0;transition:opacity .15s;z-index:2147483647;white-space:nowrap;transform:translateX(-50%)';
@@ -106,7 +107,7 @@ function stage({ cap, key, ptr, band, now }) {
   svg.style.transform = `translate(${innerWidth * 0.62}px,${innerHeight * 0.5}px)`;
   window.band = () => { capEl.style.background = band; };
   if (now) window.band();
-  window.cap = (t) => { capEl.textContent = t; if (t) window.band(); };
+  window.cap = (t) => { capEl.textContent = t.replace(/VS Code/g, 'VS\u00a0Code'); if (t) window.band(); };
   window.pointTo = (x, y) => { svg.style.transform = `translate(${x}px,${y}px)`; svg.style.opacity = 1; };
   window.hidePointer = () => { svg.style.opacity = 0; };
   window.keycap = (text, x, y) => { keyEl.textContent = text; keyEl.style.left = x + 'px'; keyEl.style.top = y + 'px'; keyEl.style.opacity = 1; setTimeout(() => { keyEl.style.opacity = 0; }, 1000); };
@@ -373,9 +374,9 @@ async function filmPage(cut, voice, extDir) {
 
     let c = await cast(page, cut, 'page', voice);
     await wait(300);
-    let line = await c.say('hook', false);
+    let line = await c.say('hook', tall);
     if (tall) { await line.word(/api/i, 0.5); await page.evaluate(() => window.heat('all')); }
-    await line.done(0.3);
+    await line.done(tall ? 0 : 0.3);
 
     if (voice.env) {
       await page.evaluate(() => { window.cap(''); window.show('env'); }); await wait(350);
@@ -390,12 +391,12 @@ async function filmPage(cut, voice, extDir) {
     }
 
     // paste: the question is typed first, then the .env goes in
-    await page.evaluate(() => { window.cap(''); window.show('chat'); }); await wait(350);
+    await page.evaluate(() => { window.cap(''); window.show('chat'); }); if (!tall) await wait(350);
     line = await c.say('paste');
     await click('[data-editor]', 0.3, 0.5);
     await page.keyboard.type(tall ? 'Why the 401? My config:' : QUESTION, { delay: 12 });
     await page.evaluate((t) => navigator.clipboard.writeText(t), ENV);
-    await line.word(tall ? /masks/i : /turn/i, 0.35, -0.1);
+    await line.word(tall ? /paste/i : /turn/i, 0.35, tall ? -0.2 : -0.1);
     await keycap('Paste  ⌘V / Ctrl+V'); await wait(260);
     c.mark('paste');
     await page.keyboard.press('ControlOrMeta+V');
@@ -405,7 +406,7 @@ async function filmPage(cut, voice, extDir) {
     noRaw(held, 'the chat input');
     await wait(500);
     await point('[data-editor]', 0.72, 0.6);
-    await line.done(0.7);
+    await line.done(tall ? 0 : 0.7);
 
     // send, answer, reveal, copy
     line = await c.say('reply');
@@ -430,7 +431,7 @@ async function filmPage(cut, voice, extDir) {
       PLACEHOLDER.lastIndex = 0;
       c.mark('copied');
     }
-    await line.done(0.9);
+    await line.done(tall ? 0 : 0.9);
 
     if (voice.typed) {
       await page.evaluate(() => { window.dismissNotice(); window.cap(''); });
@@ -457,6 +458,7 @@ async function filmPage(cut, voice, extDir) {
     }
 
     await page.evaluate(() => window.cap(''));
+    if (tall) line = await c.say('end');
     await leaveChat();
     const takes = [];
     if (voice.sites) {
@@ -466,8 +468,9 @@ async function filmPage(cut, voice, extDir) {
       takes.push(await c.stop());
       c = await cast(page, cut, 'end', voice);
     }
-    await page.evaluate(() => window.show('end')); await wait(400);
-    line = await c.say('end'); await line.done(1.6);
+    await page.evaluate(() => window.show('end'));
+    if (!tall) { await wait(400); line = await c.say('end'); }
+    await line.done(1.6);
     takes.push(await c.stop());
     if (errors.length) console.log('PAGE ERRORS: ' + errors.join('; '));
     return takes;
@@ -622,6 +625,7 @@ function join(takes) {
     for (const [k, v] of Object.entries(t.marks)) all.marks[`${t.name}.${k}`] = v + at;
     all.end += t.end;
   }
+  all.captions.forEach((c, i) => { if (all.captions[i + 1]) c.to = Math.min(c.to, all.captions[i + 1].from); });
   return all;
 }
 
@@ -651,7 +655,7 @@ function render(cut, film) {
   const inputs = frameList(film, path.join(OUT, `${cut}.txt`));
   const filters = [`[0:v]fps=30,scale=${W}:${H}:flags=lanczos:in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p[v]`];
   film.placed.forEach((p, i) => { inputs.push('-i', p.wav); filters.push(`[${i + 1}:a]adelay=delays=${Math.round(p.at * 1000)}:all=1[a${i}]`); });
-  filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,volume=4dB,alimiter=limit=0.84:level=false,apad[a]`);
+  filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,highpass=f=70,volume=4dB,alimiter=limit=0.72:level=false,apad[a]`);
   const mp4 = path.join(FINAL, `${cut}.mp4`);
   ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', '-t', film.end.toFixed(3), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
     '-profile:v', 'high', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', mp4);

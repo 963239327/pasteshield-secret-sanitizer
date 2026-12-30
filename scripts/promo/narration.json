@@ -1,26 +1,41 @@
 {
-  "voice": {
-    "instruct": "Low, warm male voice, about forty years old, American accent. Speaks slowly and calmly, like a patient teacher explaining software to a colleague: relaxed pace, even volume, clear consonants, a short natural pause between sentences. Close studio microphone, silent room.",
-    "reference": "Hi, and welcome. In this short video, I'll show you how to record a task in your browser, and turn it into a clear guide that anyone on your team can follow.",
-    "say": { "PasteShield": "Paste Shield", ".env": "dot env", "VS Code": "V S Code" }
-  },
+  "say": { "PasteShield": "Paste Shield", ".env": "dot env", "VS Code": "V S Code" },
   "cuts": {
-    "demo-16x9": {
-      "hook": "Do you paste code into ChatGPT or Claude? Your API keys go with it.",
-      "env": "This .env file holds an OpenAI key, a GitHub token and a database password. Paste it into a chat, and all three leave your computer.",
-      "paste": "With the free PasteShield extension, they turn into placeholders as you paste. That is all the AI gets.",
-      "reply": "Send it as usual. When the answer uses a placeholder, you see the real value, on your screen only. Copy the code, and the real values come along.",
-      "typed": "Type a key by hand? Press Enter once to mask it, and again to send.",
-      "sites": "It works on ChatGPT, Claude, Gemini, Copilot, Perplexity and more.",
-      "editor": "In VS Code and Cursor, one shortcut copies your code with the secrets masked.",
-      "restore": "Another one puts the real values back into the answer.",
-      "end": "Everything runs on your computer. No account, no cloud, no telemetry. Get PasteShield free for Chrome, Edge and VS Code."
-    },
     "short-9x16": {
-      "hook": "Stop pasting your API keys into ChatGPT.",
-      "paste": "This free extension masks secrets as you paste. The AI only sees placeholders.",
-      "reply": "When it answers, your real values show up on your screen only.",
-      "end": "PasteShield. Free for Chrome, Edge and VS Code."
+      "hook": "Wait, wait. Don't paste that! Your API keys are in there.",
+      "paste": "Okay... try it with this extension on. You paste, and look: your keys turn into placeholders. That's all the AI gets.",
+      "reply": "And when it answers? There are your real keys. But only on your screen.",
+      "end": "It's called PasteShield. It's free, for Chrome, Edge and VS Code."
+    },
+    "demo-16x9": {
+      "hook": "You know how it goes. Something breaks, you copy the whole file, and you paste it into ChatGPT. And... your API keys just went with it.",
+      "env": "I mean, look at this one. There's an OpenAI key, a GitHub token, and the password to the database. Paste that into a chat, and all three have left your computer.",
+      "paste": "So let's try that again, with PasteShield on. You paste, and they turn into placeholders. That's it. That's all the AI gets.",
+      "reply": "Then you send it, like you always do. And here's the nice part: when the answer comes back, your real keys are in it. But only on your screen. Copy the code, and they come along.",
+      "typed": "And if you type a key in by hand? Press Enter, and it gets masked. Press it again, and it's sent.",
+      "sites": "It works in ChatGPT, Claude, Gemini, Copilot, Perplexity, and a few more.",
+      "editor": "Oh, and if you live in VS Code or Cursor, there's a shortcut for this. It copies your code with the secrets already masked.",
+      "restore": "And once you have your answer, another one puts the real values back.",
+      "end": "All of it runs on your own computer. No account, no cloud, no tracking. PasteShield is free, for Chrome, Edge and VS Code. So, try it before your next paste."
+    }
+  },
+  "feel": {
+    "short-9x16": {
+      "hook": "really alarmed, jumping in fast, the pitch shooting up on \"don't paste that\"",
+      "paste": "breathing out, relieved, showing the trick with a playful smile",
+      "reply": "curious for a second, then delighted",
+      "end": "soft and warm"
+    },
+    "demo-16x9": {
+      "hook": "knowing and a little rueful, wincing at the last sentence",
+      "env": "pointing at each one, more and more worried",
+      "paste": "taking a breath, hopeful, then relieved",
+      "reply": "relaxed, then pleased to show the best part",
+      "typed": "a quick, playful aside",
+      "sites": "light and brisk",
+      "editor": "remembering something good, enthusiastic",
+      "restore": "satisfied",
+      "end": "warm, sincere and unhurried, with a smile on the last line"
     }
   }
 }
