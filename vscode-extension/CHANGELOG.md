@@ -2,6 +2,18 @@
 
 All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI** will be documented in this file.
 
+## [1.2.31] - 2026-12-30
+
+### Fixed
+- **Passwords in Kubernetes, ECS, Terraform and CloudFormation settings are masked**: a `name: DB_PASSWORD` line followed by `value: …`, in YAML, JSON, HCL and XML, used to go out in clear and `pasteshield scan` said CLEAN ([#171](https://github.com/963239327/pasteshield-secret-sanitizer/issues/171))
+- **Passwords that hold `#`, a comma, `;` or braces are masked whole**: with `DB_PASSWORD=abc#Horse88` the part after the `#` used to stay readable ([#172](https://github.com/963239327/pasteshield-secret-sanitizer/issues/172))
+- **More password names are recognised**: `dbPass`, `smtpPass`, `DB_PW`, `DB_CREDENTIALS`, `passcode`, `JWT_KEY`, Laravel `APP_KEY=base64:…` and the Chinese labels `密码`, `密碼` and `口令` ([#173](https://github.com/963239327/pasteshield-secret-sanitizer/issues/173))
+- **Passwords that start with `$` or `/` are masked**: they used to be taken for a shell variable or a path ([#174](https://github.com/963239327/pasteshield-secret-sanitizer/issues/174))
+- **Large log files of unknown type are held back** (browser extension): `nohup.out`, `app.log.1` or `catalina.out` over 5 MB used to be attached unchecked and without a notice ([#148](https://github.com/963239327/pasteshield-secret-sanitizer/issues/148))
+
+### Changed
+- **The store page shows PasteShield at work**: a short picture of Copy Sanitized and Restore in VS Code ([#170](https://github.com/963239327/pasteshield-secret-sanitizer/issues/170))
+
 ## [1.2.30] - 2026-12-29
 
 ### Fixed
