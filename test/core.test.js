@@ -2263,11 +2263,26 @@ test.describe('leaks by shape of the name or value', function () {
       'id,username,city\n1,svc,Tarn7vexol\n', 'Enter your password, then look at this:\nid,username,city\n1,svc,Tarn7vexol\n', 'id,password\n1,NULL\n2,\n3,(null)\n4,[NULL]\n5,********',
       '+----+----------+\n| id | password |\n+----+----------+\n|  1 | NULL     |\n+----+----------+\n(1 row)\n', '  password  \n------------\n \n(1 row)\n',
       'user,password_last_changed,password_enabled\nsvc,2026-01-02T00:00:00,not_supported1', 'token,count\nhelloworld,5', 'SELECT id,username,password\nFROM users,accounts,orders2',
-      'id,password\n\nTarn7vexol,x1,y2\n', 'id,"pass\nword",password\nabcd1234,Tarn7vexol\n', 'token,count\nhelloworld again,5\n1234-5678,6\n', '| Secret | Description |\n|---|---|\n| `NPM_TOKEN` | publish1 |\n| deploy key | must be 8 long |', 'password | user\nTarn7vexol | svc',
+      'id,password\n\nTarn7vexol,x1,y2\n', 'id,"pass\nword",password\nabcd1234,Tarn7vexol\n', 'token,count\nhelloworld again,5\n1234-5678,6\n', '| Secret | Description |\n|---|---|\n| `NPM_TOKEN` | to publish1 |\n| deploy key | must be 8 long |', 'password | user\nTarn7vexol | svc',
       'function f(\n  username, password,\n  email1, address2,\n)', 'login(user, password)\nlogin(a1, b2password)', '"password","x"; "a"\n"Tarn7vexol","y"; "b"',
       'fields = [("user", "password"), ("email", "api_token")]', "[['Provider.c1.refreshToken', 'r'], ['Provider.c1.idToken1', 'i']]", "('a', 'password'\n('b', 'Tarn7vexol')", '["password" "b"]',
-      'Password\n--------\nYour passwd1 rule\n', 'Key Content: the intro to x1',
+      'Password\n--------\nYour passwd1 rule\n', 'Key Content: the intro to x1', '    Key Content            : <ENV_SECRET_1>',
       '"' + new Array(302).join('password","') + '"', '["' + new Array(302).join('password","') + 'b"]'
+    ]);
+  });
+
+  test('passwords in database dumps, name and value rows and columns aligned with blanks (#182)', function () {
+    masks(withP([
+      "INSERT INTO users (id, username, password) VALUES (1, 'svc', '%P');", "insert into public.users(id,password)\nvalues\n(1,'it''s'),\n(NOW(),'%P'::text)",
+      "INSERT IGNORE INTO `users` (`password`, `n`) VALUES (NULL, 1.5), ('%P', 2)", 'COPY public.users (id, password) FROM stdin;\n1\t\\N\n2\t%P\n\\.\n\nTarn7vexol\tx1y2z3w4\n',
+      '| Setting | Value |\n|---|---|\n| admin_password | %P |\n', '| `DB_PASSWORD` | `%P` |', '│ password │ %P │',
+      'NAME   PASSWORD            AGE\nsvc    %P   3d\n', '   id username           password\n0   1      svc  %P\n', 'USER  PASSWORD\nsvc   %P\n'
+    ]));
+    keeps([
+      "INSERT INTO users (id, name) VALUES (1, 'Tarn7vexol');", 'INSERT INTO users (id, password) VALUES (?, ?)', "INSERT INTO users (id, password) VALUES ($1, crypt($2, gen_salt('bf')))",
+      "INSERT INTO users (id, password) VALUES (1, 'Tarn7vexol", 'COPY users (id, name) FROM stdin;\n1\tTarn7vexol\n\\.', 'COPY users (id, password) FROM stdin;\n1\n',
+      "| password | The user's password, 8 long |", '| password | required |', '| user | Tarn7vexol |', 'type U struct {\n  Password    string\n  Address2    string\n}',
+      'user    password\n\nTarn7vexol x1y2z3w4', 'user    password\nTarn7vexol x1', 'user    password   age\nsvc     required   3d'
     ]);
   });
 
@@ -2286,9 +2301,10 @@ test.describe('leaks by shape of the name or value', function () {
     });
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181)', function () {
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
-      'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ']
+      'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
+      "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

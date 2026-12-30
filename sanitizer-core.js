@@ -913,9 +913,115 @@
     return hits;
   }
 
+  // Database dumps (#182): `INSERT INTO t (a, password) VALUES (…), (…)` and pg_dump's `COPY t (a, password) FROM stdin;`
+  var SQL_COLUMNS = '[ \\t]{1,9}(?:into[ \\t]{1,9})?(?:only[ \\t]{1,9})?[\\w.`"\\[\\]]{1,200}\\s{0,99}\\(([^()]{1,8000})\\)\\s{0,99}';
+  var INSERT_RE = new RegExp('\\b(?:insert(?:[ \\t]{1,9}ignore)?|replace)' + SQL_COLUMNS + '(?:overriding[ \\t]\\w{4,6}[ \\t]value\\s{1,99})?values\\s{0,99}(?=\\()', 'gi');
+  var COPY_RE = new RegExp('^copy' + SQL_COLUMNS + 'from[ \\t]{1,9}stdin\\b[^\\n]{0,200}\\n', 'gim');
+  var SQL_CELL_RE = /\s{0,99}(?:[a-z_]{0,9}'((?:[^'\\]|\\[\s\S]|''){0,4000})'(?:::[\w ]{1,40})?|[^\s'(),][^'(),]{0,200}(?:\([^()\n]{0,400}\))?)\s{0,99}([,)])/iy;
+  function sqlColumns(list) {
+    return secretColumns(list.split(',').map(function (name) { return name.trim().replace(/^[`"[]|[`"\]]$/g, ''); }));
+  }
+
+  function insertSecrets(text) {
+    var hits = [];
+    var m;
+    INSERT_RE.lastIndex = 0;
+    while ((m = INSERT_RE.exec(text))) {
+      var columns = sqlColumns(m[1]);
+      var at = INSERT_RE.lastIndex;
+      while (columns && text.charAt(at) === '(') {
+        var index = 0;
+        var cell;
+        SQL_CELL_RE.lastIndex = at + 1;
+        while ((cell = SQL_CELL_RE.exec(text))) {
+          at = SQL_CELL_RE.lastIndex;
+          if (columns[index] && cell[1] && isSecretCell(columns[index], cell[1], false)) {
+            var start = cell.index + cell[0].indexOf("'") + 1;
+            hits.push({ start: start, end: start + cell[1].length });
+          }
+          index++;
+          if (cell[2] === ')') break;
+        }
+        if (!cell) break;
+        at += /^\s{0,99},?\s{0,99}/.exec(text.substr(at, 200))[0].length;
+      }
+      INSERT_RE.lastIndex = at;
+    }
+    return hits;
+  }
+
+  function copySecrets(text) {
+    var hits = [];
+    var m;
+    COPY_RE.lastIndex = 0;
+    while ((m = COPY_RE.exec(text))) {
+      var columns = sqlColumns(m[1]);
+      var at = COPY_RE.lastIndex;
+      while (columns && at < text.length && text.substr(at, 2) !== '\\.') {
+        var row = delimitedRow(text, at, '\t');
+        Object.keys(columns).forEach(function (index) {
+          var cell = row.cells[index];
+          if (cell && isSecretCell(columns[index], text.slice(cell.start, cell.end), false)) hits.push(cell);
+        });
+        at = row.next;
+      }
+      COPY_RE.lastIndex = at;
+    }
+    return hits;
+  }
+
+  // `| admin_password | value |`: documentation has the same shape, so the value must look like a password
+  var NAMED_ROW_RE = /^[ \t]{0,20}[|\u2502\u2503\u2551][ \t]{0,99}([`*]{0,2})([\w .-]{2,60}?)\1[ \t]{0,99}[|\u2502\u2503\u2551][ \t]{0,99}([`*]{0,2})([^\s|\u2502\u2503\u2551]{6,200}?)\3[ \t]{0,99}[|\u2502\u2503\u2551][ \t]*\r?$/gm;
+  function namedRowSecrets(text) {
+    var hits = [];
+    text.replace(NAMED_ROW_RE, function (full, mark, name, quote, value, offset) {
+      if (isSecretColumn(name) && isSecretCell(name, value, true)) {
+        var start = offset + full.lastIndexOf(value);
+        hits.push({ start: start, end: start + value.length });
+      }
+      return full;
+    });
+    return hits;
+  }
+
+  // Columns lined up with blanks: a printed DataFrame, `column -t`, `docker` and `kubectl` output. The value starts
+  // or ends where its header does and must look like a password.
+  function alignedSecrets(text) {
+    var hits = [];
+    var lines = text.indexOf('  ') < 0 || !TABLE_HINT_RE.test(text) ? [] : text.split('\n');
+    var at = 0;
+    var columns = [];
+    lines.forEach(function (line) {
+      columns = columns.filter(function (column) {
+        var end = line.charAt(column.start) !== ' ' && (!column.start || line.charAt(column.start - 1) === ' ') ? line.slice(column.start).search(/\s|$/) + column.start : column.end;
+        var start = line.lastIndexOf(' ', end - 1) + 1;
+        if (end > line.length || start >= end || !/^\s?$/.test(line.charAt(end))) return false;
+        if (isSecretCell(column.name, line.slice(start, end), true)) hits.push({ start: at + start, end: at + end });
+        return true;
+      });
+      if (!columns.length && line.length < 1000 && TABLE_HINT_RE.test(line) && line.trim().indexOf('  ') > 0) columns = alignedColumns(line);
+      at += line.length + 1;
+    });
+    return hits;
+  }
+
+  /** The secret columns of a header whose names stand two blanks apart; `Password   string` alone is a struct field. */
+  function alignedColumns(line) {
+    var names = line.trim().split(/ {2,}/);
+    var secret = secretColumns(names);
+    var from = 0;
+    var columns = [];
+    names.forEach(function (name, index) {
+      from = line.indexOf(name, from);
+      if (secret && secret[index] && (index || names.length > 2)) columns.push({ name: name, start: from, end: from + name.length });
+      from += name.length;
+    });
+    return columns;
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text)).sort(function (a, b) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
