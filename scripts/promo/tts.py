@@ -15,7 +15,7 @@ publishing the audio (Apache-2.0): MOSS-VoiceGenerator, Qwen3-TTS VoiceDesign an
 with every text and seed, so a longer film in a picked voice has to clone the picked take.
 A script cannot hear whether a voice sounds human: the numbers only drop flat takes, then the owner picks (D-030).
 
-  ~/.cache/oog-wt/heavy.sh --exclusive ~/.cache/oog-tts/venv/bin/python scripts/promo/tts.py takes <out> short-9x16 moss 8
+  ~/.cache/oog-wt/heavy.sh --voice ~/.cache/oog-tts/venv/bin/python scripts/promo/tts.py takes <out> short-9x16 moss 8
 Without the Mac's lock: `pip install torch torchaudio qwen-tts==0.1.1 librosa joblib` on a free ARM runner (16 GB fit 8 takes).
 """
 import glob
