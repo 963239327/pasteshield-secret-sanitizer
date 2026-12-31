@@ -9,20 +9,6 @@
   var STATUS = 'pasteshield:status';
   var ADD_SITE = 'pasteshield:add-site';
   var PENDING = 'pendingSite';
-  var TEXT = {
-    other: 'PasteShield works on AI chat pages. Open one to see its status here.',
-    off: 'Masking is off. Turn it on below.',
-    reload: 'Reload this tab to protect it.',
-    needsPro: 'PasteShield is off on this site: check your licence key in the settings.',
-    denied: 'The browser did not give PasteShield access to this site, so nothing changed.',
-    failed: 'The browser could not set PasteShield up on this site. Try again from the settings.'
-  };
-
-  function masked(n) {
-    if (!n) return 'No secrets masked in this tab yet.';
-    return n === 1 ? '1 secret masked in this tab.' : n + ' secrets masked in this tab.';
-  }
-
   /**
    * Where a tab stands: 'other' (not a web page PasteShield can run on), 'built_in', 'custom' (the user's own site
    * with a licence key), 'needs_pro' (own site, no key) or 'open' (a site PasteShield does not cover yet).
@@ -47,10 +33,16 @@
     var ext = env.ext;
     var Settings = env.settings;
     var Sites = env.sites;
+    var t = Settings.t;
     var $ = function (id) { return doc.getElementById(id); };
     var tab = null;
     var site = { kind: 'other' };
     var current = Settings.normalize({});
+
+    Settings.useLanguage(ext);
+    Settings.localize(doc);
+
+    function masked(n) { return n ? Settings.counted('popMasked', n) : t('popMaskedNone'); }
 
     function show(id, on) { $(id).hidden = !on; }
 
@@ -63,16 +55,16 @@
     }
 
     function render(status) {
-      var head = TEXT.other;
+      var head = t('popOther');
       var detail = '';
-      if (site.kind === 'open') head = 'Not protected on ' + site.host + '.';
-      else if (site.kind === 'needs_pro') head = 'Off on ' + site.host + ': your own AI sites need Pro.';
+      if (site.kind === 'open') head = t('popOpen', site.host);
+      else if (site.kind === 'needs_pro') head = t('popOwnNeedsPro', site.host);
       else if (site.kind !== 'other') {
         var covered = !status || status.covered;
-        head = !current.enabled ? TEXT.off : covered ? 'Protected on ' + site.host + '.' : 'Not protected on ' + site.host + '.';
+        head = !current.enabled ? t('popOff') : covered ? t('popOn', site.host) : t('popOpen', site.host);
         // the switch is this popup's own; the tab only says whether its site is covered (#128)
         if (!current.enabled) detail = status ? masked(status.masked) : '';
-        else detail = !status ? TEXT.reload : covered ? masked(status.masked) : TEXT.needsPro;
+        else detail = !status ? t('popReload') : covered ? masked(status.masked) : t('popNeedsPro');
       }
       $('state').textContent = head;
       $('detail').textContent = detail;
@@ -99,11 +91,11 @@
       var granted = ext.permissions.request({ origins: [pattern] });
       show('protect', false);
       return Promise.all([granted, pending.catch(function () { return null; })]).then(function (r) {
-        if (!r[0]) return TEXT.denied;
+        if (!r[0]) return t('popDenied');
         return ext.runtime.sendMessage({ type: ADD_SITE, pattern: pattern }).then(function (reply) {
-          return reply && reply.added ? 'PasteShield now protects ' + origin + '. Reload this tab if it shows no masking.' : TEXT.failed;
+          return reply && reply.added ? t('popAdded', origin) : t('popFailed');
         });
-      }).catch(function () { return TEXT.failed; }).then(function (text) {
+      }).catch(function () { return t('popFailed'); }).then(function (text) {
         say(text);
         return text;
       });
@@ -141,7 +133,7 @@
     return { ready: ready, protect: protect };
   }
 
-  var api = { init: init, classify: classify, masked: masked, TEXT: TEXT, STATUS: STATUS, ADD_SITE: ADD_SITE, PENDING: PENDING };
+  var api = { init: init, classify: classify, STATUS: STATUS, ADD_SITE: ADD_SITE, PENDING: PENDING };
   root.PasteShieldPopup = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

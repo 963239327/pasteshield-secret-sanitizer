@@ -256,3 +256,15 @@ test('release-stores: a store that refuses is reported and the others still go',
     assert.equal(record(root)[c[0]].sent, null, 'case ' + i + ': nothing recorded for the refusing store');
   }
 });
+
+test('release-stores: each language\'s store description keeps the English claims, prices and links (#205)', async function () {
+  var rs = await load();
+  var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
+  var facts = function (text) { return text.match(/https:\/\/\S+|<[A-Z_]+_1>|\b(?:9|19|3)\b|api\.gumroad\.com|^•/gm).sort(); };
+  var english = rs.notesFor(listing, 'chrome-description', VERSION);
+  fs.readdirSync(path.join(ROOT, 'browser-extension', 'src', '_locales')).filter(function (l) { return l !== 'en'; }).forEach(function (locale) {
+    var text = rs.notesFor(listing, 'chrome-description-' + locale, VERSION);
+    assert.deepEqual(facts(text), facts(english), locale);
+    assert.ok(text.length >= 250 && text.length <= 10000, locale + ': Edge takes 250 to 10,000 characters');
+  });
+});

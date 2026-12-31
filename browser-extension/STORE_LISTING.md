@@ -75,7 +75,7 @@ Contact: open an issue at https://github.com/963239327/pasteshield-secret-saniti
   through the Update API (`npm run release:stores`). Developer Tools (Edge has no privacy category; checked 2026-12-22, #107), public in all
   markets, homepage `…/extensions/pasteshield/?ref=edge`, logo `store/edge-logo-300x300.png`, small tile as PNG.
   Search terms: secret, mask, redact, chatgpt, ai chat, privacy. Edge offers listing languages only from the package,
-  so the manifest keeps `default_locale` (the pack audit enforces it).
+  so each language is a folder in `src/_locales` (en, zh_CN, ja, de since #205; the pack audit enforces them).
 - Both: support https://github.com/963239327/pasteshield-secret-sanitizer/issues, the same privacy policy page as AMO, data
   disclosure "authentication information" (the licence key) only, no remote code.
 
@@ -109,6 +109,83 @@ Masking of the built-in secret types and of up to 3 names is free. PasteShield P
 
 Open source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
 <!-- /chrome-description -->
+
+The same text for the zh_CN, ja and de listings on Chrome and Edge (#205): same claims and prices, written around the words people
+search for (脱敏 / 打码, マスキング, schwärzen / maskieren). Names and summaries come from `src/_locales`; the pack audit checks their
+limits. Change every language when the English text changes. Edge refuses a package until each language it declares has a
+description and a logo; Chrome shows the English text in a language until its own description is saved.
+
+<!-- chrome-description-zh_CN -->
+把代码、日志或 .env 文件粘贴到 AI 聊天时，PasteShield 会自动脱敏：API 密钥、访问令牌、密码、数据库连接地址、私钥，以及邮箱地址、银行卡号等个人信息都会先打码，网站收到的只是 <OPENAI_KEY_1> 这样的占位符。
+
+工作方式
+• 支持最常用的 AI 聊天网站。
+• 小提示会说明打码了什么；确实需要分享原值时，点一下“粘贴原文”即可。
+• 手动键入了密钥？按 Enter 键或点发送按钮时，PasteShield 会在消息发出之前打码。
+• 回复中出现占位符时，真实值以绿色显示，仅限你的屏幕。页面本身保留的仍是占位符。
+• 复制回复或代码块，剪贴板里得到的是真实值，可直接用在编辑器中。
+• 拖放或附加 .env、日志或配置文件，聊天收到的是带占位符的副本。
+• 占位符列表只保存在标签页的内存中，关闭标签页后即清除。
+• 个人信息同样打码：邮箱地址、银行卡号、IBAN 和美国社会安全号码。
+• 你指定的名称：客户、同事、项目。在设置中列出（免费 3 个），每个都会变成 <NAME_1> 这样的占位符。
+• 可选项：同时打码内网 IP 地址、电话号码和看似随机的令牌。
+
+隐私
+没有分析统计，没有遥测，没有远程代码。PasteShield 不会把你的文字传出你的设备。唯一的网络请求是下面所说的可选许可证验证。
+
+付费功能（可选）
+内置敏感信息类型的打码以及最多 3 个名称的打码免费。PasteShield Pro（9 美元，一次性付费）或 CraftLeaf All-Access 通行证（19 美元，一次性付费，在 Gumroad 上销售）可添加任意数量的名称、你的公司域名、你自己的自定义规则（例如工单编号或客户密钥），以及你自己的 AI 聊天网站（公司 AI 门户或自行托管的聊天）：在设置中添加网站后，浏览器只会询问是否授权访问该网站。在扩展的设置中输入许可证密钥；密钥只会为了验证而发送给 Gumroad（api.gumroad.com）。域名和自定义规则与 PasteShield VS Code 扩展中的相同。
+
+开源（MIT）：https://github.com/963239327/pasteshield-secret-sanitizer
+<!-- /chrome-description-zh_CN -->
+
+<!-- chrome-description-ja -->
+コード、ログ、.env ファイルを AI チャットに貼り付けると、PasteShield が API キー、アクセストークン、パスワード、データベース URL、秘密鍵、さらにメールアドレスやカード番号などの個人情報を自動でマスキングします。サイトに渡るのは <OPENAI_KEY_1> のようなプレースホルダーだけです。
+
+仕組み
+• 主要な AI チャットサイトで動作します。
+• 小さな通知でマスキングした内容を知らせます。本当に値を共有したいときは「元のまま貼り付け」をワンクリックするだけです。
+• キーを手で入力した場合も、Enter キーを押すか送信ボタンをクリックしたときに、メッセージが送信される前にマスキングします。
+• 返信にプレースホルダーが含まれると、実際の値を緑色で表示します。見えるのはあなたの画面だけで、ページ自体にはプレースホルダーが残ります。
+• 返信やコードブロックをコピーすると、クリップボードには実際の値が入り、そのままエディターで使えます。
+• .env、ログ、設定ファイルをドロップまたは添付すると、チャットにはプレースホルダー入りのコピーが渡ります。
+• プレースホルダーの一覧はタブのメモリにだけ保存され、タブを閉じると消えます。
+• 個人情報もマスキングします：メールアドレス、カード番号、IBAN、米国の社会保障番号。
+• 指定した名前：顧客、同僚、プロジェクト。設定に登録すると（無料で 3 件まで）、それぞれ <NAME_1> のようなプレースホルダーになります。
+• オプション：プライベート IP アドレス、電話番号、ランダムに見えるトークンもマスキングできます。
+
+プライバシー
+アクセス解析、テレメトリー、リモートコードはありません。PasteShield があなたのテキストをデバイスの外に送ることはありません。ネットワーク通信は、下記の任意のライセンス確認だけです。
+
+有料機能（任意）
+標準で対応する種類の機密情報と、3 件までの名前のマスキングは無料です。PasteShield Pro（9 米ドル、買い切り）または CraftLeaf All-Access パス（19 米ドル、買い切り、Gumroad で販売）では、件数無制限の名前、会社のドメイン、独自のカスタムパターン（チケット番号や顧客キーなど）、自分の AI チャットサイト（社内の AI ポータルや自分でホストするチャット）を追加できます。設定でサイトを追加すると、ブラウザがそのサイトだけへのアクセス許可を求めます。ライセンスキーは拡張機能の設定に入力します。キーは確認のためだけに Gumroad（api.gumroad.com）へ送信されます。ドメインとパターンのルールは PasteShield の VS Code 拡張機能と同じです。
+
+オープンソース（MIT）：https://github.com/963239327/pasteshield-secret-sanitizer
+<!-- /chrome-description-ja -->
+
+<!-- chrome-description-de -->
+Fügen Sie Code, Logs oder eine .env-Datei in einen KI-Chat ein, und PasteShield schwärzt API-Keys, Zugriffstokens, Passwörter, Datenbank-URLs, private Schlüssel und personenbezogene Daten wie E-Mail-Adressen und Kartennummern: Die Website erhält stattdessen Platzhalter wie <OPENAI_KEY_1>.
+
+So funktioniert es
+• Arbeitet auf den beliebtesten KI-Chat-Websites.
+• Ein kleiner Hinweis nennt, was maskiert wurde, und bietet „Original einfügen“ mit einem Klick an, wenn Sie einen Wert wirklich teilen möchten.
+• Einen Schlüssel von Hand getippt? PasteShield maskiert ihn, wenn Sie die Eingabetaste drücken oder auf Senden klicken, bevor die Nachricht hinausgeht.
+• Nennt eine Antwort einen Platzhalter, erscheint der echte Wert in Grün, nur auf Ihrem Bildschirm. Die Seite selbst behält den Platzhalter.
+• Kopieren Sie eine Antwort oder einen Codeblock, enthält Ihre Zwischenablage die echten Werte, bereit für Ihren Editor.
+• Ziehen Sie eine .env, ein Log oder eine Konfigurationsdatei hinein oder hängen Sie sie an, und der Chat erhält eine Kopie mit Platzhaltern.
+• Die Liste der Platzhalter liegt im Speicher des Tabs und ist weg, wenn Sie ihn schließen.
+• Auch personenbezogene Daten werden maskiert: E-Mail-Adressen, Kartennummern, IBANs und US-Sozialversicherungsnummern.
+• Namen Ihrer Wahl: Kunden, Kollegen, Projekte. Tragen Sie sie in den Einstellungen ein (3 kostenlos), und jeder wird zu einem Platzhalter wie <NAME_1>.
+• Optionen: auch private IP-Adressen, Telefonnummern und zufällig aussehende Tokens maskieren.
+
+Datenschutz
+Keine Analyse, keine Telemetrie, kein nachgeladener Code. Durch PasteShield verlässt Ihr Text nie Ihr Gerät. Der einzige Netzwerkaufruf ist die optionale Lizenzprüfung, siehe unten.
+
+Kostenpflichtige Funktionen (optional)
+Das Maskieren der eingebauten Arten vertraulicher Werte und von bis zu 3 Namen ist kostenlos. PasteShield Pro (9 US-Dollar, einmalig) oder der CraftLeaf All-Access-Pass (19 US-Dollar, einmalig, verkauft über Gumroad) ergänzt beliebig viele Namen, Ihre Firmendomains, eigene Muster (zum Beispiel Ticketnummern oder Kundenschlüssel) und eigene KI-Chat-Websites (ein KI-Portal der Firma oder ein selbst gehosteter Chat): Sie fügen eine Website in den Einstellungen hinzu, und der Browser fragt nur nach dem Zugriff auf diese eine. Geben Sie den Lizenzschlüssel in den Einstellungen der Erweiterung ein; er wird nur zur Prüfung an Gumroad (api.gumroad.com) gesendet. Die Regeln für Domains und Muster sind dieselben wie in der PasteShield-Erweiterung für VS Code.
+
+Open Source (MIT): https://github.com/963239327/pasteshield-secret-sanitizer
+<!-- /chrome-description-de -->
 
 <!-- cws-edge-single-purpose -->
 Masks secrets (API keys, access tokens, passwords, database URLs, private keys) and personal data (email addresses, card numbers, names the user lists) in text the user pastes into an AI chat page, and shows the real values in that page's replies on the user's screen only.

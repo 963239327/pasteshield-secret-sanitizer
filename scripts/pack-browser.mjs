@@ -25,8 +25,6 @@ export const TARGETS = ['chromium', 'firefox'];
 export const PAGE_WORLD_JS = 'page-clipboard.js';
 // Store reviewers read a list of brands as keyword spam (L-0100): one, in the name, is the search phrase (#107)
 const BRANDS_RE = /\b(?:ChatGPT|OpenAI|Claude|Anthropic|Gemini|Google|Copilot|Cursor)\b/gi;
-// AMO caps names at 45 characters, so Firefox keeps the short name (#107)
-export const FIREFOX_NAME = 'PasteShield: Mask API Keys & PII in AI Chats';
 const FORBIDDEN_JS = [
   [/\.innerHTML\b/, 'innerHTML'],
   [/\.outerHTML\s*=/, 'outerHTML assignment'],
@@ -42,7 +40,8 @@ export function manifestFor(base, target, version) {
   const m = JSON.parse(JSON.stringify(base));
   m.version = version;
   if (target === 'firefox') {
-    m.name = FIREFOX_NAME;
+    // AMO caps names at 45 characters, so Firefox keeps a short name (#107)
+    m.name = '__MSG_extNameFirefox__';
     // Firefox reads managed storage from policies.json and has no managed_schema key (#109)
     delete m.storage;
     m.background = { scripts: [SITES_JS, 'background.js'] };
@@ -72,17 +71,56 @@ export function referencedFiles(m) {
   return [...refs];
 }
 
+const LOCALE_FILE_RE = /^_locales\/([^/]+)\/messages\.json$/;
+
+/** Each packaged language's messages (#205): Map of locale to { key: text }. */
+export function localeTexts(files) {
+  const out = new Map();
+  for (const [name, data] of files) {
+    const locale = LOCALE_FILE_RE.exec(name);
+    if (locale) out.set(locale[1], Object.fromEntries(Object.entries(JSON.parse(data.toString('utf8'))).map(([k, v]) => [k, v.message])));
+  }
+  return out;
+}
+
+/** A manifest string as a store shows it: `__MSG_key__` read from `texts`. */
+export const resolveText = (value, texts) => value.replace(/__MSG_(\w+)__/g, (_all, key) => texts[key] || '');
+
+const marks = (text) => String(text.match(/\{\d\}/g)?.sort() || '');
+
+/** What each language lacks against the default one, and the store limits its name and description must keep (#205). */
+export function localeProblems(m, target, files) {
+  const problems = [];
+  const all = localeTexts(files);
+  const base = all.get(m.default_locale) || {};
+  const nameMax = target === 'firefox' ? 45 : 75;
+  for (const [locale, texts] of all.size ? all : [['manifest', {}]]) {
+    const fail = (msg) => problems.push(`${target}: ${locale}: ${msg}`);
+    for (const key of Object.keys(base)) if (!texts[key]) fail(`message ${key} is missing`);
+    for (const [key, text] of Object.entries(texts)) {
+      if (!(key in base)) fail(`message ${key} is not in ${m.default_locale}`);
+      else if (marks(text) !== marks(base[key])) fail(`message ${key} has the values ${marks(text) || 'none'}, not ${marks(base[key]) || 'none'}`);
+      // one undefined $name$ stops Chrome from loading the extension; values are written {1}
+      if (text.includes('$')) fail(`message ${key} holds a $`);
+    }
+    const name = resolveText(m.name, texts);
+    const description = resolveText(m.description, texts);
+    if (!name || !description) fail('name or description is empty');
+    if (name.length > nameMax) fail(`name is ${name.length} characters (max ${nameMax})`);
+    if (description.length > 132) fail(`description is ${description.length} characters (max 132)`);
+    const brands = (name + ' ' + description).match(BRANDS_RE) || [];
+    if (brands.length > 1) fail(`name and description name ${brands.length} brands (max 1, store keyword-spam rule)`);
+  }
+  return problems;
+}
+
 /** Problems that stop a release; `files` maps package paths to their contents. */
 export function audit(m, target, files, version) {
   const problems = [];
   const fail = (msg) => problems.push(`${target}: ${msg}`);
   if (m.manifest_version !== 3) fail('manifest_version must be 3');
   if (m.version !== version) fail(`version ${m.version} differs from package.json ${version}`);
-  const nameMax = target === 'firefox' ? 45 : 75;
-  if (m.name.length > nameMax) fail(`name is ${m.name.length} characters (max ${nameMax})`);
-  if (m.description.length > 132) fail(`description is ${m.description.length} characters (max 132)`);
-  const brands = (m.name + ' ' + m.description).match(BRANDS_RE) || [];
-  if (brands.length > 1) fail(`name and description name ${brands.length} brands (max 1, store keyword-spam rule)`);
+  problems.push(...localeProblems(m, target, files));
   const json = JSON.stringify(m);
   if (/<all_urls>|\*:\/\/\*\//.test(json)) fail('broad host access');
   for (const p of m.permissions || []) if (!PERMISSIONS.includes(p)) fail(`unexpected permission ${p}`);

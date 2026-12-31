@@ -1,0 +1,392 @@
+{
+  "extName": {
+    "message": "PasteShield: API-Keys & Daten in ChatGPT & KI-Chats schwärzen, maskieren"
+  },
+  "extNameFirefox": {
+    "message": "PasteShield: API-Keys in KI-Chats schwärzen"
+  },
+  "extDescription": {
+    "message": "Schwärzt API-Keys, Passwörter und Daten wie E-Mails und Kartennummern beim Einfügen in KI-Chats; echte Werte sehen nur Sie."
+  },
+  "htmlLang": {
+    "message": "de"
+  },
+  "pastedAsIs": {
+    "message": "PasteShield hat den Text unverändert eingefügt."
+  },
+  "rulesUnchecked": {
+    "message": "Ihre eigenen Regeln sind aus: PasteShield konnte die Lizenz nicht prüfen und versucht es beim nächsten Einfügen erneut."
+  },
+  "rulesNeedPro": {
+    "message": "Ihre eigenen Regeln gelten mit Pro."
+  },
+  "maskedOne": {
+    "message": "PasteShield hat {1} vertraulichen Wert maskiert ({2})."
+  },
+  "masked": {
+    "message": "PasteShield hat {1} vertrauliche Werte maskiert ({2})."
+  },
+  "aiSeesPlaceholders": {
+    "message": "Die KI sieht nur Platzhalter; Antworten zeigen die echten Werte nur auf diesem Bildschirm."
+  },
+  "maskedSendOne": {
+    "message": "PasteShield hat vor dem Senden {1} vertraulichen Wert maskiert ({2})."
+  },
+  "maskedSend": {
+    "message": "PasteShield hat vor dem Senden {1} vertrauliche Werte maskiert ({2})."
+  },
+  "sendAgainEnter": {
+    "message": "Drücken Sie erneut die Eingabetaste, um den maskierten Text zu senden."
+  },
+  "sendAgainClick": {
+    "message": "Klicken Sie erneut auf Senden, um den maskierten Text zu senden."
+  },
+  "originalBackEnter": {
+    "message": "Ihr Originaltext ist zurück. Mit der Eingabetaste senden Sie ihn unverändert, samt vertraulicher Werte."
+  },
+  "originalBackClick": {
+    "message": "Ihr Originaltext ist zurück. Mit Klick auf Senden senden Sie ihn unverändert, samt vertraulicher Werte."
+  },
+  "siteNeedsPro": {
+    "message": "PasteShield ist auf dieser Website aus: Eigene KI-Websites benötigen PasteShield Pro. Prüfen Sie den Lizenzschlüssel in den PasteShield-Einstellungen."
+  },
+  "copiedOne": {
+    "message": "Mit {1} echten Wert kopiert (PasteShield, nur auf diesem Gerät)."
+  },
+  "copied": {
+    "message": "Mit {1} echten Werten kopiert (PasteShield, nur auf diesem Gerät)."
+  },
+  "maskedFilesOne": {
+    "message": "PasteShield hat {1} vertraulichen Wert in {2} maskiert."
+  },
+  "maskedFiles": {
+    "message": "PasteShield hat {1} vertrauliche Werte in {2} maskiert."
+  },
+  "aiGetsCopy": {
+    "message": "Die KI erhält eine Kopie mit Platzhaltern; Antworten zeigen die echten Werte nur auf diesem Bildschirm."
+  },
+  "pasteStopped": {
+    "message": "PasteShield hat das Einfügen von {1} gestoppt: Dieser Browser kann keine geprüfte Kopie einer Datei einfügen."
+  },
+  "dropInstead": {
+    "message": "Ziehen Sie die Datei hinein oder hängen Sie sie an, dann erhält die KI eine Kopie mit Platzhaltern."
+  },
+  "heldBack": {
+    "message": "PasteShield hat {1} zurückgehalten: Textdateien über 5 MB sind zu groß für die Prüfung."
+  },
+  "heldChoiceOne": {
+    "message": "„{1}“ sendet sie unverändert; oder hängen Sie einen kleineren Teil an{2}"
+  },
+  "heldChoice": {
+    "message": "„{1}“ sendet sie unverändert; oder hängen Sie einen kleineren Teil an{2}"
+  },
+  "heldEnd": {
+    "message": "."
+  },
+  "heldOthersOne": {
+    "message": "; die übrigen Dateien gehen mit {1} maskierten Wert mit."
+  },
+  "heldOthers": {
+    "message": "; die übrigen Dateien gehen mit {1} maskierten Werten mit."
+  },
+  "rate": {
+    "message": "Hilft Ihnen PasteShield? Jetzt bewerten"
+  },
+  "pasteOriginal": {
+    "message": "Original einfügen"
+  },
+  "dismiss": {
+    "message": "Schließen"
+  },
+  "keepOriginal": {
+    "message": "Original behalten"
+  },
+  "dropOriginal": {
+    "message": "Original ablegen"
+  },
+  "attachOriginal": {
+    "message": "Original anhängen"
+  },
+  "attachUnchecked": {
+    "message": "Ungeprüft anhängen"
+  },
+  "shownHere": {
+    "message": "{1} (von PasteShield nur auf diesem Gerät angezeigt)"
+  },
+  "setByOrg": {
+    "message": "Von Ihrer Organisation festgelegt"
+  },
+  "maskOnPaste": {
+    "message": "Vertrauliche Werte beim Einfügen in einen KI-Chat maskieren"
+  },
+  "popOther": {
+    "message": "PasteShield arbeitet auf KI-Chat-Seiten. Öffnen Sie eine, um hier den Status zu sehen."
+  },
+  "popOff": {
+    "message": "Die Maskierung ist aus. Schalten Sie sie unten ein."
+  },
+  "popReload": {
+    "message": "Laden Sie diesen Tab neu, um ihn zu schützen."
+  },
+  "popNeedsPro": {
+    "message": "PasteShield ist auf dieser Website aus: Prüfen Sie den Lizenzschlüssel in den Einstellungen."
+  },
+  "popDenied": {
+    "message": "Der Browser hat PasteShield keinen Zugriff auf diese Website gegeben; es wurde nichts geändert."
+  },
+  "popFailed": {
+    "message": "Der Browser konnte PasteShield auf dieser Website nicht einrichten. Versuchen Sie es in den Einstellungen erneut."
+  },
+  "popMaskedNone": {
+    "message": "In diesem Tab wurde noch nichts maskiert."
+  },
+  "popMaskedOne": {
+    "message": "{1} vertraulicher Wert in diesem Tab maskiert."
+  },
+  "popMasked": {
+    "message": "{1} vertrauliche Werte in diesem Tab maskiert."
+  },
+  "popOpen": {
+    "message": "Nicht geschützt auf {1}."
+  },
+  "popOwnNeedsPro": {
+    "message": "Aus auf {1}: Eigene KI-Websites benötigen Pro."
+  },
+  "popOn": {
+    "message": "Geschützt auf {1}."
+  },
+  "popAdded": {
+    "message": "PasteShield schützt jetzt {1}. Laden Sie diesen Tab neu, falls nichts maskiert wird."
+  },
+  "popProtect": {
+    "message": "Diese Website schützen"
+  },
+  "popPro": {
+    "message": "Eigene KI-Websites zu schützen ist eine Pro-Funktion. {1} {2}"
+  },
+  "getPro": {
+    "message": "Pro kaufen"
+  },
+  "haveKey": {
+    "message": "Ich habe einen Schlüssel"
+  },
+  "settings": {
+    "message": "Einstellungen"
+  },
+  "optTitle": {
+    "message": "PasteShield-Einstellungen"
+  },
+  "optManaged": {
+    "message": "Ihre Organisation verwaltet einige dieser Einstellungen. Sie sind mit {1} markiert und lassen sich hier nicht ändern."
+  },
+  "howTitle": {
+    "message": "So funktioniert es"
+  },
+  "tryIntro": {
+    "message": "Probieren Sie es erst mit erfundenen Werten: Kopieren Sie eine Beispieldatei {1} und fügen Sie sie in einen KI-Chat ein."
+  },
+  "copySample": {
+    "message": "Beispiel-.env kopieren"
+  },
+  "sampleLabel": {
+    "message": "Beispiel-.env mit erfundenen Werten"
+  },
+  "sampleChats": {
+    "message": "KI-Chats, die PasteShield schützt"
+  },
+  "sampleComment": {
+    "message": "PasteShield-Beispiel: Alle Werte unten sind erfunden. In einen KI-Chat einfügen und die KI bitten, sie zu wiederholen."
+  },
+  "sampleCopied": {
+    "message": "4 erfundene Werte kopiert. Fügen Sie sie in ChatGPT, Claude oder einen der Chats unten ein und bitten Sie die KI, sie zu wiederholen."
+  },
+  "sampleManual": {
+    "message": "Ihr Browser hat das Kopieren nicht erlaubt, daher ist das Beispiel unten markiert. Drücken Sie ⌘C oder Strg+C, fügen Sie es in ChatGPT, Claude oder einen der Chats unten ein und bitten Sie die KI, es zu wiederholen."
+  },
+  "howPaste": {
+    "message": "Fügen Sie Code, Logs oder den Inhalt einer {1}-Datei wie gewohnt in einen unterstützten KI-Chat ein, oder ziehen, hängen oder fügen Sie die Datei ein. Textdateien bis 5 MB werden maskiert, auch {2}, {3} und andere Dateien ohne Endung; Bilder und PDFs gehen unverändert mit, und eine größere Textdatei wartet, bis Sie {4} wählen."
+  },
+  "howPlaceholders": {
+    "message": "Vertrauliche Werte werden zu Platzhaltern wie {1}, bevor die Website sie sieht. Ein Hinweis nennt, was maskiert wurde, und bietet {2} an."
+  },
+  "howReplies": {
+    "message": "Nennt eine Antwort einen Platzhalter, zeigt dieser Tab den echten Wert in Grün, nur auf Ihrem Bildschirm. Auch beim Kopieren der Antwort oder über ihre Kopieren-Schaltfläche erhalten Sie die echten Werte. Platzhalter bleiben im Speicher dieses Tabs und werden beim Schließen vergessen."
+  },
+  "howEditors": {
+    "message": "Nutzen Sie KI auch im Editor? Dieselbe Maskierung gibt es für VS Code, Cursor und Windsurf: {1} · {2}"
+  },
+  "howPrivacy": {
+    "message": "Es wird nichts gesendet, außer der optionalen Pro-Lizenzprüfung an Gumroad. {1}"
+  },
+  "privacyPolicy": {
+    "message": "Datenschutzerklärung"
+  },
+  "maskingTitle": {
+    "message": "Maskierung"
+  },
+  "optReveal": {
+    "message": "Echte Werte in Antworten auf diesem Bildschirm anzeigen"
+  },
+  "optRestore": {
+    "message": "Echte Werte kopieren, wenn ich eine Antwort oder über ihre Kopieren-Schaltfläche kopiere"
+  },
+  "optTyped": {
+    "message": "Getippten Text beim Senden prüfen und vertrauliche Werte zuerst maskieren"
+  },
+  "optFiles": {
+    "message": "Abgelegten Text sowie abgelegte, angehängte oder eingefügte Textdateien maskieren"
+  },
+  "optEmails": {
+    "message": "Auch E-Mail-Adressen maskieren"
+  },
+  "optPersonal": {
+    "message": "Auch Kartennummern, IBANs und US-Sozialversicherungsnummern maskieren"
+  },
+  "optPhones": {
+    "message": "Auch Telefonnummern maskieren"
+  },
+  "optIps": {
+    "message": "Auch private IP-Adressen maskieren"
+  },
+  "optEntropy": {
+    "message": "Auch zufällig aussehende Tokens maskieren (Entropieprüfung)"
+  },
+  "saved": {
+    "message": "Gespeichert."
+  },
+  "namesTitle": {
+    "message": "Namen und Wörter"
+  },
+  "namesIntro": {
+    "message": "Namen von Kunden, Kollegen und Projekten, die keine KI sehen soll. Jeder wird zu einem Platzhalter wie {1}, als ganzes Wort und unabhängig von Groß- und Kleinschreibung erkannt; Antworten zeigen den echten Namen nur auf diesem Bildschirm. Bis zu 3 kostenlos, mit Pro beliebig viele."
+  },
+  "namesLabel": {
+    "message": "Zu maskierende Namen und Wörter, einer pro Zeile, zum Beispiel {1}"
+  },
+  "namesLimit": {
+    "message": "Ohne Pro werden nur Ihre ersten {1} Namen maskiert; Pro maskiert alle {2}."
+  },
+  "getPasteShieldPro": {
+    "message": "PasteShield Pro kaufen"
+  },
+  "proTitle": {
+    "message": "Pro-Regeln"
+  },
+  "proIntro": {
+    "message": "Mit einer Lizenz für PasteShield Pro oder CraftLeaf All-Access werden auch Ihre Firmendomains und eigenen Muster maskiert, nach denselben Regeln wie in der VS Code-Erweiterung."
+  },
+  "proDomains": {
+    "message": "Firmendomains, eine pro Zeile"
+  },
+  "proPatterns": {
+    "message": "Eigene Muster, eines pro Zeile, als {1}"
+  },
+  "proPatternForm": {
+    "message": "LABEL::regulärer Ausdruck"
+  },
+  "proKey": {
+    "message": "Gumroad-Lizenzschlüssel"
+  },
+  "activate": {
+    "message": "Aktivieren"
+  },
+  "removeKey": {
+    "message": "Schlüssel entfernen"
+  },
+  "keyEmpty": {
+    "message": "Fügen Sie zuerst Ihren Lizenzschlüssel ein."
+  },
+  "keyInvalid": {
+    "message": "Gumroad kennt diesen Schlüssel nicht für PasteShield Pro oder CraftLeaf All-Access. Prüfen Sie, ob Sie ihn vollständig kopiert haben."
+  },
+  "keyRefunded": {
+    "message": "Dieser Kauf wurde erstattet oder beanstandet, daher schaltet der Schlüssel Pro nicht mehr frei."
+  },
+  "keyNetwork": {
+    "message": "api.gumroad.com ist nicht erreichbar. Möglicherweise blockiert es ein Firmennetz. Ihr Schlüssel bleibt erhalten; versuchen Sie es später erneut. Die kostenlose Maskierung funktioniert weiter."
+  },
+  "keyNoConsent": {
+    "message": "Pro benötigt Ihre Erlaubnis, den Lizenzschlüssel zur Prüfung an Gumroad zu senden."
+  },
+  "keyChecking": {
+    "message": "Schlüssel wird bei Gumroad geprüft…"
+  },
+  "keyActive": {
+    "message": "PasteShield Pro ist aktiv: Pro-Regeln gelten in jedem offenen KI-Chat-Tab."
+  },
+  "keyActiveAll": {
+    "message": "CraftLeaf All-Access ist aktiv: Pro-Regeln gelten in jedem offenen KI-Chat-Tab."
+  },
+  "keyRemoved": {
+    "message": "Lizenzschlüssel entfernt."
+  },
+  "keyByOrg": {
+    "message": "Ihre Organisation hat den Lizenzschlüssel festgelegt: Pro-Regeln gelten in jedem KI-Chat-Tab."
+  },
+  "keySaved": {
+    "message": "Ein Lizenzschlüssel ist gespeichert. Klicken Sie auf „Aktivieren“, um ihn erneut zu prüfen."
+  },
+  "sitesTitle": {
+    "message": "Ihre KI-Websites (Pro)"
+  },
+  "sitesIntro": {
+    "message": "Mit Pro arbeitet PasteShield auch in KI-Chats, die es noch nicht kennt, etwa im KI-Portal Ihrer Firma oder in einem selbst gehosteten Chat. Ihr Browser fragt einmal pro hinzugefügter Website nach dem Zugriff; keine andere Website erhält Zugriff. Aktivieren Sie zuerst oben Ihren Lizenzschlüssel."
+  },
+  "sitesAddress": {
+    "message": "Adresse einer KI-Chat-Website, zum Beispiel https://ai.example.com"
+  },
+  "sitesAdd": {
+    "message": "Website hinzufügen"
+  },
+  "sitesList": {
+    "message": "Ihre KI-Websites"
+  },
+  "sitesGetPro": {
+    "message": "PasteShield Pro für eigene KI-Websites kaufen"
+  },
+  "siteOff": {
+    "message": "aus: kein Zugriff oder keine Pro-Lizenz"
+  },
+  "siteRemove": {
+    "message": "Entfernen"
+  },
+  "siteRemoveLabel": {
+    "message": "{1} entfernen"
+  },
+  "siteAdding": {
+    "message": "{1} wird hinzugefügt…"
+  },
+  "siteAdded": {
+    "message": "PasteShield schützt jetzt {1}. Laden Sie die offenen Tabs dieser Website neu."
+  },
+  "siteRemoved": {
+    "message": "{1} wurde entfernt."
+  },
+  "siteEmpty": {
+    "message": "Geben Sie zuerst die Adresse der KI-Chat-Website ein."
+  },
+  "siteInvalid": {
+    "message": "Diese Adresse kann PasteShield nicht schützen. Verwenden Sie die Adresse aus der Adressleiste, etwa https://ai.example.com."
+  },
+  "siteBuiltIn": {
+    "message": "PasteShield schützt diese Website bereits."
+  },
+  "siteDuplicate": {
+    "message": "Diese Website steht bereits in Ihrer Liste."
+  },
+  "siteNoPro": {
+    "message": "Eigene KI-Websites benötigen PasteShield Pro oder CraftLeaf All-Access. Aktivieren Sie zuerst oben Ihren Lizenzschlüssel."
+  },
+  "siteDenied": {
+    "message": "Der Browser hat PasteShield keinen Zugriff auf diese Website gegeben; es wurde nichts hinzugefügt."
+  },
+  "siteFailed": {
+    "message": "Der Browser konnte PasteShield auf dieser Website nicht einrichten. Entfernen Sie sie und fügen Sie sie erneut hinzu."
+  },
+  "tabsProtected": {
+    "message": "Ihre offenen KI-Chat-Tabs sind jetzt geschützt."
+  },
+  "tabsFailed": {
+    "message": "Laden Sie KI-Chat-Tabs neu, die vor der Installation von PasteShield offen waren."
+  }
+}

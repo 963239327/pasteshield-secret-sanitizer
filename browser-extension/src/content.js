@@ -145,6 +145,7 @@
     var ext = env.ext;
     var timers = win;
     var vault = core.createVault({ firstNumber: env.firstNumber || randomFirstNumber() });
+    Settings.useLanguage(ext);
     var settings = Settings.normalize({});
     var ownEvents = new WeakSet();
     // masked copy -> its original's webkitRelativePath, which the File constructor cannot set (#149)
@@ -188,6 +189,7 @@
       var panel = doc.createElement('div');
       panel.className = 'panel';
       panel.hidden = true;
+      panel.lang = Settings.t('htmlLang');
       var status = doc.createElement('div');
       status.setAttribute('role', 'status');
       var rate = doc.createElement('a');
@@ -195,16 +197,16 @@
       rate.hidden = true;
       rate.target = '_blank';
       rate.rel = 'noopener noreferrer';
-      rate.textContent = 'Is PasteShield helping? Rate it';
+      rate.textContent = Settings.t('rate');
       var row = doc.createElement('div');
       row.className = 'row';
       var original = doc.createElement('button');
       original.type = 'button';
       original.className = 'primary';
-      original.textContent = 'Paste original';
+      original.textContent = Settings.t('pasteOriginal');
       var dismiss = doc.createElement('button');
       dismiss.type = 'button';
-      dismiss.textContent = 'Dismiss';
+      dismiss.textContent = Settings.t('dismiss');
       row.appendChild(original);
       row.appendChild(dismiss);
       panel.appendChild(status);
@@ -233,7 +235,7 @@
       if (!notice.host.isConnected) doc.documentElement.appendChild(notice.host);
       noticeTarget = target;
       restoreAction = restore || pasteOriginal;
-      notice.original.textContent = label || 'Paste original';
+      notice.original.textContent = label || Settings.t('pasteOriginal');
       // an administrator may require that secrets always go masked (#109)
       notice.original.hidden = !restore || !settings.allowPasteOriginal;
       notice.rate.hidden = true;
@@ -460,7 +462,7 @@
       showMasked(Settings.describeSendMasking(result, how), composer, function () {
         pasteOriginal();
         showNotice(Settings.describeSendOriginal(how), composer, null);
-      }, 'Keep original');
+      }, Settings.t('keepOriginal'));
     }
 
     function onKeyDown(event) {
@@ -617,7 +619,7 @@
           showNotice(Settings.describeTooLarge(held.map(fileName), masked ? masked.total : 0), target, function () {
             hideNotice();
             attach(out);
-          }, 'Attach unchecked');
+          }, Settings.t('attachUnchecked'));
           return true;
         });
       });
@@ -658,7 +660,7 @@
       data.setData('text/plain', result.sanitizedText);
       if (!redispatchDrop(event.target, data, { x: event.clientX, y: event.clientY })) typeInto(target, result.sanitizedText);
       lastPaste = { target: target, placeholders: result.placeholdersUsed.slice() };
-      showMasked(Settings.describeMasking(result, {}), target, pasteOriginal, 'Drop original');
+      showMasked(Settings.describeMasking(result, {}), target, pasteOriginal, Settings.t('dropOriginal'));
       return null;
     }
 
@@ -680,7 +682,7 @@
         showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
           hideNotice();
           redispatchDrop(target, transferOf(files), point);
-        }, 'Attach original');
+        }, Settings.t('attachOriginal'));
         return true;
       });
     }
@@ -702,7 +704,7 @@
         showMasked(Settings.describeFiles(masked.total, masked.names), target, function () {
           hideNotice();
           redispatchPaste(target, files, text);
-        }, 'Attach original');
+        }, Settings.t('attachOriginal'));
         return true;
       }).then(null, function () { return blockedPaste(target, files); });
     }
@@ -770,7 +772,7 @@
           hideNotice();
           setInputFiles(input, files);
           fireFileEvents(input);
-        }, 'Attach original');
+        }, Settings.t('attachOriginal'));
         return true;
       });
     }
@@ -912,7 +914,7 @@
       box.className = 'v';
       box.hidden = true;
       box.textContent = vault.restore(token).restoredText;
-      box.title = token + ' (shown by PasteShield on this device only)';
+      box.title = Settings.t('shownHere', token);
       box.style.fontFamily = css.fontFamily;
       box.style.fontSize = css.fontSize;
       box.style.fontWeight = css.fontWeight;

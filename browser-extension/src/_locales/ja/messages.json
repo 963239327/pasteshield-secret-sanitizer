@@ -1,0 +1,392 @@
+{
+  "extName": {
+    "message": "PasteShield：ChatGPT・AIチャットのAPIキー・機密情報・個人情報をマスキング"
+  },
+  "extNameFirefox": {
+    "message": "PasteShield：AIチャットのAPIキー・個人情報をマスキング"
+  },
+  "extDescription": {
+    "message": "AIチャットに貼り付けるとき、APIキー、パスワード、メールアドレスやカード番号などの個人情報を自動でマスキング。実際の値はあなたの画面にだけ表示されます。"
+  },
+  "htmlLang": {
+    "message": "ja"
+  },
+  "pastedAsIs": {
+    "message": "PasteShield はそのまま貼り付けました。"
+  },
+  "rulesUnchecked": {
+    "message": "カスタムルールは無効です。ライセンスを確認できなかったため、次の貼り付け時に再試行します。"
+  },
+  "rulesNeedPro": {
+    "message": "カスタムルールは Pro で有効になります。"
+  },
+  "maskedOne": {
+    "message": "PasteShield が機密情報を {1} 件マスキングしました（{2}）。"
+  },
+  "masked": {
+    "message": "PasteShield が機密情報を {1} 件マスキングしました（{2}）。"
+  },
+  "aiSeesPlaceholders": {
+    "message": "AI に見えるのはプレースホルダーだけです。返信内の実際の値はこの画面にだけ表示されます。"
+  },
+  "maskedSendOne": {
+    "message": "送信前に PasteShield が機密情報を {1} 件マスキングしました（{2}）。"
+  },
+  "maskedSend": {
+    "message": "送信前に PasteShield が機密情報を {1} 件マスキングしました（{2}）。"
+  },
+  "sendAgainEnter": {
+    "message": "もう一度 Enter キーを押すと、マスキング済みのテキストを送信します。"
+  },
+  "sendAgainClick": {
+    "message": "もう一度送信ボタンをクリックすると、マスキング済みのテキストを送信します。"
+  },
+  "originalBackEnter": {
+    "message": "元のテキストに戻しました。Enter キーを押すと、機密情報を含めてそのまま送信します。"
+  },
+  "originalBackClick": {
+    "message": "元のテキストに戻しました。送信ボタンをクリックすると、機密情報を含めてそのまま送信します。"
+  },
+  "siteNeedsPro": {
+    "message": "このサイトでは PasteShield は無効です。自分で追加した AI サイトには PasteShield Pro が必要です。PasteShield の設定でライセンスキーを確認してください。"
+  },
+  "copiedOne": {
+    "message": "実際の値 {1} 件を含めてコピーしました（PasteShield、このデバイスのみ）。"
+  },
+  "copied": {
+    "message": "実際の値 {1} 件を含めてコピーしました（PasteShield、このデバイスのみ）。"
+  },
+  "maskedFilesOne": {
+    "message": "PasteShield が {2} の機密情報を {1} 件マスキングしました。"
+  },
+  "maskedFiles": {
+    "message": "PasteShield が {2} の機密情報を {1} 件マスキングしました。"
+  },
+  "aiGetsCopy": {
+    "message": "AI に渡るのはプレースホルダー入りのコピーです。返信内の実際の値はこの画面にだけ表示されます。"
+  },
+  "pasteStopped": {
+    "message": "PasteShield は {1} の貼り付けを止めました。このブラウザでは、確認済みのファイルのコピーを貼り付けられません。"
+  },
+  "dropInstead": {
+    "message": "代わりにドロップまたは添付すると、AI にはプレースホルダー入りのコピーが渡ります。"
+  },
+  "heldBack": {
+    "message": "PasteShield は {1} の添付を保留しました。5 MB を超えるテキストファイルは大きすぎて確認できません。"
+  },
+  "heldChoiceOne": {
+    "message": "「{1}」を押すとそのまま送信します。小さく分けて添付することもできます{2}"
+  },
+  "heldChoice": {
+    "message": "「{1}」を押すとそのまま送信します。小さく分けて添付することもできます{2}"
+  },
+  "heldEnd": {
+    "message": "。"
+  },
+  "heldOthersOne": {
+    "message": "。他のファイルは機密情報を {1} 件マスキングして送信します。"
+  },
+  "heldOthers": {
+    "message": "。他のファイルは機密情報を {1} 件マスキングして送信します。"
+  },
+  "rate": {
+    "message": "PasteShield は役に立っていますか？評価する"
+  },
+  "pasteOriginal": {
+    "message": "元のまま貼り付け"
+  },
+  "dismiss": {
+    "message": "閉じる"
+  },
+  "keepOriginal": {
+    "message": "元のテキストに戻す"
+  },
+  "dropOriginal": {
+    "message": "元のままドロップ"
+  },
+  "attachOriginal": {
+    "message": "元のファイルを添付"
+  },
+  "attachUnchecked": {
+    "message": "確認せずに添付"
+  },
+  "shownHere": {
+    "message": "{1}（PasteShield がこのデバイスにだけ表示）"
+  },
+  "setByOrg": {
+    "message": "組織が設定"
+  },
+  "maskOnPaste": {
+    "message": "AI チャットに貼り付けるとき機密情報をマスキングする"
+  },
+  "popOther": {
+    "message": "PasteShield は AI チャットのページで動作します。ページを開くと、ここに状態が表示されます。"
+  },
+  "popOff": {
+    "message": "マスキングはオフです。下でオンにできます。"
+  },
+  "popReload": {
+    "message": "このタブを再読み込みすると保護されます。"
+  },
+  "popNeedsPro": {
+    "message": "このサイトでは PasteShield は無効です。設定でライセンスキーを確認してください。"
+  },
+  "popDenied": {
+    "message": "ブラウザが PasteShield にこのサイトへのアクセスを許可しなかったため、何も変更されていません。"
+  },
+  "popFailed": {
+    "message": "ブラウザはこのサイトで PasteShield を設定できませんでした。設定からもう一度お試しください。"
+  },
+  "popMaskedNone": {
+    "message": "このタブではまだ何もマスキングしていません。"
+  },
+  "popMaskedOne": {
+    "message": "このタブで機密情報を {1} 件マスキングしました。"
+  },
+  "popMasked": {
+    "message": "このタブで機密情報を {1} 件マスキングしました。"
+  },
+  "popOpen": {
+    "message": "{1} では保護されていません。"
+  },
+  "popOwnNeedsPro": {
+    "message": "{1} では無効です。自分で追加した AI サイトには Pro が必要です。"
+  },
+  "popOn": {
+    "message": "{1} で保護されています。"
+  },
+  "popAdded": {
+    "message": "PasteShield が {1} を保護するようになりました。マスキングされない場合は、このタブを再読み込みしてください。"
+  },
+  "popProtect": {
+    "message": "このサイトを保護"
+  },
+  "popPro": {
+    "message": "自分で追加した AI サイトの保護は Pro の機能です。{1} {2}"
+  },
+  "getPro": {
+    "message": "Pro を購入"
+  },
+  "haveKey": {
+    "message": "キーを持っています"
+  },
+  "settings": {
+    "message": "設定"
+  },
+  "optTitle": {
+    "message": "PasteShield の設定"
+  },
+  "optManaged": {
+    "message": "一部の設定は組織が管理しています。{1}と表示された設定は、ここでは変更できません。"
+  },
+  "howTitle": {
+    "message": "使い方"
+  },
+  "tryIntro": {
+    "message": "まずは偽の機密情報で試せます。サンプルの {1} をコピーして、AI チャットに貼り付けてください。"
+  },
+  "copySample": {
+    "message": "サンプルの .env をコピー"
+  },
+  "sampleLabel": {
+    "message": "偽の機密情報を含むサンプル .env"
+  },
+  "sampleChats": {
+    "message": "PasteShield が保護する AI チャット"
+  },
+  "sampleComment": {
+    "message": "PasteShield サンプル：以下の値はすべて偽物です。AI チャットに貼り付けて、AI に復唱させてください。"
+  },
+  "sampleCopied": {
+    "message": "偽の機密情報を 4 件コピーしました。ChatGPT、Claude、または下のいずれかのチャットに貼り付けて、AI に復唱させてください。"
+  },
+  "sampleManual": {
+    "message": "ブラウザがコピーを許可しなかったため、下のサンプルを選択しました。⌘C または Ctrl+C でコピーし、ChatGPT、Claude、または下のいずれかのチャットに貼り付けて、AI に復唱させてください。"
+  },
+  "howPaste": {
+    "message": "いつもどおり、コード、ログ、{1} ファイルの内容を対応する AI チャットに貼り付けるか、ファイルをドロップ、添付、貼り付けします。5 MB までのテキストファイルは、{2} や {3} など拡張子のないファイルも含めてマスキングします。画像と PDF はそのまま送信し、それより大きいテキストファイルは{4}を選ぶまで保留します。"
+  },
+  "howPlaceholders": {
+    "message": "機密情報は、サイトに渡る前に {1} のようなプレースホルダーに置き換わります。通知にはマスキングした内容と{2}ボタンが表示されます。"
+  },
+  "howReplies": {
+    "message": "返信にプレースホルダーが含まれると、このタブで実際の値を緑色で表示します。見えるのはあなたの画面だけです。返信をコピーしたり、コピーボタンを使ったりしても、実際の値が得られます。プレースホルダーはこのタブのメモリにだけ保存され、タブを閉じると消えます。"
+  },
+  "howEditors": {
+    "message": "エディターでも AI を使っていますか？同じマスキングを VS Code、Cursor、Windsurf でも利用できます：{1} · {2}"
+  },
+  "howPrivacy": {
+    "message": "Gumroad への任意の Pro ライセンス確認を除き、データはどこにも送信されません。{1}"
+  },
+  "privacyPolicy": {
+    "message": "プライバシーポリシー"
+  },
+  "maskingTitle": {
+    "message": "マスキング"
+  },
+  "optReveal": {
+    "message": "返信内の実際の値をこの画面に表示する"
+  },
+  "optRestore": {
+    "message": "返信をコピーするとき、またはコピーボタンを使うとき、実際の値をコピーする"
+  },
+  "optTyped": {
+    "message": "入力したテキストを送信時に確認し、先に機密情報をマスキングする"
+  },
+  "optFiles": {
+    "message": "ドロップしたテキストと、ドロップ、添付、貼り付けしたテキストファイルをマスキングする"
+  },
+  "optEmails": {
+    "message": "メールアドレスもマスキングする"
+  },
+  "optPersonal": {
+    "message": "カード番号、IBAN、米国の社会保障番号もマスキングする"
+  },
+  "optPhones": {
+    "message": "電話番号もマスキングする"
+  },
+  "optIps": {
+    "message": "プライベート IP アドレスもマスキングする"
+  },
+  "optEntropy": {
+    "message": "ランダムに見えるトークンもマスキングする（エントロピー判定）"
+  },
+  "saved": {
+    "message": "保存しました。"
+  },
+  "namesTitle": {
+    "message": "名前と語句"
+  },
+  "namesIntro": {
+    "message": "AI に見せたくない顧客、同僚、プロジェクトの名前です。それぞれ {1} のようなプレースホルダーになります。単語全体で一致し、大文字と小文字は区別しません。返信内の実際の名前はこの画面にだけ表示されます。無料版は 3 件まで、Pro は無制限です。"
+  },
+  "namesLabel": {
+    "message": "マスキングする名前と語句（1 行に 1 つ、例：{1}）"
+  },
+  "namesLimit": {
+    "message": "Pro がない場合、マスキングされるのは最初の {1} 件だけです。Pro なら {2} 件すべてをマスキングします。"
+  },
+  "getPasteShieldPro": {
+    "message": "PasteShield Pro を購入"
+  },
+  "proTitle": {
+    "message": "Pro ルール"
+  },
+  "proIntro": {
+    "message": "PasteShield Pro または CraftLeaf All-Access のライセンスがあれば、会社のドメインとカスタムパターンもマスキングします。ルールは VS Code 拡張機能と同じです。"
+  },
+  "proDomains": {
+    "message": "会社のドメイン（1 行に 1 つ）"
+  },
+  "proPatterns": {
+    "message": "カスタムパターン（1 行に 1 つ、形式：{1}）"
+  },
+  "proPatternForm": {
+    "message": "LABEL::正規表現"
+  },
+  "proKey": {
+    "message": "Gumroad ライセンスキー"
+  },
+  "activate": {
+    "message": "有効化"
+  },
+  "removeKey": {
+    "message": "キーを削除"
+  },
+  "keyEmpty": {
+    "message": "先にライセンスキーを貼り付けてください。"
+  },
+  "keyInvalid": {
+    "message": "このキーは PasteShield Pro または CraftLeaf All-Access のキーとして Gumroad に登録されていません。全体をコピーしたか確認してください。"
+  },
+  "keyRefunded": {
+    "message": "この購入は返金または異議申し立ての対象となったため、このキーで Pro は利用できません。"
+  },
+  "keyNetwork": {
+    "message": "api.gumroad.com に接続できませんでした。会社のネットワークがブロックしている可能性があります。キーはそのまま残ります。後でもう一度お試しください。無料のマスキングは引き続き動作します。"
+  },
+  "keyNoConsent": {
+    "message": "Pro を使うには、確認のためにライセンスキーを Gumroad へ送信する許可が必要です。"
+  },
+  "keyChecking": {
+    "message": "Gumroad でキーを確認しています…"
+  },
+  "keyActive": {
+    "message": "PasteShield Pro が有効です。開いているすべての AI チャットのタブに Pro ルールが適用されます。"
+  },
+  "keyActiveAll": {
+    "message": "CraftLeaf All-Access が有効です。開いているすべての AI チャットのタブに Pro ルールが適用されます。"
+  },
+  "keyRemoved": {
+    "message": "ライセンスキーを削除しました。"
+  },
+  "keyByOrg": {
+    "message": "組織がライセンスキーを設定しました。すべての AI チャットのタブに Pro ルールが適用されます。"
+  },
+  "keySaved": {
+    "message": "ライセンスキーは保存済みです。「有効化」をクリックすると再確認します。"
+  },
+  "sitesTitle": {
+    "message": "自分の AI サイト（Pro）"
+  },
+  "sitesIntro": {
+    "message": "Pro なら、社内の AI ポータルや自分でホストするチャットなど、PasteShield がまだ対応していない AI チャットでも使えます。追加するサイトごとに、ブラウザがアクセスの許可を一度だけ求めます。他のサイトにはアクセスしません。先に上でライセンスキーを有効化してください。"
+  },
+  "sitesAddress": {
+    "message": "AI チャットサイトのアドレス（例：https://ai.example.com）"
+  },
+  "sitesAdd": {
+    "message": "サイトを追加"
+  },
+  "sitesList": {
+    "message": "自分の AI サイト"
+  },
+  "sitesGetPro": {
+    "message": "自分の AI サイト用に PasteShield Pro を購入"
+  },
+  "siteOff": {
+    "message": "無効：アクセス権または Pro ライセンスがありません"
+  },
+  "siteRemove": {
+    "message": "削除"
+  },
+  "siteRemoveLabel": {
+    "message": "{1} を削除"
+  },
+  "siteAdding": {
+    "message": "{1} を追加しています…"
+  },
+  "siteAdded": {
+    "message": "PasteShield が {1} を保護するようになりました。開いているタブを再読み込みしてください。"
+  },
+  "siteRemoved": {
+    "message": "{1} を削除しました。"
+  },
+  "siteEmpty": {
+    "message": "先に AI チャットサイトのアドレスを入力してください。"
+  },
+  "siteInvalid": {
+    "message": "PasteShield が保護できるアドレスではありません。https://ai.example.com のような、ブラウザのアドレスバーのアドレスを使ってください。"
+  },
+  "siteBuiltIn": {
+    "message": "このサイトはすでに PasteShield が保護しています。"
+  },
+  "siteDuplicate": {
+    "message": "このサイトはすでにリストにあります。"
+  },
+  "siteNoPro": {
+    "message": "自分で追加する AI サイトには PasteShield Pro または CraftLeaf All-Access が必要です。先に上でライセンスキーを有効化してください。"
+  },
+  "siteDenied": {
+    "message": "ブラウザが PasteShield にこのサイトへのアクセスを許可しなかったため、追加されていません。"
+  },
+  "siteFailed": {
+    "message": "ブラウザはこのサイトで PasteShield を設定できませんでした。削除してからもう一度追加してください。"
+  },
+  "tabsProtected": {
+    "message": "開いている AI チャットのタブが保護されました。"
+  },
+  "tabsFailed": {
+    "message": "PasteShield をインストールする前から開いていた AI チャットのタブを再読み込みしてください。"
+  }
+}

@@ -258,7 +258,7 @@ try {
     }).concat(document.documentElement.scrollWidth <= innerWidth ? [] : ['page scrolls sideways']));
     assert.deepEqual(drawn, ['#copySample', '#sample-status', '#sample-chats'], `${width}px: the sample button, status and chats fit`);
   }
-  assert.equal(await options.evaluate(() => navigator.clipboard.readText()), await options.evaluate(() => PasteShieldOptions.SAMPLE_ENV),
+  assert.equal(await options.evaluate(() => navigator.clipboard.readText()), await options.evaluate(() => PasteShieldOptions.sampleEnv(PasteShieldSettings.t)),
     'the button copies the sample');
   const [trial] = await Promise.all([context.waitForEvent('page'), options.getByRole('status').getByRole('link', { name: 'Claude' }).click()]);
   trial.on('pageerror', (e) => errors.push(`sample: ${e.message}`));
@@ -730,4 +730,122 @@ try {
 } finally {
   if (late) await late.close();
   fs.rmSync(lateDataDir, { recursive: true, force: true });
+}
+
+// #205: the browser in each language. Its store name, settings page, popup states and chat notice show that language
+// only, and nothing is cut off or runs outside: the settings at 1280 and 375 px, the popup at its 300 x 600 px.
+const messagesOf = (locale) => JSON.parse(fs.readFileSync(path.join(chromiumBuild.dir, '_locales', locale, 'messages.json'), 'utf8'));
+const english = messagesOf('en');
+const drawnBadly = (root) => {
+  const out = [];
+  const width = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > width) out.push(`page scrolls sideways (${document.documentElement.scrollWidth} > ${width})`);
+  for (const el of (root || document.body).querySelectorAll('*')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !el.textContent.trim() || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
+    const what = `${el.tagName} "${el.textContent.trim().slice(0, 40)}"`;
+    if (r.left < -0.5 || r.right > width + 0.5) out.push(`${what} outside: ${r.left}-${r.right}`);
+    if (el.tagName !== 'TEXTAREA' && getComputedStyle(el).display !== 'inline' && el.scrollWidth > el.clientWidth + 1) out.push(`${what} cut off`);
+  }
+  return out;
+};
+for (const [locale, lang] of [['en', 'en-US'], ['zh_CN', 'zh-CN'], ['ja', 'ja'], ['de', 'de']]) {
+  const messages = messagesOf(locale);
+  const pieces = locale === 'en' ? [] : Object.keys(english).flatMap((key) => english[key].message.split(/\{\d\}/).map((s) => s.trim())
+    .filter((s) => /[a-z]{2}.* .*[a-z]{2}/i.test(s) && !messages[key].message.includes(s)));
+  const checkText = (text, where) => {
+    for (const piece of pieces) assert.ok(!text.includes(piece), `${locale} ${where}: English left: "${piece}"`);
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-e2e-lang-'));
+  // Linux takes the interface language from LANGUAGE, macOS from an argument pair that Playwright refuses to pass on
+  let launcher;
+  if (process.platform === 'darwin') {
+    launcher = path.join(dir, 'chromium.sh');
+    fs.writeFileSync(launcher, `#!/bin/sh\nexec "${chromium.executablePath()}" "$@" -AppleLanguages '(${lang})'\n`, { mode: 0o755 });
+  }
+  let browser;
+  try {
+    browser = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
+      headless: false,
+      executablePath: launcher,
+      args: ['--headless=new', '--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND', `--lang=${lang}`,
+        `--disable-extensions-except=${chromiumBuild.dir}`, `--load-extension=${chromiumBuild.dir}`],
+      env: { ...process.env, LANGUAGE: lang.replace('-', '_') },
+      permissions: ['clipboard-read', 'clipboard-write']
+    });
+    const [chatUrl, chatHtml] = Object.entries(FIXTURES)[0];
+    await browser.route(chatUrl, (route) => route.fulfill({ contentType: 'text/html', body: chatHtml }));
+    const worker = browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker', { timeout: 15000 });
+    const shots = process.env.E2E_SHOTS;
+    const shown = await worker.evaluate(() => { const m = chrome.runtime.getManifest(); return [m.name, m.description, chrome.i18n.getUILanguage()]; });
+    assert.deepEqual(shown.slice(0, 2), [messages.extName.message, messages.extDescription.message], `${locale}: store name and description (browser language ${shown[2]})`);
+
+    const p = await browser.newPage();
+    await p.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
+    await p.evaluate(() => chrome.storage.local.set({ namesToMask: ['a', 'b', 'c', 'd'], customSites: ['https://ai.example.com/*'] }));
+    await p.reload();
+    await p.locator('#siteList li').waitFor();
+    await p.locator('#copySample').click();
+    await p.locator('#sample-chats a').first().waitFor();
+    await p.locator('#activate').click();
+    await p.locator('#names-note').filter({ hasText: '4' }).waitFor();
+    // the box and the notes that only some users see
+    await p.evaluate(() => { for (const id of ['managed', 'open-tabs', 'sample-manual']) document.getElementById(id).hidden = false;
+      document.getElementById('open-tabs').textContent = PasteShieldSettings.t('tabsFailed'); });
+    assert.equal(await p.evaluate(() => document.documentElement.lang), messages.htmlLang.message);
+    checkText(await p.evaluate(() => document.title + '\n' + document.body.innerText), 'settings');
+    for (const [width, height] of [[1280, 800], [375, 800]]) {
+      await p.setViewportSize({ width, height });
+      assert.deepEqual(await p.evaluate(drawnBadly), [], `${locale}: settings at ${width}px`);
+      if (shots) await p.screenshot({ path: `${shots}/${locale}-settings-${width}.png`, fullPage: true });
+    }
+
+    await p.setViewportSize({ width: 300, height: 600 });
+    await p.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
+    const states = [['other', 'about:blank', {}], ['open', 'https://assistant.long-company-name.example.com/', {}], ['needs_pro', 'https://ai.example.com/', {}],
+      ['on', 'https://chatgpt.com/', {}, 12], ['reload', 'https://chatgpt.com/', {}], ['off', 'https://chatgpt.com/', { enabled: false }],
+      ['protect', 'https://assistant.long-company-name.example.com/', { licenseKey: 'K' }], ['managed', 'https://claude.ai/', {}, 1]];
+    for (const [state, url, stored, count] of states) {
+      await p.evaluate(({ url, stored, count, managed }) => PasteShieldPopup.init({
+        document,
+        settings: PasteShieldSettings,
+        sites: PasteShieldSites,
+        ext: {
+          i18n: chrome.i18n,
+          runtime: chrome.runtime,
+          storage: { local: { get: async () => ({ customSites: ['https://ai.example.com/*'], ...stored }) }, managed: { get: async () => managed } },
+          tabs: { query: async () => [{ id: 1, url }], sendMessage: async () => (count ? { masked: count, covered: true } : null) }
+        }
+      }).ready, { url, stored, count, managed: state === 'managed' ? { enabled: true } : {} });
+      checkText(await p.evaluate(() => document.body.innerText), `popup ${state}`);
+      assert.deepEqual(await p.evaluate(drawnBadly), [], `${locale}: popup ${state}`);
+      assert.ok(await p.evaluate(() => document.querySelector('main').getBoundingClientRect().bottom <= 600), `${locale}: popup ${state} fits 600px`);
+      if (shots) await p.screenshot({ path: `${shots}/${locale}-popup-${state}.png` });
+    }
+
+    for (const [width, height] of [[1280, 800], [375, 800]]) {
+      await p.setViewportSize({ width, height });
+      await p.goto(chatUrl);
+      await p.waitForTimeout(300);
+      await pasteFromClipboard(p, ENV);
+      const panel = p.locator('pasteshield-notice .panel');
+      await panel.getByRole('status').filter({ hasText: 'OPENAI_KEY' }).waitFor({ timeout: 5000 });
+      assert.deepEqual(await panel.getByRole('button').allTextContents(), [messages.pasteOriginal.message, messages.dismiss.message]);
+      checkText(await panel.innerText(), 'notice');
+      const bad = await panel.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const inside = [...el.querySelectorAll('button,[role="status"]')].every((c) => {
+          const r = c.getBoundingClientRect();
+          return r.left >= box.left && r.right <= box.right && r.bottom <= box.bottom && c.scrollWidth <= c.clientWidth + 1;
+        });
+        return inside && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight ? '' : JSON.stringify(box);
+      });
+      assert.equal(bad, '', `${locale}: notice at ${width}px`);
+      if (shots) await p.screenshot({ path: `${shots}/${locale}-notice-${width}.png` });
+    }
+    console.log(`✓ ${locale}: name, settings, ${states.length} popup states and the chat notice are in the browser's language, nothing cut off (#205)`);
+  } finally {
+    if (browser) await browser.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
