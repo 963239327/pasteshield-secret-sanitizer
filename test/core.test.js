@@ -2181,6 +2181,132 @@ test.describe('leaks by shape of the name or value', function () {
   }
   function withP(texts) { return texts.map(function (text) { return [text.replace('%P', P), P]; }); }
 
+  test('terminal colour codes do not hide a secret, and stay where they were (#200)', function () {
+    var E = '\x1b';
+    masks(withP([
+      E + '[32mDB_PASSWORD' + E + '[0m=' + E + '[33m%P' + E + '[0m', E + '[36m"password"' + E + '[39m: ' + E + '[32m"%P"' + E + '[39m', E + '[31m-DB_PASSWORD=%P' + E + '[m', '^[[31m-DB_PASSWORD=%P^[[0m',
+      '\\u001b[32mpassword: %P\\u001b[0m', '\\033[32mpassword=%P\\033[0m', '[32mDB_PASSWORD[0m=[33m%P[0m', E + '[1mPassword:' + E + '[22m %P', E + '(B' + E + '[mpassword=%P' + E + '[K',
+      E + '[35m.env' + E + '[36m:' + E + '[32m3' + E + '[36m:' + E + '[mDB_' + E + '[1;31mPASSWORD' + E + '[m=%P'
+    ]));
+    keeps(['rate(http_requests[5m])', 'a[32] = b', E + '[32mok' + E + '[0m done', E + '[32mDB_PASSWORD' + E + '[0m=$DB_PASS']);
+    var split = 'DB_PASSWORD=Tr0ub4dor' + E + '[1;31m-Horse88' + E + '[0m and ' + E + '[32mops@acme.dev' + E + '[0m';
+    var vault = Core.createVault();
+    var res = vault.sanitize(split, { redactEmails: true });
+    assert.equal(res.sanitizedText, 'DB_PASSWORD=<ENV_SECRET_1>' + E + '[0m and ' + E + '[32m<EMAIL_1>' + E + '[0m');
+    assert.deepEqual(res.countsByCategory, { ENV_SECRET: 1, EMAIL: 1 });
+    assert.equal(vault.restore(res.sanitizedText).restoredText, split);
+    assert.equal(Core.createVault().sanitize(E + '[32mJane Roe' + E + '[0m', { namesToMask: ['Jane Roe', 'B Two', 'C Three', 'D Four', 'E Five', 'F Six'] }).placeholdersUsed[0], '<NAME_1>');
+  });
+
+  test('a Pro rule reads through colour codes too (#200)', async function () {
+    var vault = await proVault();
+    var res = vault.sanitize('\x1b[32mPROJ-\x1b[1m1234\x1b[0m', { customPatterns: [{ name: 'TICKET', pattern: 'PROJ-\\d+' }] });
+    assert.equal(res.sanitizedText, '\x1b[32m<TICKET_1>\x1b[0m');
+  });
+
+  test('labels in other languages, and an English name before a full-width colon (#201)', function () {
+    masks(withP([
+      '密钥：%P', '密匙: %P', 'API密钥：%P', 'API 密钥: %P', '访问密钥：%P', '私钥：%P', '密鑰：%P', '访问令牌: %P', '權杖：%P', '授权码：%P', 'SecretKey：%P', 'AccessKeySecret：%P', 'Password：%P',
+      'Passwort: %P', 'Kennwort: %P', 'Contraseña: %P', 'Contrasen\u0303a: %P', 'Mot de passe : %P', 'Mot de passe\u00a0: %P', 'Senha: %P', 'パスワード：%P', 'パスワードは %P', '비밀번호: %P', 'Пароль: %P',
+      '**密钥：** %P', '**Passwort:** %P', '**Contraseña**: %P', '**Пароль:** `%P`', '"密钥": "%P"', 'Das Passwort ist %P', 'Пароль:\n%P', '| 用户 | 密钥 |\n|---|---|\n| a | %P |', '| User | Passwort |\n|---|---|\n| a | %P |'
+    ]));
+    keeps([
+      '密钥：请联系管理员', '令牌：已过期', '密钥长度：256', '令牌：JWT/RS256', '密钥：RSA-2048', '密钥：AES-256-GCM', '密钥：${API_KEY}', 'Token：required', 'Passwort: erforderlich', 'Contraseña: obligatoria', 'Mot de passe : obligatoire',
+      'Mot de passe oublié ?', 'Senha: mínimo 8 caracteres', 'Пароль: обязательно', '비밀번호: 필수', 'パスワード：必須'
+    ]);
+  });
+
+  test('a value on the line after its name (#202)', function () {
+    masks(withP([
+      'Username\nadmin\nPassword\n%P', 'Password\r\n%P\r\n', '### Password\n\n%P\n', '- Password\n  %P', '**Password**\n%P', '密码\n%P',
+      'const password =\n  "%P";', 'const password =\r\n  "%P";', 'password = (\n    "%P"\n)', 'password = \\\n    "%P"', '"password":\n    "%P"', "const apiKey: string =\n  '%P';",
+      'docker login -u a --password \\\n  %P', 'docker login -u a --password \\\r\n  %P reg.example.com', 'curl -u \\\n admin:%P https://example.com', 'mysqldump --password `\n  %P'
+    ]));
+    var key = 'k7Qm2vR9tLpZ4wNx8cBd3sHf';
+    masks([['Client secret\n' + key, key]]);
+    var joined = Core.createVault().sanitize('password = (\n  "Tr0ub4dor"\n  "-Horse88"\n)');
+    assert.equal(joined.sanitizedText, 'password = (\n  "<ENV_SECRET_1>"\n  "<ENV_SECRET_2>"\n)');
+    keeps([
+      'Password\nForgot your password?', '### Password\nMust be at least 12 characters', 'const password =\n  getPassword();', 'Password\nConfirm password', 'API Key\nOAuth2Client', 'Password\nOAuth2Client', 'Token\nv1.2.3-beta4',
+      'const password =\n  "Password is required";', 'password:\n  "min_length": 12', 'docker login --password \\\n  $PASS'
+    ]);
+  });
+
+  test('a private key without its BEGIN or END line (#203)', function () {
+    var body = require('node:crypto').createHash('sha512').update('a').digest('base64');
+    var rows = 'abcdefghij'.split('').map(function (c) { return 'MII' + require('node:crypto').createHash('sha512').update(c).digest('base64').slice(0, 61); });
+    var begin = '-----BEGIN RSA PRIVATE ' + 'KEY-----';
+    var end = '-----END RSA PRIVATE ' + 'KEY-----';
+    var head = [begin].concat(rows.slice(0, 5)).join('\n');
+    var tail = rows.slice(5).concat(body.slice(0, 20), end).join('\n');
+    function prefixed(text, prefix) { return text.split('\n').map(function (line, i) { return prefix.replace('#', i + 1) + line; }).join('\n'); }
+    function hides(text, left) {
+      var vault = Core.createVault();
+      var res = vault.sanitize(text);
+      assert.equal(res.sanitizedText, left);
+      assert.equal(vault.restore(res.sanitizedText).restoredText, text);
+      var scan = Core.createVault();
+      var lines = text.split(/\r?\n/);
+      var blocks = scan.findKeyBlocks(lines);
+      assert.equal(lines.filter(function (line, i) { return scan.scanLine(line, i, blocks, {}); }).filter(function (line, i) { return /MII/.test(line) && !blocks.covered[i]; }).length, 0);
+    }
+    var K = '<PRIVATE_KEY_BLOCK_1>';
+    hides(head + '\nthe rest of the log', K + '\nthe rest of the log');
+    hides(head + '...\nnext', K + '...\nnext');
+    hides(head + '\n' + rows[5].slice(0, 20), K);
+    hides('first line\n' + tail + '\nlast line', 'first line\n' + K + '\nlast line');
+    hides('cut: ' + rows[4].slice(20) + '\n' + tail, 'cut: ' + K);
+    hides(prefixed(head, '     #→'), '     1→' + K);
+    hides(prefixed(tail, '     #→'), '     1→' + K);
+    hides(prefixed(head, '2026-12-31T10:00:00.123Z '), '2026-12-31T10:00:00.123Z ' + K);
+    hides('"private_key": "' + head.replace(/\n/g, '\\n'), '"private_key": "' + K);
+    hides(tail.replace(/\n/g, '\\n') + '\\n"', K + '\\n"');
+    hides('key = "' + head.replace(/\n/g, '\\n" +\n  "') + '\\n" +', 'key = "' + K + '\\n" +');
+    hides(begin + '\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00AA\n\n' + rows[0], K);
+    hides('KEY=' + begin + ' ' + rows[0] + rows[1], 'KEY=' + K);
+    keeps([
+      'Look for ' + begin + ' in the file.\nThen run the build', 'grep -r "' + begin + '" .\nsrc/config/privateKeyLoader.ts', begin, 'use ' + end + ' as the last line', begin + '\nshort', 'a line\n' + end,
+      "if (t.includes('" + begin + "')) {\n  return parsePrivateKeyFromPem(t);\n}"
+    ]);
+    [/RSA PRIVATE KEY/, /RSA PRIVATE KEY/].forEach(function (re, i) {
+      var other = head.replace(re, ['CERTIFICATE', 'PUBLIC KEY'][i]);
+      assert.equal(Core.createVault().sanitize(other).countsByCategory.PRIVATE_KEY_BLOCK, undefined);
+    });
+  });
+
+  test('a wallet seed phrase and a wallet key where one is expected (#204)', function () {
+    var words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    var hex = '0x' + require('node:crypto').createHash('sha256').update('wallet').digest('hex');
+    masks([
+      'MNEMONIC="%W"', 'MNEMONIC=%W', 'mnemonic: "%W"', 'Seed phrase: %W', 'cast wallet import --mnemonic "%W"', 'Wallet.fromPhrase("%W")', "ethers.Wallet.fromMnemonic('%W')", 'Recovery phrase:\n%W', 'Seed phrase\n%W', '助记词：%W',
+      'mnemonicToSeedSync("%W")', 'accounts: { mnemonic: "%W" }', 'seed phrase: %W and the PIN'
+    ].map(function (text) { return [text.replace('%W', words), words]; }));
+    masks([['MNEMONIC="' + words + ' ' + words + '"', words + ' ' + words]]);
+    var numbered = words.split(' ').map(function (word, i) { return (i + 1) + '. ' + word; }).join('\n');
+    assert.equal(Core.createVault().sanitize('Seed phrase:\n' + numbered).sanitizedText, 'Seed phrase:\n1. <ENV_SECRET_1>');
+    masks([
+      'new Wallet("%K")', 'new ethers.Wallet("%K", provider)', 'new ethers.Wallet(\n  "%K"\n)', 'cast send --private-key %K --rpc-url x', 'accounts: ["%K"]', 'accounts: [\n  "%K",\n]', 'accounts: [process.env.KEY, "%K"]',
+      'accounts: [ // dev\n  "%K"]', '["--private-key", "%K"]'
+    ].map(function (text) { return [text.replace('%K', hex), hex]; }));
+    var two = hex.slice(0, -4) + 'beef';
+    assert.equal(Core.createVault().sanitize('accounts: ["' + hex + '", "' + two + '"]').sanitizedText, 'accounts: ["<ENV_SECRET_1>", "<ENV_SECRET_2>"]');
+    keeps([
+      '"transactionHash": "' + hex + '"', 'bytes32 constant ROLE = ' + hex + ';', 'cast tx ' + hex, 'accounts: [process.env.PRIVATE_KEY]', 'accounts: ["' + hex.slice(0, 42) + '"]', '--private-key $PK',
+      'seed: this is an ordinary sentence with twelve words that means nothing special here today', 'seed phrase: never share these words with anyone else because they open your wallet', 'mnemonic: legal winner thank year'
+    ]);
+  });
+
+  test('padding inside the shapes of #200 to #204 sanitizes in linear time', function () {
+    ['password\n', '\x1b[32m', '-----BEGIN PRIVATE ' + 'KEY-----\n', '-----END PRIVATE ' + 'KEY-----\n', 'mnemonic: word ', 'accounts: ["a",', 'password =\n', '--password \\\n', '密钥 '].forEach(function (unit) {
+      [unit.repeat(Math.floor(3e5 / unit.length)), unit + ' '.repeat(3e5), unit + '\n'.repeat(3e5)].forEach(function (text) {
+        var started = process.cpuUsage().user;
+        Core.createVault().sanitize(text);
+        var ms = (process.cpuUsage().user - started) / 1000;
+        assert.ok(ms < 4000, JSON.stringify(unit) + ' took ' + ms + ' ms');
+      });
+    });
+  });
+
   test('a password that starts with a slash is not a path (#174)', function () {
     masks(['/8Kx!pQ2vN7', '/x9$Kp!2q', '/Ab3dEf9hJk2mNpQr', '/ab3def9hjk2mnpq='].map(function (v) { return ['DB_PASSWORD=' + v, v]; }));
     keeps(['DB_PASSWORD=/run/secrets/Db2!', 'password=/login', 'password: "/login-v2"', 'password=/reset2?a=1', 'password: /^[A-Z0-9a-z]{8,}$/,']);
