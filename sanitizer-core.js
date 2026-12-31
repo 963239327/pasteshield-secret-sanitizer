@@ -1300,9 +1300,51 @@
     return hits;
   }
 
+  // What a tool puts before a line it shows (#191): `path:12:` and `path:` (grep, rg, git grep, with a revision or a
+  // column), `path-12-` (their context lines), `12:`, `12\t`, `12→`, `12 |` and `12. ` (viewers), `web-1  | ` (Docker
+  // Compose), `[pod/web/app] ` (kubectl) and `[INFO] `. Nothing after the prefix is taken, so YAML keeps its indentation.
+  var TOOL_PREFIX_RE = new RegExp('^(?:' + [
+    '(?:[\\w./~^@-]{1,80}:(?=[^\\s:]{0,250}[./\\\\]))?(?:[A-Za-z]:(?=[\\\\/]))?[^\\r\\n:"\'=<>|]{1,250}:\\d{1,7}:(?:\\d{1,6}:)?',
+    '(?=[^\\s:]{0,250}[./\\\\]|\\w{0,30}file-)[^\\s:"\'=<>|(){}]{1,250}-\\d{1,7}-(?![^\\s:=]{0,250}[./\\\\][^\\s:=]{0,250}:)',
+    '(?:[\\w./~^@-]{1,80}:(?=[^\\s:]{0,250}[./\\\\]))?(?:[A-Za-z]:(?=[\\\\/]))?(?=[^\\s:]{0,250}[./\\\\]|\\w{0,30}file:)[^\\s:"\'=<>|(){}]{1,250}:',
+    '[ \\t]{0,12}\\d{1,7}(?:[ \\t]{0,4}[:|\\u2502\\u2192\\t]|-(?=\\D)|\\.(?=[ \\t]))',
+    '[\\w.-]{1,80}[_-]\\d{1,4}[ \\t]{0,60}\\|[ \\t]?',
+    '\\[(?:pod/[^\\]\\s]{1,200}|TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\\][ \\t]?'
+  ].join('|') + ')', 'gm');
+
+  /**
+   * The secrets on lines that carry a tool's prefix, as { start, end } offsets in `text`: the same lines are sanitized
+   * without their prefixes, so every rule that needs the start of a line, or the next line, sees what it expects.
+   */
+  function prefixedSecrets(text) {
+    var cuts = [];
+    var removed = 0;
+    var bare = text.replace(TOOL_PREFIX_RE, function (prefix, offset) {
+      cuts.push({ at: offset - removed, removed: removed += prefix.length });
+      return '';
+    });
+    var hits = [];
+    if (!cuts.length) return hits;
+    var vault = new SessionVault(9000001); // apart from the placeholders already in the text
+    var position = 0; // in `bare`
+    var cut = 0;
+    vault.sanitize(bare, { unprefixed: true }).sanitizedText.split(/(<[A-Z][A-Z0-9_]*_9\d{6}>)/).forEach(function (part) {
+      var value = vault.tokenToSecret[part];
+      var length = (value || part).length;
+      if (value && /^(?:ENV_SECRET|CLI_PASSWORD)$/.test(vault.tokenMeta[part].category) && value.indexOf('\n') < 0) {
+        while (cut < cuts.length && cuts[cut].at <= position) cut++;
+        var start = position + (cut && cuts[cut - 1].removed);
+        hits.push({ start: start, end: start + length });
+      }
+      position += length;
+    });
+    return hits;
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
-  function secretsNamedElsewhere(text) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text)).sort(function (a, b) {
+  function secretsNamedElsewhere(text, unprefixed) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text),
+      unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
@@ -1992,7 +2034,7 @@
       return hasExistingPlaceholder(secretVal) ? full : prefix + recordMatch('ENV_SECRET', secretVal);
     });
     // 11a‴. A name and its value in two fields (#171) or in a table's header and row (#181)
-    var paired = secretsNamedElsewhere(text);
+    var paired = secretsNamedElsewhere(text, options.unprefixed);
     if (paired.length) {
       var pieces = [];
       var done = 0;

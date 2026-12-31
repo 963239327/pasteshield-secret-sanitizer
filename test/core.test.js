@@ -2424,14 +2424,47 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188)', function () {
+  test('a line that a tool numbered or prefixed with its file hides what the bare line hides (#191)', function () {
+    var prefixes = [
+      '.env:', '.env:3:', './config/app.env:12:', '/srv/app/.env:', 'config/app.env:12:5:', 'C:\\app\\.env:3:', 'Dockerfile:7:', 'Dockerfile:', 'HEAD~1:config/.env:3:', 'main:.env:', 'My Notes/app.env:3:',
+      '.env-3-', './config/app-2.env-12-', 'Makefile-4-', '3:', '12: ', '3-', '     3\t', '     3→', '  3 | ', '   3 │ ', '3. ', 'web-1  | ', 'shop_db_1 | ', '[pod/web-7d9/app] ', '[INFO] '
+    ];
+    var lines = [
+      'DB_PASSWORD=%P', 'export API_KEY="%P"', 'password: ab#%P', 'DB_PASSWORD=ab#{%P,x', 'ENV DB_PASSWORD=%P', '  "password": "%P",', 'enable secret 5 %P', 'dbPass=%P', '密码：%P'
+    ];
+    prefixes.forEach(function (prefix) {
+      lines.forEach(function (line) {
+        var text = line.replace('%P', P);
+        var vault = Core.createVault();
+        vault.sanitize(text);
+        var secret = Object.keys(vault.tokenToSecret).map(function (token) { return vault.tokenToSecret[token]; });
+        assert.equal(secret.length, 1, text);
+        masks([[prefix + text, secret[0]]]);
+      });
+    });
+    masks(withP([
+      '.pgpass:1:db.example.com:5432:shop:app:%P', '.npmrc:2:_password=%P',
+      'app.yml:3:- name: DB_PASSWORD\napp.yml:4:  value: %P', '     3\t- name: DB_PASSWORD\n     4\t  value: %P', 'app.yml:3:password: |\napp.yml-4-  %P', '3→password: >-\n4→  %P\n5→user: app',
+      '<ENV_SECRET_1> is masked\n.env:3:DB_PASSWORD=%P'
+    ]).filter(function (row) { return row[0].indexOf('<ENV') < 0; }));
+    var second = Core.createVault();
+    second.sanitize('.env:2:API_KEY=' + P);
+    assert.equal(second.sanitize('.env:2:API_KEY=<ENV_SECRET_1>\n.env:3:DB_PASSWORD=x1' + P).sanitizedText, '.env:2:API_KEY=<ENV_SECRET_1>\n.env:3:DB_PASSWORD=<ENV_SECRET_2>');
+    keeps([
+      'src/a.ts:9:password: string', 'src/a.ts:9:  password: string;', 'a.py:4:token=get_token()', 'src/a.ts:password: string', 'src/a.ts-9-const token = req.headers.token', '.env:3:DB_PASSWORD=$DB_PASSWORD', '.env.example:3:DB_PASSWORD=changeme',
+      'https://example.com:8080:token', 'eas secret:create', 'docs/a.md:3:The token: see the docs', '12: max_tokens: 4096', '1. password: string', 'web-1  | token count: 12', '12:30:45 token refreshed', 'a.go:3:\tToken string `json:"token"`'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
       'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(',
       'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/',
       'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t',
-      'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n']
+      'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n',
+      '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

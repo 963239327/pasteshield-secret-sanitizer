@@ -80,6 +80,23 @@ test.describe('Claude Code events', function () {
     });
   });
 
+  test('grep output and a pasted grep line hide the password (#191)', function () {
+    return withAgentDir(function () {
+      var P = 'Tr0ub4dor-Horse88';
+      var bash = hook.handleHookEvent(claude('PostToolUse', {
+        tool_name: 'Bash', tool_input: { command: 'grep -n DB_ .env' }, tool_response: { stdout: '3:DB_PASSWORD=' + P + '\n4:DB_HOST=db', stderr: '', interrupted: false }
+      }), {}).hookSpecificOutput;
+      assert.equal(bash.updatedToolOutput.stdout, '3:DB_PASSWORD=<ENV_SECRET_1>\n4:DB_HOST=db');
+      var grep = hook.handleHookEvent(claude('PostToolUse', {
+        tool_name: 'Grep', tool_input: { pattern: 'DB_' }, tool_response: { mode: 'content', numFiles: 0, content: 'config/.env:3:DB_PASSWORD=' + P, numLines: 1 }
+      }), {}).hookSpecificOutput;
+      assert.equal(grep.updatedToolOutput.content, 'config/.env:3:DB_PASSWORD=<ENV_SECRET_1>');
+      var prompt = hook.handleHookEvent(claude('UserPromptSubmit', { prompt: 'why does this fail?\n.env:3:DB_PASSWORD=' + P }), {});
+      assert.equal(prompt.decision, 'block');
+      assert.equal(prompt.reason.indexOf(P), -1);
+    });
+  });
+
   test('edits and writes get the real values back; unknown placeholders are named, not invented', function () {
     return withAgentDir(function () {
       readEnvOutput();
