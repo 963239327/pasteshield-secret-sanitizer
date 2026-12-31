@@ -27,6 +27,13 @@ var OPTIONS_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension
   .replace(/<script[^>]*><\/script>/g, '');
 var POPUP_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension', 'src', 'popup.html'), 'utf8')
   .replace(/<script[^>]*><\/script>/g, '');
+var LOCALES = ['en', 'zh_CN', 'ja', 'de'];
+var MESSAGES = Object.fromEntries(LOCALES.map(function (l) {
+  return [l, JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'browser-extension', 'src', '_locales', l, 'messages.json'), 'utf8'))];
+}));
+var T = Settings.t;
+Settings.useLanguage(fakeExt({}));
+var SAMPLE_ENV = Options.sampleEnv(T);
 var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 // Reading a 5 MB file takes longer than a fixed wait on a loaded machine
 var noticeSays = async function (t, pattern) {
@@ -47,6 +54,7 @@ function fakeExt(initial, opts) {
   // host permissions the browser grants (#89); `opts.grantSites: false` makes the user decline
   var granted = new Set(opts.granted || []);
   var ext = {
+    i18n: { getMessage: function (key) { return (MESSAGES[opts.locale || 'en'][key] || { message: '' }).message; } },
     store: store,
     session: session,
     opened: 0,
@@ -807,14 +815,14 @@ test('background: first install protects the AI chat tabs already open, then ope
 
 test('options: the welcome page says once whether the chat tabs open at install are protected (#119)', async function () {
   var ok = await startOptions({}, { session: { openTabs: { protected: 2, failed: 0 } } });
-  assert.equal(await ok.ui.openTabs, Options.OPEN_TABS.protected);
+  assert.equal(await ok.ui.openTabs, T('tabsProtected'));
   assert.equal(ok.$('open-tabs').hidden, false);
   assert.equal(ok.$('open-tabs').getAttribute('role'), 'status');
   assert.deepEqual(ok.ext.session, {}, 'shown once');
   await ok.win.happyDOM.close();
 
   var some = await startOptions({}, { session: { openTabs: { protected: 1, failed: 1 } } });
-  assert.equal(await some.ui.openTabs, Options.OPEN_TABS.failed);
+  assert.equal(await some.ui.openTabs, T('tabsFailed'));
   await some.win.happyDOM.close();
 
   for (var opts of [{}, { session: { openTabs: { protected: 0, failed: 0 } } }, { sessionFails: true }]) {
@@ -839,20 +847,20 @@ test('options: the welcome page links the editor extension in both stores once, 
 });
 
 test('options: the welcome page copies a fake .env the engine masks into 4 placeholders (#132)', async function () {
-  var masked = core.createVault().sanitize(Options.SAMPLE_ENV, Settings.toSanitizerOptions(Settings.normalize({})));
+  var masked = core.createVault().sanitize(SAMPLE_ENV, Settings.toSanitizerOptions(Settings.normalize({})));
   assert.deepEqual(masked.countsByCategory, { OPENAI_KEY: 1, AWS_ACCESS_KEY: 1, GITHUB_TOKEN: 1, DB_URI: 1 });
-  var values = Options.SAMPLE_ENV.split('\n').filter(function (l) { return l && l[0] !== '#'; }).map(function (l) { return l.slice(l.indexOf('=') + 1); });
+  var values = SAMPLE_ENV.split('\n').filter(function (l) { return l && l[0] !== '#'; }).map(function (l) { return l.slice(l.indexOf('=') + 1); });
   assert.equal(values.length, 4);
   values.forEach(function (v) { assert.ok(!masked.sanitizedText.includes(v), 'masked: ' + v); });
 
   var writes = [];
   var o = await startOptions({}, { clipboard: { writeText: function (t) { writes.push(t); return Promise.resolve(); } } });
   assert.equal(o.$('sample-chats').hidden, true);
-  assert.equal(o.$('sample-text').value, Options.SAMPLE_ENV);
+  assert.equal(o.$('sample-text').value, SAMPLE_ENV);
   o.$('copySample').click();
   await wait(0);
-  assert.deepEqual(writes, [Options.SAMPLE_ENV]);
-  assert.equal(o.$('sample-status').textContent, Options.SAMPLE.copied);
+  assert.deepEqual(writes, [SAMPLE_ENV]);
+  assert.equal(o.$('sample-status').textContent, T('sampleCopied'));
   assert.equal(o.$('sample-status').getAttribute('role'), 'status');
   assert.deepEqual([].map.call(o.$('sample-status').querySelectorAll('a'), function (a) { return [a.textContent, a.href, a.target]; }),
     [['ChatGPT', 'https://chatgpt.com/', '_blank'], ['Claude', 'https://claude.ai/new', '_blank']]);
@@ -868,8 +876,8 @@ test('options: the welcome page copies a fake .env the engine masks into 4 place
     assert.equal(off.$('sample-manual').hidden, false);
     assert.equal(off.win.document.activeElement, off.$('sample-text'));
     assert.equal(off.$('sample-text').readOnly, true);
-    assert.equal(off.$('sample-text').selectionEnd - off.$('sample-text').selectionStart, Options.SAMPLE_ENV.length, 'all of it selected');
-    assert.equal(off.$('sample-status').textContent, Options.SAMPLE.manual);
+    assert.equal(off.$('sample-text').selectionEnd - off.$('sample-text').selectionStart, SAMPLE_ENV.length, 'all of it selected');
+    assert.equal(off.$('sample-status').textContent, T('sampleManual'));
     assert.equal(off.$('sample-chats').hidden, false);
     await off.win.happyDOM.close();
   }
@@ -879,8 +887,8 @@ test('options: the browser sample keeps the editor sample\'s fake values, and it
   var src = fs.readFileSync(path.join(__dirname, '..', 'vscode-extension', 'extension.js'), 'utf8');
   var editor = new Function(src.match(/var SAMPLE_ENV = \[[\s\S]*?\]\.join\('\\n'\) \+ '\\n';/)[0] + ' return SAMPLE_ENV;')();
   var body = function (text) { return text.split('\n').filter(function (l) { return l[0] !== '#'; }).join('\n'); };
-  assert.equal(body(Options.SAMPLE_ENV), body(editor));
-  assert.match(Options.SAMPLE_ENV.split('\n')[0], /^# .*fake/);
+  assert.equal(body(SAMPLE_ENV), body(editor));
+  assert.match(SAMPLE_ENV.split('\n')[0], /^# .*fake/);
   Options.SAMPLE_CHATS.forEach(function (chat) {
     assert.ok(Sites.BUILT_IN_HOSTS.indexOf(new URL(chat[1]).hostname) !== -1, chat[0] + ' is a protected chat');
   });
@@ -995,17 +1003,17 @@ test('options: activating and removing a licence key', async function () {
     var o = await startOptions({});
     o.$('activate').click();
     await wait(0);
-    assert.equal(o.$('license-error').textContent, Options.REASONS.empty);
+    assert.equal(o.$('license-error').textContent, T(Options.REASONS.empty));
 
     o.$('licenseKey').value = ' ' + KEYS.UNKNOWN + ' ';
     var r = await o.ui.activate();
     assert.equal(r.valid, false);
-    assert.equal(o.$('license-error').textContent, Options.REASONS.invalid);
+    assert.equal(o.$('license-error').textContent, T(Options.REASONS.invalid));
     assert.equal(o.ext.store.licenseKey, undefined);
 
     o.$('licenseKey').value = KEYS.REFUNDED;
     await o.ui.activate();
-    assert.equal(o.$('license-error').textContent, Options.REASONS.refunded);
+    assert.equal(o.$('license-error').textContent, T(Options.REASONS.refunded));
 
     o.$('licenseKey').value = KEYS.PRO;
     await o.ui.activate();
@@ -1033,7 +1041,7 @@ test('options: an unreachable Gumroad keeps the key; Firefox asks for consent fi
     var r = await o.ui.activate();
     assert.equal(r.reason, 'network_error');
     assert.equal(o.$('licenseKey').value, KEYS.PRO);
-    assert.equal(o.$('license-error').textContent, Options.REASONS.network_error);
+    assert.equal(o.$('license-error').textContent, T(Options.REASONS.network_error));
     await o.win.happyDOM.close();
   });
   var fake = gumroad.createFakeGumroad();
@@ -1041,7 +1049,7 @@ test('options: an unreachable Gumroad keeps the key; Firefox asks for consent fi
     var no = await startOptions({}, { firefox: true, consent: false });
     no.$('licenseKey').value = KEYS.PRO;
     assert.equal((await no.ui.activate()).reason, 'no_consent');
-    assert.equal(no.$('license-error').textContent, Options.REASONS.no_consent);
+    assert.equal(no.$('license-error').textContent, T(Options.REASONS.no_consent));
     assert.equal(fake.calls.length, 0, 'nothing is sent without consent');
     await no.win.happyDOM.close();
     var yes = await startOptions({}, { firefox: true });
@@ -1054,7 +1062,7 @@ test('options: an unreachable Gumroad keeps the key; Firefox asks for consent fi
   await h.withFetch(function () { return Promise.resolve({ json: function () { return Promise.resolve({ success: false }); } }); }, function () {
     return odd.ui.activate();
   });
-  assert.equal(odd.$('license-error').textContent, Options.REASONS.invalid);
+  assert.equal(odd.$('license-error').textContent, T(Options.REASONS.invalid));
   await odd.win.happyDOM.close();
 });
 
@@ -1122,7 +1130,7 @@ test('options: Pro users add and remove their own AI sites; the browser asks per
     var none = await startOptions({});
     none.$('siteInput').value = 'ai.example.com';
     assert.equal(await none.ui.addSite(), false);
-    assert.equal(none.$('sites-error').textContent, Options.SITE_REASONS.no_pro);
+    assert.equal(none.$('sites-error').textContent, T(Options.SITE_REASONS.no_pro));
     assert.deepEqual(none.ext.requested, [], 'no permission prompt without a licence key');
     assert.match(none.win.document.querySelector('a[href*="utm_content=browser_custom_site"]').textContent, /own AI sites/);
     await none.win.happyDOM.close();
@@ -1131,7 +1139,7 @@ test('options: Pro users add and remove their own AI sites; the browser asks per
     [['', 'empty'], ['ftp://x.example', 'invalid'], ['chatgpt.com', 'built_in']].forEach(function (c) {
       o.$('siteInput').value = c[0];
       o.$('addSite').click();
-      assert.equal(o.$('sites-error').textContent, Options.SITE_REASONS[c[1]]);
+      assert.equal(o.$('sites-error').textContent, T(Options.SITE_REASONS[c[1]]));
     });
     o.$('siteInput').value = 'https://ai.example.com/chat';
     assert.equal(await o.ui.addSite(), true);
@@ -1152,7 +1160,7 @@ test('options: Pro users add and remove their own AI sites; the browser asks per
     assert.equal(o.ext.store.siteInput, undefined, 'typing an address saves nothing');
     o.$('siteInput').value = 'ai.example.com';
     assert.equal(await o.ui.addSite(), false);
-    assert.equal(o.$('sites-error').textContent, Options.SITE_REASONS.duplicate);
+    assert.equal(o.$('sites-error').textContent, T(Options.SITE_REASONS.duplicate));
 
     o.$('siteList').querySelector('button[aria-label="Remove https://ai.example.com"]').click();
     await wait(0);
@@ -1177,21 +1185,21 @@ test('options: a refused prompt, a refunded key, an unreachable Gumroad and a fa
     var denied = await startOptions({ licenseKey: KEYS.PRO }, { grantSites: false });
     denied.$('siteInput').value = 'ai.example.com';
     assert.equal(await denied.ui.addSite(), false);
-    assert.equal(denied.$('sites-error').textContent, Options.SITE_REASONS.denied);
+    assert.equal(denied.$('sites-error').textContent, T(Options.SITE_REASONS.denied));
     assert.equal(denied.ext.store.customSites, undefined);
     await denied.win.happyDOM.close();
 
     var refunded = await startOptions({ licenseKey: KEYS.REFUNDED });
     refunded.$('siteInput').value = 'ai.example.com';
     assert.equal(await refunded.ui.addSite(), false);
-    assert.equal(refunded.$('sites-error').textContent, Options.SITE_REASONS.no_pro);
+    assert.equal(refunded.$('sites-error').textContent, T(Options.SITE_REASONS.no_pro));
     assert.equal(refunded.ext.granted.size, 0, 'the access just granted is given back');
     await refunded.win.happyDOM.close();
 
     var refusedRefund = await startOptions({ licenseKey: KEYS.REFUNDED }, { grantSites: false });
     refusedRefund.$('siteInput').value = 'ai.example.com';
     assert.equal(await refusedRefund.ui.addSite(), false);
-    assert.equal(refusedRefund.$('sites-error').textContent, Options.SITE_REASONS.no_pro);
+    assert.equal(refusedRefund.$('sites-error').textContent, T(Options.SITE_REASONS.no_pro));
     await refusedRefund.win.happyDOM.close();
 
     var noConsent = await startOptions({ licenseKey: KEYS.PRO }, { firefox: true, consent: false });
@@ -1209,12 +1217,12 @@ test('options: a refused prompt, a refunded key, an unreachable Gumroad and a fa
     assert.match(broken.$('siteList').textContent, /off: no access/);
     broken.$('siteInput').value = 'ai.example.com';
     assert.equal(await broken.ui.addSite(), false);
-    assert.equal(broken.$('sites-error').textContent, Options.SITE_REASONS.failed);
+    assert.equal(broken.$('sites-error').textContent, T(Options.SITE_REASONS.failed));
     await broken.ui.removeSite('https://old.example/*');
     assert.equal(broken.$('sites-status').textContent, 'Removed https://old.example.');
     broken.ext.permissions.remove = function () { return Promise.reject(new Error('no')); };
     await broken.ui.removeSite('https://ai.example.com/*');
-    assert.equal(broken.$('sites-error').textContent, Options.SITE_REASONS.failed);
+    assert.equal(broken.$('sites-error').textContent, T(Options.SITE_REASONS.failed));
     await broken.win.happyDOM.close();
   });
   await h.withFetch(function () { return Promise.reject(new Error('offline')); }, async function () {
@@ -2220,7 +2228,7 @@ test('popup: a chat tab shows its masked count from the tab, never a value; the 
   p.$('enabled').checked = false;
   p.$('enabled').dispatchEvent(new p.win.Event('change'));
   assert.equal(p.ext.store.enabled, false);
-  assert.equal(p.text('state'), Popup.TEXT.off);
+  assert.equal(p.text('state'), T('popOff'));
   await wait(0);
   assert.equal(p.text('detail'), '2 secrets masked in this tab.');
   p.$('settings').click();
@@ -2230,7 +2238,7 @@ test('popup: a chat tab shows its masked count from the tab, never a value; the 
   // #128: with the switch off, a free user's built-in site never hears about a licence key, reopened or switched back
   // on while the tab still answers from before the change
   var off = await startPopup({ enabled: false }, 'https://chatgpt.com/c/1', { tabStatus: { masked: 1, covered: true } });
-  assert.equal(off.text('state'), Popup.TEXT.off);
+  assert.equal(off.text('state'), T('popOff'));
   assert.equal(off.text('detail'), '1 secret masked in this tab.');
   off.$('enabled').checked = true;
   off.$('enabled').dispatchEvent(new off.win.Event('change'));
@@ -2239,16 +2247,16 @@ test('popup: a chat tab shows its masked count from the tab, never a value; the 
   assert.equal(off.text('detail'), '1 secret masked in this tab.');
   await off.win.happyDOM.close();
   var none = await startPopup({ enabled: false }, 'https://claude.ai/new');
-  assert.equal(none.text('state'), Popup.TEXT.off);
+  assert.equal(none.text('state'), T('popOff'));
   assert.equal(none.text('detail'), null, 'off and no script in the tab: no reload request either');
   await none.win.happyDOM.close();
 
-  assert.equal(Popup.masked(0), 'No secrets masked in this tab yet.');
-  assert.equal(Popup.masked(1), '1 secret masked in this tab.');
-  for (var [status, line] of [[undefined, Popup.TEXT.reload], [null, Popup.TEXT.reload], [{}, Popup.TEXT.reload], [{ masked: 1, covered: false }, Popup.TEXT.needsPro]]) {
+  assert.equal(T('popMaskedNone'), 'No secrets masked in this tab yet.');
+  assert.equal(Settings.counted('popMasked', 1), '1 secret masked in this tab.');
+  for (var [status, line] of [[undefined, T('popReload')], [null, T('popReload')], [{}, T('popReload')], [{ masked: 1, covered: false }, T('popNeedsPro')]]) {
     var q = await startPopup({}, 'https://claude.ai/new', status === undefined ? {} : { tabStatus: status });
     assert.equal(q.text('detail'), line, 'a tab without PasteShield yet (opened before the install) asks for a reload');
-    assert.equal(q.text('state'), line === Popup.TEXT.needsPro ? 'Not protected on claude.ai.' : 'Protected on claude.ai.');
+    assert.equal(q.text('state'), line === T('popNeedsPro') ? 'Not protected on claude.ai.' : 'Protected on claude.ai.');
     await q.win.happyDOM.close();
   }
 });
@@ -2256,7 +2264,7 @@ test('popup: a chat tab shows its masked count from the tab, never a value; the 
 test('popup: pages PasteShield cannot run on, and an administrator\'s switch (#120)', async function () {
   for (var url of [undefined, 'chrome://extensions/', 'not a url', 'http://[::1]/']) {
     var p = await startPopup({ enabled: false }, url, { managed: { enabled: true } });
-    assert.equal(p.text('state'), Popup.TEXT.other, String(url));
+    assert.equal(p.text('state'), T('popOther'), String(url));
     assert.equal(p.text('detail'), null);
     assert.deepEqual(p.ext.sentTo, []);
     assert.equal(p.$('enabled').checked, true);
@@ -2306,13 +2314,13 @@ test('popup: another site offers Pro, or for a Pro user one click to protect it 
   await pro.win.happyDOM.close();
 
   var denied = await startPopup({ licenseKey: 'K' }, 'https://ai.example.com/chat', { grantSites: false });
-  assert.equal(await denied.ui.protect(), Popup.TEXT.denied);
+  assert.equal(await denied.ui.protect(), T('popDenied'));
   await denied.win.happyDOM.close();
   for (var reply of [{ added: false }, undefined, new Error('no worker')]) {
     var failed = await startPopup({ licenseKey: 'K' }, 'http://intranet.example/chat', { sessionFails: true });
     failed.ext.runtime.sendMessage = function () { return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply); };
-    assert.equal(await failed.ui.protect(), Popup.TEXT.failed);
-    assert.equal(failed.text('detail'), Popup.TEXT.failed);
+    assert.equal(await failed.ui.protect(), T('popFailed'));
+    assert.equal(failed.text('detail'), T('popFailed'));
     await failed.win.happyDOM.close();
   }
 });
@@ -2378,4 +2386,113 @@ test('content: tells the popup how many secrets this tab masked and whether its 
   own.cs.onStatus({ type: Content.STATUS_MESSAGE }, {}, answer);
   assert.deepEqual(reply, { masked: 0, covered: false }, 'an own site without Pro is off');
   await done(own);
+});
+
+// #205: the interface in each language
+var SRC_DIR = path.join(__dirname, '..', 'browser-extension', 'src');
+
+/** Every text and aria-label under `root`, whitespace collapsed. */
+function shownTexts(win, root) {
+  var out = [];
+  var walker = win.document.createTreeWalker(root, win.NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) out.push(walker.currentNode.textContent.trim());
+  root.querySelectorAll('[aria-label]').forEach(function (el) { out.push(el.getAttribute('aria-label')); });
+  return out.filter(Boolean);
+}
+
+/** The English pieces of each message that has another text in `locale`. */
+function englishPieces(locale) {
+  var pieces = new Set();
+  Object.keys(MESSAGES.en).forEach(function (key) {
+    MESSAGES.en[key].message.split(/\{\d\}/).forEach(function (part) {
+      if (/[a-z]{2}.* .*[a-z]{2}/i.test(part) && !MESSAGES[locale][key].message.includes(part.trim())) pieces.add(part.trim());
+    });
+  });
+  return pieces;
+}
+
+test('languages: every message is used, every used key exists, and English pages keep the text in their HTML (#205)', async function () {
+  var sources = ['settings.js', 'content.js', 'popup.js', 'options.js', 'popup.html', 'options.html'].map(function (f) {
+    return fs.readFileSync(path.join(SRC_DIR, f), 'utf8');
+  }).join('\n') + fs.readFileSync(path.join(SRC_DIR, '..', 'manifest.json'), 'utf8') + '__MSG_extNameFirefox__';
+  Object.keys(MESSAGES.en).forEach(function (key) {
+    var name = key.replace(/One$/, '');
+    assert.ok(["'" + key + "'", '"' + key + '"', "'" + name + "'", '__MSG_' + key + '__'].some(function (use) { return sources.includes(use); }), key + ' is used');
+  });
+  for (var [html, start] of [[OPTIONS_HTML, startOptions], [POPUP_HTML, startPopup]]) {
+    var plain = new Window();
+    plain.document.write(html);
+    var o = await start({});
+    plain.document.querySelectorAll('[data-i18n]').forEach(function (el, i) {
+      var key = el.getAttribute('data-i18n');
+      assert.ok(MESSAGES.en[key], key);
+      var marks = MESSAGES.en[key].message.match(/\{\d\}/g) || [];
+      assert.equal(marks.length, el.children.length, key + ' places each child element');
+      assert.equal(o.win.document.querySelectorAll('[data-i18n]')[i].textContent, el.textContent, key);
+    });
+    plain.document.querySelectorAll('[data-i18n-label]').forEach(function (el) {
+      assert.equal(el.getAttribute('aria-label'), T(el.getAttribute('data-i18n-label')));
+    });
+    await plain.happyDOM.close();
+    await o.win.happyDOM.close();
+  }
+});
+
+test('languages: popup, settings and notice show no English in zh_CN, ja and de (#205)', async function () {
+  try {
+    for (var locale of LOCALES.slice(1)) {
+      var pieces = englishPieces(locale);
+      var clean = function (win, root, where) {
+        shownTexts(win, root).forEach(function (text) {
+          pieces.forEach(function (piece) { assert.ok(!text.includes(piece), locale + ' ' + where + ': ' + text); });
+        });
+      };
+      var o = await startOptions({ customSites: ['https://ai.example.com/*'], namesToMask: ['a', 'b', 'c', 'd'] }, { locale: locale, session: { openTabs: { protected: 1 } } });
+      await o.ui.openTabs;
+      await o.ui.copySample();
+      await o.ui.activate();
+      assert.equal(o.win.document.documentElement.lang, MESSAGES[locale].htmlLang.message);
+      clean(o.win, o.win.document.body, 'settings');
+      assert.equal(o.$('sample-status').querySelectorAll('a').length, 2, locale + ': the copied line links ChatGPT and Claude');
+      assert.match(o.$('siteList').textContent, /https:\/\/ai\.example\.com/);
+      await o.win.happyDOM.close();
+
+      var p = await startPopup({ customSites: ['https://ai.example.com/*'] }, 'https://ai.example.com/', { locale: locale });
+      clean(p.win, p.win.document.body, 'popup');
+      assert.match(p.text('state'), /ai\.example\.com/);
+      assert.ok(p.$('pro').contains(p.$('buy')) && p.$('pro').contains(p.$('haveKey')), 'both Pro controls stay in the line');
+      await p.win.happyDOM.close();
+
+      var t = await startContent('<textarea id="ed"></textarea>', {}, { locale: locale });
+      paste(t.win, t.doc.getElementById('ed'), ENV_TEXT);
+      await wait(150);
+      clean(t.win, t.cs.notice.panel, 'notice');
+      assert.match(t.cs.notice.status.textContent, /PasteShield.*1.*OPENAI_KEY/);
+      assert.equal(t.cs.notice.panel.lang, MESSAGES[locale].htmlLang.message);
+      await done(t);
+    }
+    Settings.useLanguage(fakeExt({}, { locale: 'ja' }));
+    assert.doesNotMatch(Settings.describeTooLarge(['a.log'], 2), /。 /, 'no space after a Japanese full stop');
+  } finally {
+    Settings.useLanguage(fakeExt({}));
+  }
+});
+
+test('languages: a tab left from before an extension update still masks and says so when i18n throws (#205)', async function () {
+  var t = await startContent('<textarea id="ed"></textarea>', {});
+  t.ext.i18n.getMessage = function () { throw new Error('Extension context invalidated.'); };
+  var ed = t.doc.getElementById('ed');
+  var e = paste(t.win, ed, ENV_TEXT);
+  await wait(150);
+  assert.equal(e.defaultPrevented, true);
+  assert.match(ed.value, /<OPENAI_KEY_1>/);
+  assert.match(t.cs.notice.status.textContent, /masked 1 secret/);
+  for (var say of [function () { return Settings.describeFiles(1, ['a']); }, function () { return Settings.describeTooLarge(['a'], 1); }, function () { return Settings.describeTooLarge(['a', 'b'], 0); },
+    function () { return Settings.describeBlockedPaste(['a']); }, function () { return Settings.describeCopy(2); }, Settings.describeSiteNeedsPro,
+    function () { return Settings.describeSendMasking({ totalRedactions: 2, countsByCategory: { A: 2 } }, 'click'); }, function () { return Settings.describeSendOriginal('enter'); },
+    function () { return Settings.describeMasking({ totalRedactions: 0 }, { licenceUnchecked: true }); }]) assert.ok(say());
+  var used = fs.readFileSync(path.join(SRC_DIR, 'content.js'), 'utf8').match(/Settings\.t\('\w+'/g).map(function (u) { return u.slice(12, -1); });
+  assert.deepEqual(used.filter(function (key) { return Settings.NOTICE_KEYS.indexOf(key) === -1; }), [], 'every notice text is read at the start');
+  await done(t);
+  Settings.useLanguage(fakeExt({}));
 });

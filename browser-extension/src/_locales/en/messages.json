@@ -1,6 +1,392 @@
 {
   "extName": {
-    "message": "PasteShield: Mask & Redact API Keys, Secrets & PII in ChatGPT & AI Chats",
-    "description": "Edge Add-ons lists only the languages a package declares; the manifest keeps its literal strings."
+    "message": "PasteShield: Mask & Redact API Keys, Secrets & PII in ChatGPT & AI Chats"
+  },
+  "extNameFirefox": {
+    "message": "PasteShield: Mask API Keys & PII in AI Chats"
+  },
+  "extDescription": {
+    "message": "Masks API keys, passwords and PII such as emails and card numbers as you paste into AI chats; real values return only to you."
+  },
+  "htmlLang": {
+    "message": "en"
+  },
+  "pastedAsIs": {
+    "message": "PasteShield pasted this as is."
+  },
+  "rulesUnchecked": {
+    "message": "Your custom rules are off: PasteShield could not check your licence and tries again on your next paste."
+  },
+  "rulesNeedPro": {
+    "message": "Your custom rules apply with Pro."
+  },
+  "maskedOne": {
+    "message": "PasteShield masked {1} secret ({2})."
+  },
+  "masked": {
+    "message": "PasteShield masked {1} secrets ({2})."
+  },
+  "aiSeesPlaceholders": {
+    "message": "The AI sees placeholders; replies show the real values only on this screen."
+  },
+  "maskedSendOne": {
+    "message": "PasteShield masked {1} secret ({2}) before sending."
+  },
+  "maskedSend": {
+    "message": "PasteShield masked {1} secrets ({2}) before sending."
+  },
+  "sendAgainEnter": {
+    "message": "Press Enter again to send the masked text."
+  },
+  "sendAgainClick": {
+    "message": "Click Send again to send the masked text."
+  },
+  "originalBackEnter": {
+    "message": "Your original text is back. Press Enter to send it as it is, secrets included."
+  },
+  "originalBackClick": {
+    "message": "Your original text is back. Click Send to send it as it is, secrets included."
+  },
+  "siteNeedsPro": {
+    "message": "PasteShield is off on this site: your own AI sites need PasteShield Pro. Check your licence key in the PasteShield settings."
+  },
+  "copiedOne": {
+    "message": "Copied with {1} real value (PasteShield, this device only)."
+  },
+  "copied": {
+    "message": "Copied with {1} real values (PasteShield, this device only)."
+  },
+  "maskedFilesOne": {
+    "message": "PasteShield masked {1} secret in {2}."
+  },
+  "maskedFiles": {
+    "message": "PasteShield masked {1} secrets in {2}."
+  },
+  "aiGetsCopy": {
+    "message": "The AI gets a copy with placeholders; replies show the real values only on this screen."
+  },
+  "pasteStopped": {
+    "message": "PasteShield stopped the paste of {1}: this browser cannot paste a checked copy of a file."
+  },
+  "dropInstead": {
+    "message": "Drop or attach it instead, and the AI gets a copy with placeholders."
+  },
+  "heldBack": {
+    "message": "PasteShield held back {1}: text files over 5 MB are too large to check for secrets."
+  },
+  "heldChoiceOne": {
+    "message": "{1} sends it as it is, or attach a smaller part{2}"
+  },
+  "heldChoice": {
+    "message": "{1} sends them as they are, or attach a smaller part{2}"
+  },
+  "heldEnd": {
+    "message": "."
+  },
+  "heldOthersOne": {
+    "message": "; the other files go with {1} secret masked."
+  },
+  "heldOthers": {
+    "message": "; the other files go with {1} secrets masked."
+  },
+  "rate": {
+    "message": "Is PasteShield helping? Rate it"
+  },
+  "pasteOriginal": {
+    "message": "Paste original"
+  },
+  "dismiss": {
+    "message": "Dismiss"
+  },
+  "keepOriginal": {
+    "message": "Keep original"
+  },
+  "dropOriginal": {
+    "message": "Drop original"
+  },
+  "attachOriginal": {
+    "message": "Attach original"
+  },
+  "attachUnchecked": {
+    "message": "Attach unchecked"
+  },
+  "shownHere": {
+    "message": "{1} (shown by PasteShield on this device only)"
+  },
+  "setByOrg": {
+    "message": "Set by your organization"
+  },
+  "maskOnPaste": {
+    "message": "Mask secrets when I paste into an AI chat"
+  },
+  "popOther": {
+    "message": "PasteShield works on AI chat pages. Open one to see its status here."
+  },
+  "popOff": {
+    "message": "Masking is off. Turn it on below."
+  },
+  "popReload": {
+    "message": "Reload this tab to protect it."
+  },
+  "popNeedsPro": {
+    "message": "PasteShield is off on this site: check your licence key in the settings."
+  },
+  "popDenied": {
+    "message": "The browser did not give PasteShield access to this site, so nothing changed."
+  },
+  "popFailed": {
+    "message": "The browser could not set PasteShield up on this site. Try again from the settings."
+  },
+  "popMaskedNone": {
+    "message": "No secrets masked in this tab yet."
+  },
+  "popMaskedOne": {
+    "message": "{1} secret masked in this tab."
+  },
+  "popMasked": {
+    "message": "{1} secrets masked in this tab."
+  },
+  "popOpen": {
+    "message": "Not protected on {1}."
+  },
+  "popOwnNeedsPro": {
+    "message": "Off on {1}: your own AI sites need Pro."
+  },
+  "popOn": {
+    "message": "Protected on {1}."
+  },
+  "popAdded": {
+    "message": "PasteShield now protects {1}. Reload this tab if it shows no masking."
+  },
+  "popProtect": {
+    "message": "Protect this site"
+  },
+  "popPro": {
+    "message": "Protecting your own AI sites is a Pro feature. {1} {2}"
+  },
+  "getPro": {
+    "message": "Get Pro"
+  },
+  "haveKey": {
+    "message": "I have a key"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "optTitle": {
+    "message": "PasteShield settings"
+  },
+  "optManaged": {
+    "message": "Your organization manages some of these settings. They are marked {1} and cannot be changed here."
+  },
+  "howTitle": {
+    "message": "How it works"
+  },
+  "tryIntro": {
+    "message": "Try it first with fake secrets: copy a sample {1} and paste it into an AI chat."
+  },
+  "copySample": {
+    "message": "Copy a sample .env"
+  },
+  "sampleLabel": {
+    "message": "Sample .env with fake secrets"
+  },
+  "sampleChats": {
+    "message": "AI chats PasteShield protects"
+  },
+  "sampleComment": {
+    "message": "PasteShield sample: every value below is fake. Paste it into an AI chat, then ask the AI to repeat it."
+  },
+  "sampleCopied": {
+    "message": "Copied 4 fake secrets. Paste them into ChatGPT, Claude or any chat below, then ask the AI to repeat them."
+  },
+  "sampleManual": {
+    "message": "Your browser did not let PasteShield copy, so the sample is selected below. Press ⌘C or Ctrl+C, paste it into ChatGPT, Claude or any chat below, then ask the AI to repeat it."
+  },
+  "howPaste": {
+    "message": "Paste code, logs or a {1} file into a supported AI chat as usual, or drop, attach or paste the file. Text files up to 5 MB are masked, including {2}, {3} and other files with no extension; images and PDFs go as they are, and a larger text file waits until you choose {4}."
+  },
+  "howPlaceholders": {
+    "message": "Secrets become placeholders such as {1} before the site sees them. A notice says what was masked and offers {2}."
+  },
+  "howReplies": {
+    "message": "When a reply mentions a placeholder, this tab shows the real value in green, on your screen only. Copying the reply, or its Copy button, gives you the real values too. Placeholders are kept in this tab's memory and forgotten when it closes."
+  },
+  "howEditors": {
+    "message": "Using AI in your editor too? The same masking works in VS Code, Cursor and Windsurf: {1} · {2}"
+  },
+  "howPrivacy": {
+    "message": "Nothing is sent anywhere except the optional Pro licence check to Gumroad. {1}"
+  },
+  "privacyPolicy": {
+    "message": "Privacy policy"
+  },
+  "maskingTitle": {
+    "message": "Masking"
+  },
+  "optReveal": {
+    "message": "Show real values in replies on this screen"
+  },
+  "optRestore": {
+    "message": "Copy real values when I copy a reply or use its Copy button"
+  },
+  "optTyped": {
+    "message": "Check typed text when I send it, and mask secrets first"
+  },
+  "optFiles": {
+    "message": "Mask dropped text and dropped, attached or pasted text files"
+  },
+  "optEmails": {
+    "message": "Also mask email addresses"
+  },
+  "optPersonal": {
+    "message": "Also mask card numbers, IBANs and US Social Security numbers"
+  },
+  "optPhones": {
+    "message": "Also mask phone numbers"
+  },
+  "optIps": {
+    "message": "Also mask private IP addresses"
+  },
+  "optEntropy": {
+    "message": "Also mask random-looking tokens (entropy check)"
+  },
+  "saved": {
+    "message": "Saved."
+  },
+  "namesTitle": {
+    "message": "Names and words"
+  },
+  "namesIntro": {
+    "message": "Client, colleague and project names you never want an AI to see. Each becomes a placeholder such as {1}, matched as a whole word in any case, and replies show the real name on this screen only. Up to 3 for free; as many as you like with Pro."
+  },
+  "namesLabel": {
+    "message": "Names and words to mask, one per line, for example {1}"
+  },
+  "namesLimit": {
+    "message": "Without Pro only your first {1} names are masked; Pro masks all {2}."
+  },
+  "getPasteShieldPro": {
+    "message": "Get PasteShield Pro"
+  },
+  "proTitle": {
+    "message": "Pro rules"
+  },
+  "proIntro": {
+    "message": "With a PasteShield Pro or CraftLeaf All-Access licence, your company domains and custom patterns are masked too, the same rules as in the VS Code extension."
+  },
+  "proDomains": {
+    "message": "Company domains, one per line"
+  },
+  "proPatterns": {
+    "message": "Custom patterns, one per line, as {1}"
+  },
+  "proPatternForm": {
+    "message": "LABEL::regular expression"
+  },
+  "proKey": {
+    "message": "Gumroad licence key"
+  },
+  "activate": {
+    "message": "Activate"
+  },
+  "removeKey": {
+    "message": "Remove key"
+  },
+  "keyEmpty": {
+    "message": "Paste your licence key first."
+  },
+  "keyInvalid": {
+    "message": "Gumroad does not know this key for PasteShield Pro or CraftLeaf All-Access. Check that you copied all of it."
+  },
+  "keyRefunded": {
+    "message": "This purchase was refunded or disputed, so the key no longer unlocks Pro."
+  },
+  "keyNetwork": {
+    "message": "Could not reach api.gumroad.com. A company network may block it. Your key is kept; try again later. Free masking keeps working."
+  },
+  "keyNoConsent": {
+    "message": "Pro needs your permission to send the licence key to Gumroad for the check."
+  },
+  "keyChecking": {
+    "message": "Checking the key with Gumroad…"
+  },
+  "keyActive": {
+    "message": "PasteShield Pro is active: Pro rules apply in every open AI chat tab."
+  },
+  "keyActiveAll": {
+    "message": "CraftLeaf All-Access is active: Pro rules apply in every open AI chat tab."
+  },
+  "keyRemoved": {
+    "message": "Licence key removed."
+  },
+  "keyByOrg": {
+    "message": "Your organization set the licence key: Pro rules apply in every AI chat tab."
+  },
+  "keySaved": {
+    "message": "A licence key is saved. Click Activate to check it again."
+  },
+  "sitesTitle": {
+    "message": "Your AI sites (Pro)"
+  },
+  "sitesIntro": {
+    "message": "With Pro, PasteShield also works on AI chats it does not know yet, such as your company's own AI portal or a chat you host yourself. Your browser asks you once for access to each site you add; no other site gets access. Activate your licence key above first."
+  },
+  "sitesAddress": {
+    "message": "Address of an AI chat site, for example https://ai.example.com"
+  },
+  "sitesAdd": {
+    "message": "Add site"
+  },
+  "sitesList": {
+    "message": "Your AI sites"
+  },
+  "sitesGetPro": {
+    "message": "Get PasteShield Pro for your own AI sites"
+  },
+  "siteOff": {
+    "message": "off: no access or no Pro licence"
+  },
+  "siteRemove": {
+    "message": "Remove"
+  },
+  "siteRemoveLabel": {
+    "message": "Remove {1}"
+  },
+  "siteAdding": {
+    "message": "Adding {1}…"
+  },
+  "siteAdded": {
+    "message": "PasteShield now protects {1}. Reload its open tabs."
+  },
+  "siteRemoved": {
+    "message": "Removed {1}."
+  },
+  "siteEmpty": {
+    "message": "Type the address of the AI chat site first."
+  },
+  "siteInvalid": {
+    "message": "That is not a web address PasteShield can protect. Use the address in your browser bar, such as https://ai.example.com."
+  },
+  "siteBuiltIn": {
+    "message": "PasteShield already protects this site."
+  },
+  "siteDuplicate": {
+    "message": "This site is already in your list."
+  },
+  "siteNoPro": {
+    "message": "Your own AI sites need PasteShield Pro or CraftLeaf All-Access. Activate your licence key above first."
+  },
+  "siteDenied": {
+    "message": "The browser did not give PasteShield access to this site, so nothing was added."
+  },
+  "siteFailed": {
+    "message": "The browser could not set PasteShield up on this site. Remove it and add it again."
+  },
+  "tabsProtected": {
+    "message": "Your open AI chat tabs are protected now."
+  },
+  "tabsFailed": {
+    "message": "Reload AI chat tabs that were open before you installed PasteShield."
   }
 }

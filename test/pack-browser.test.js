@@ -51,8 +51,14 @@ test('pack-browser: builds both targets clean and byte-identical', async functio
   assert.equal(firefox.browser_specific_settings.gecko.id, pack.GECKO_ID);
   // #107: the store name carries one search brand; AMO's 45-character cap keeps Firefox on the short name
   var chromium = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, 'manifest.json'), 'utf8'));
-  assert.match(chromium.name, /^PasteShield: .*ChatGPT/);
-  assert.equal(firefox.name, pack.FIREFOX_NAME);
+  var english = JSON.parse(fs.readFileSync(path.join(again.results[0].dir, '_locales', 'en', 'messages.json'), 'utf8'));
+  for (var shown of [chromium, firefox]) {
+    ['name', 'description'].forEach(function (field) { // as the English store page shows it
+      shown[field] = pack.resolveText(shown[field], { extName: english.extName.message, extNameFirefox: english.extNameFirefox.message, extDescription: english.extDescription.message });
+    });
+  }
+  assert.equal(chromium.name, 'PasteShield: Mask & Redact API Keys, Secrets & PII in ChatGPT & AI Chats');
+  assert.equal(firefox.name, 'PasteShield: Mask API Keys & PII in AI Chats');
   // #109: Chromium reads an administrator's policy through the schema; Firefox through policies.json
   assert.equal(chromium.storage.managed_schema, 'managed_schema.json');
   assert.equal(firefox.storage, undefined);
@@ -200,4 +206,34 @@ test('pack-browser: the own-sites registrations mirror the manifest\'s content s
     assert.equal(regs[i].world, cs.world);
   });
   assert.deepEqual(Sites.PAGE_JS, [pack.PAGE_WORLD_JS]);
+});
+
+test('pack-browser: a language that lacks a message, breaks a store limit or holds a $ stops the release (#205)', async function () {
+  var pack = await load();
+  var root = tempRoot('languages');
+  var built = pack.packageFiles(root, 'chromium', VERSION);
+  assert.deepEqual([...pack.localeTexts(built.files).keys()].sort(), ['de', 'en', 'ja', 'zh_CN']);
+  var problems = function (target, edit) {
+    var files = new Map(built.files);
+    var de = JSON.parse(files.get('_locales/de/messages.json').toString('utf8'));
+    edit(de);
+    files.set('_locales/de/messages.json', Buffer.from(JSON.stringify(de)));
+    return pack.localeProblems(pack.manifestFor(built.manifest, target, VERSION), target, files);
+  };
+  var cases = [
+    [function (de) { delete de.dismiss; }, 'message dismiss is missing'],
+    [function (de) { de.dismiss.message = ''; }, 'message dismiss is missing'],
+    [function (de) { de.extra = { message: 'x' }; }, 'message extra is not in en'],
+    [function (de) { de.popOn.message = 'Geschützt.'; }, 'message popOn has the values none, not {1}'],
+    [function (de) { de.dismiss.message = '{1}'; }, 'message dismiss has the values {1}, not none'],
+    [function (de) { de.dismiss.message = 'für $name$'; }, 'message dismiss holds a $'],
+    [function (de) { de.extName.message = 'x'.repeat(76); }, 'name is 76 characters (max 75)'],
+    [function (de) { de.extDescription.message = 'x'.repeat(133); }, 'description is 133 characters (max 132)'],
+    [function (de) { de.extDescription.message = 'Claude'; }, 'name and description name 2 brands (max 1, store keyword-spam rule)']
+  ];
+  assert.deepEqual(problems('chromium', function () {}), []);
+  assert.deepEqual(problems('firefox', function () {}), []);
+  cases.forEach(function (c) { assert.deepEqual(problems('chromium', c[0]), ['chromium: de: ' + c[1]]); });
+  assert.deepEqual(problems('firefox', function (de) { de.extNameFirefox.message = 'x'.repeat(46); }), ['firefox: de: name is 46 characters (max 45)']);
+  assert.ok(problems('chromium', function (de) { delete de.extName; }).includes('chromium: de: name or description is empty'));
 });

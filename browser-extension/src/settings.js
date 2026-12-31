@@ -108,63 +108,109 @@
     return cleanList(String(text == null ? '' : text).split(/\r?\n/));
   }
 
+  // Interface text (#205): _locales/<language>/messages.json, `{1}` marks where a value goes. Chrome's own $1 is not
+  // used: one undefined $name$ in a message stops the whole extension from loading.
+  var i18n = null;
+  var texts = {};
+  // read when the content script starts: once the extension updates, an old tab's i18n calls throw, and a notice that
+  // cannot be written must never cost the user their paste
+  var NOTICE_KEYS = ['htmlLang', 'pastedAsIs', 'rulesUnchecked', 'rulesNeedPro', 'maskedOne', 'masked', 'aiSeesPlaceholders', 'maskedSendOne',
+    'maskedSend', 'sendAgainEnter', 'sendAgainClick', 'originalBackEnter', 'originalBackClick', 'siteNeedsPro', 'copiedOne', 'copied',
+    'maskedFilesOne', 'maskedFiles', 'aiGetsCopy', 'pasteStopped', 'dropInstead', 'heldBack', 'heldChoiceOne', 'heldChoice', 'heldEnd',
+    'heldOthersOne', 'heldOthers', 'rate', 'pasteOriginal', 'dismiss', 'keepOriginal', 'dropOriginal', 'attachOriginal', 'attachUnchecked',
+    'shownHere'];
+
+  function template(key) {
+    if (!(key in texts)) texts[key] = i18n.getMessage(key);
+    return texts[key];
+  }
+
+  /** Takes the interface language from the browser. */
+  function useLanguage(ext) {
+    i18n = ext.i18n;
+    texts = {};
+    NOTICE_KEYS.forEach(template);
+  }
+
+  /** The text for `key`, its `{1}`, `{2}` replaced by the further arguments. */
+  function t(key) {
+    var values = arguments;
+    return template(key).replace(/\{(\d)\}/g, function (_all, n) { return String(values[n]); });
+  }
+
+  /** The text for a count, given as `{1}`: `key` + "One" for exactly one. */
+  function counted(key, n, more) {
+    return t(n === 1 ? key + 'One' : key, n, more);
+  }
+
+  /** Joins sentences; Chinese and Japanese put no space after their full stop. */
+  function sentences(list) {
+    return list.reduce(function (text, next) { return text + (text.slice(-1) === '。' ? '' : ' ') + next; });
+  }
+
+  /**
+   * Puts the page in the interface language. In a [data-i18n] element's text, `{n}` stands for its nth child element,
+   * which moves there whole; [data-i18n-label] names an aria-label.
+   */
+  function localize(doc) {
+    doc.documentElement.lang = t('htmlLang');
+    doc.querySelectorAll('[data-i18n]').forEach(function (el) {
+      var children = Array.from(el.children);
+      var parts = template(el.getAttribute('data-i18n')).split(/\{(\d)\}/);
+      el.textContent = '';
+      parts.forEach(function (part, i) { el.appendChild(i % 2 ? children[part - 1] : doc.createTextNode(part)); });
+    });
+    doc.querySelectorAll('[data-i18n-label]').forEach(function (el) {
+      el.setAttribute('aria-label', t(el.getAttribute('data-i18n-label')));
+    });
+  }
+
   /** The paste notice: what was masked and where the real values show. */
   /** `opts.licenceUnchecked`: Gumroad could not be reached, so Pro rules are off for now (#68). */
   function describeMasking(result, opts) {
-    var unchecked = Boolean(opts && opts.licenceUnchecked);
-    var gated = unchecked
-      ? ' Your custom rules are off: PasteShield could not check your licence and tries again on your next paste.'
-      : ' Your custom rules apply with Pro.';
+    var gated = t(opts && opts.licenceUnchecked ? 'rulesUnchecked' : 'rulesNeedPro');
     var total = result.totalRedactions;
-    if (!total) return 'PasteShield pasted this as is.' + gated;
-    var cats = Object.keys(result.countsByCategory || {});
-    var text = 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' (' + cats.join(', ') + ').';
-    if (result.proGatedCustomRules > 0) text += gated;
-    return text + ' The AI sees placeholders; replies show the real values only on this screen.';
+    if (!total) return sentences([t('pastedAsIs'), gated]);
+    var said = [counted('masked', total, Object.keys(result.countsByCategory || {}).join(', '))];
+    if (result.proGatedCustomRules > 0) said.push(gated);
+    return sentences(said.concat(t('aiSeesPlaceholders')));
   }
 
   /** Typed text stopped at send (#95): `how` is how the user sends again ('enter' or 'click'). */
   function describeSendMasking(result, how) {
-    var total = result.totalRedactions;
-    return 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' (' +
-      Object.keys(result.countsByCategory).join(', ') + ') before sending. ' +
-      (how === 'enter' ? 'Press Enter' : 'Click Send') + ' again to send the masked text.';
+    return sentences([counted('maskedSend', result.totalRedactions, Object.keys(result.countsByCategory).join(', ')),
+      t(how === 'enter' ? 'sendAgainEnter' : 'sendAgainClick')]);
   }
 
   /** "Keep original" after a stopped send (#95): the next send goes out exactly as typed. */
   function describeSendOriginal(how) {
-    return 'Your original text is back. ' + (how === 'enter' ? 'Press Enter' : 'Click Send') +
-      ' to send it as it is, secrets included.';
+    return t(how === 'enter' ? 'originalBackEnter' : 'originalBackClick');
   }
 
   /** A paste on one of the user's own AI sites without a valid Pro licence (#89): it went through unchecked. */
   function describeSiteNeedsPro() {
-    return 'PasteShield is off on this site: your own AI sites need PasteShield Pro. Check your licence key in the PasteShield settings.';
+    return t('siteNeedsPro');
   }
 
   /** The copy notice (#79): the clipboard got real values, which never left this device. */
   function describeCopy(count) {
-    return 'Copied with ' + count + (count === 1 ? ' real value' : ' real values') + ' (PasteShield, this device only).';
+    return counted('copied', count);
   }
 
   /** The attach notice (#80): `names` are the text files whose copies the page got with placeholders. */
   function describeFiles(total, names) {
-    return 'PasteShield masked ' + total + (total === 1 ? ' secret' : ' secrets') + ' in ' + names.join(', ') +
-      '. The AI gets a copy with placeholders; replies show the real values only on this screen.';
+    return sentences([counted('maskedFiles', total, names.join(', ')), t('aiGetsCopy')]);
   }
 
   /** A pasted file this browser cannot hand on as a checked copy (#85): the paste was stopped, never sent unmasked. */
   function describeBlockedPaste(names) {
-    return 'PasteShield stopped the paste of ' + names.join(', ') + ': this browser cannot paste a checked copy of a file. ' +
-      'Drop or attach it instead, and the AI gets a copy with placeholders.';
+    return sentences([t('pasteStopped', names.join(', ')), t('dropInstead')]);
   }
 
   /** Text files too large to check (#148): held back, never sent unread; `total` secrets were masked in the others. */
   function describeTooLarge(names, total) {
-    var one = names.length === 1;
-    return 'PasteShield held back ' + names.join(', ') + ': text files over 5 MB are too large to check for secrets. ' +
-      'Attach unchecked sends ' + (one ? 'it as it is' : 'them as they are') + ', or attach a smaller part' +
-      (total ? '; the other files go with ' + total + (total === 1 ? ' secret' : ' secrets') + ' masked.' : '.');
+    return sentences([t('heldBack', names.join(', ')),
+      t(names.length === 1 ? 'heldChoiceOne' : 'heldChoice', t('attachUnchecked'), total ? counted('heldOthers', total) : t('heldEnd'))]);
   }
 
   var api = {
@@ -179,6 +225,11 @@
     toSanitizerOptions: toSanitizerOptions,
     parseLines: parseLines,
     isCustomSite: isCustomSite,
+    NOTICE_KEYS: NOTICE_KEYS,
+    useLanguage: useLanguage,
+    t: t,
+    counted: counted,
+    localize: localize,
     describeSiteNeedsPro: describeSiteNeedsPro,
     describeMasking: describeMasking,
     describeCopy: describeCopy,

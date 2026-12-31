@@ -1,0 +1,392 @@
+{
+  "extName": {
+    "message": "PasteShield：ChatGPT 与 AI 聊天脱敏，自动打码 API 密钥、密码和个人信息"
+  },
+  "extNameFirefox": {
+    "message": "PasteShield：AI 聊天脱敏，打码 API 密钥与个人信息"
+  },
+  "extDescription": {
+    "message": "粘贴到 AI 聊天时自动脱敏：API 密钥、密码以及邮箱、银行卡号等个人信息先打码再发送，真实值只显示给你自己。"
+  },
+  "htmlLang": {
+    "message": "zh-CN"
+  },
+  "pastedAsIs": {
+    "message": "PasteShield 已按原样粘贴。"
+  },
+  "rulesUnchecked": {
+    "message": "自定义规则暂未生效：PasteShield 无法验证许可证，下次粘贴时会再试。"
+  },
+  "rulesNeedPro": {
+    "message": "自定义规则需要 Pro 才会生效。"
+  },
+  "maskedOne": {
+    "message": "PasteShield 已打码 {1} 处敏感信息（{2}）。"
+  },
+  "masked": {
+    "message": "PasteShield 已打码 {1} 处敏感信息（{2}）。"
+  },
+  "aiSeesPlaceholders": {
+    "message": "AI 只看到占位符；回复中的真实值只显示在这台设备的屏幕上。"
+  },
+  "maskedSendOne": {
+    "message": "PasteShield 在发送前打码了 {1} 处敏感信息（{2}）。"
+  },
+  "maskedSend": {
+    "message": "PasteShield 在发送前打码了 {1} 处敏感信息（{2}）。"
+  },
+  "sendAgainEnter": {
+    "message": "再按一次 Enter 键，发送打码后的文字。"
+  },
+  "sendAgainClick": {
+    "message": "再点一次发送按钮，发送打码后的文字。"
+  },
+  "originalBackEnter": {
+    "message": "已恢复原文。按 Enter 键会原样发送，包括其中的敏感信息。"
+  },
+  "originalBackClick": {
+    "message": "已恢复原文。点发送按钮会原样发送，包括其中的敏感信息。"
+  },
+  "siteNeedsPro": {
+    "message": "PasteShield 在此网站未启用：自行添加的 AI 网站需要 PasteShield Pro。请在 PasteShield 设置中检查许可证密钥。"
+  },
+  "copiedOne": {
+    "message": "已复制，含 {1} 个真实值（PasteShield，仅限本设备）。"
+  },
+  "copied": {
+    "message": "已复制，含 {1} 个真实值（PasteShield，仅限本设备）。"
+  },
+  "maskedFilesOne": {
+    "message": "PasteShield 已打码 {2} 中的 {1} 处敏感信息。"
+  },
+  "maskedFiles": {
+    "message": "PasteShield 已打码 {2} 中的 {1} 处敏感信息。"
+  },
+  "aiGetsCopy": {
+    "message": "AI 收到的是带占位符的副本；回复中的真实值只显示在这台设备的屏幕上。"
+  },
+  "pasteStopped": {
+    "message": "PasteShield 已阻止粘贴 {1}：此浏览器无法粘贴检查过的文件副本。"
+  },
+  "dropInstead": {
+    "message": "请改为拖放或附加该文件，AI 会收到带占位符的副本。"
+  },
+  "heldBack": {
+    "message": "PasteShield 已拦下 {1}：超过 5 MB 的文本文件太大，无法检查敏感信息。"
+  },
+  "heldChoiceOne": {
+    "message": "点“{1}”会原样发送，也可以改为附加较小的一部分{2}"
+  },
+  "heldChoice": {
+    "message": "点“{1}”会原样发送，也可以改为附加较小的一部分{2}"
+  },
+  "heldEnd": {
+    "message": "。"
+  },
+  "heldOthersOne": {
+    "message": "；其他文件会在打码 {1} 处敏感信息后发送。"
+  },
+  "heldOthers": {
+    "message": "；其他文件会在打码 {1} 处敏感信息后发送。"
+  },
+  "rate": {
+    "message": "PasteShield 有帮助吗？去评个分"
+  },
+  "pasteOriginal": {
+    "message": "粘贴原文"
+  },
+  "dismiss": {
+    "message": "关闭"
+  },
+  "keepOriginal": {
+    "message": "保留原文"
+  },
+  "dropOriginal": {
+    "message": "拖入原文"
+  },
+  "attachOriginal": {
+    "message": "附加原文件"
+  },
+  "attachUnchecked": {
+    "message": "不检查直接附加"
+  },
+  "shownHere": {
+    "message": "{1}（由 PasteShield 显示，仅限本设备）"
+  },
+  "setByOrg": {
+    "message": "由你的组织设置"
+  },
+  "maskOnPaste": {
+    "message": "粘贴到 AI 聊天时打码敏感信息"
+  },
+  "popOther": {
+    "message": "PasteShield 在 AI 聊天页面上工作。打开一个聊天页面，即可在此查看状态。"
+  },
+  "popOff": {
+    "message": "打码已关闭。请在下方开启。"
+  },
+  "popReload": {
+    "message": "重新加载此标签页即可开始保护。"
+  },
+  "popNeedsPro": {
+    "message": "PasteShield 在此网站未启用：请在设置中检查许可证密钥。"
+  },
+  "popDenied": {
+    "message": "浏览器未授予 PasteShield 访问此网站的权限，因此没有任何更改。"
+  },
+  "popFailed": {
+    "message": "浏览器无法在此网站上启用 PasteShield。请在设置中重试。"
+  },
+  "popMaskedNone": {
+    "message": "此标签页还没有打码任何敏感信息。"
+  },
+  "popMaskedOne": {
+    "message": "此标签页已打码 {1} 处敏感信息。"
+  },
+  "popMasked": {
+    "message": "此标签页已打码 {1} 处敏感信息。"
+  },
+  "popOpen": {
+    "message": "在 {1} 上未受保护。"
+  },
+  "popOwnNeedsPro": {
+    "message": "在 {1} 上未启用：自行添加的 AI 网站需要 Pro。"
+  },
+  "popOn": {
+    "message": "在 {1} 上已受保护。"
+  },
+  "popAdded": {
+    "message": "PasteShield 现在保护 {1}。如果没有打码，请重新加载此标签页。"
+  },
+  "popProtect": {
+    "message": "保护此网站"
+  },
+  "popPro": {
+    "message": "保护自行添加的 AI 网站是 Pro 功能。{1} {2}"
+  },
+  "getPro": {
+    "message": "购买 Pro"
+  },
+  "haveKey": {
+    "message": "我已有密钥"
+  },
+  "settings": {
+    "message": "设置"
+  },
+  "optTitle": {
+    "message": "PasteShield 设置"
+  },
+  "optManaged": {
+    "message": "部分设置由你的组织管理。这些设置标有{1}，无法在此更改。"
+  },
+  "howTitle": {
+    "message": "使用方法"
+  },
+  "tryIntro": {
+    "message": "先用假的敏感信息试一试：复制示例 {1}，粘贴到 AI 聊天中。"
+  },
+  "copySample": {
+    "message": "复制示例 .env"
+  },
+  "sampleLabel": {
+    "message": "含假敏感信息的示例 .env"
+  },
+  "sampleChats": {
+    "message": "PasteShield 保护的 AI 聊天"
+  },
+  "sampleComment": {
+    "message": "PasteShield 示例：以下所有值都是假的。粘贴到 AI 聊天中，然后让 AI 复述一遍。"
+  },
+  "sampleCopied": {
+    "message": "已复制 4 处假的敏感信息。粘贴到 ChatGPT、Claude 或下方任一聊天中，然后让 AI 复述一遍。"
+  },
+  "sampleManual": {
+    "message": "浏览器不允许 PasteShield 复制，因此已在下方选中示例。按 ⌘C 或 Ctrl+C 复制，粘贴到 ChatGPT、Claude 或下方任一聊天中，然后让 AI 复述一遍。"
+  },
+  "howPaste": {
+    "message": "像平常一样，把代码、日志或 {1} 文件的内容粘贴到支持的 AI 聊天中，也可以拖放、附加或粘贴文件。5 MB 以内的文本文件会被打码，包括 {2}、{3} 等没有扩展名的文件；图片和 PDF 按原样发送，更大的文本文件会等你选择{4}后才发送。"
+  },
+  "howPlaceholders": {
+    "message": "在网站看到之前，敏感信息已变成 {1} 这样的占位符。提示会说明打码了什么，并提供{2}。"
+  },
+  "howReplies": {
+    "message": "回复中出现占位符时，此标签页会用绿色显示真实值，仅限你的屏幕。复制回复或使用其复制按钮，得到的也是真实值。占位符只保存在此标签页的内存中，关闭后即清除。"
+  },
+  "howEditors": {
+    "message": "也在编辑器里使用 AI？同样的打码功能也支持 VS Code、Cursor 和 Windsurf：{1} · {2}"
+  },
+  "howPrivacy": {
+    "message": "除了可选的 Pro 许可证验证会联系 Gumroad 之外，不会向任何地方发送数据。{1}"
+  },
+  "privacyPolicy": {
+    "message": "隐私政策"
+  },
+  "maskingTitle": {
+    "message": "打码"
+  },
+  "optReveal": {
+    "message": "在此屏幕的回复中显示真实值"
+  },
+  "optRestore": {
+    "message": "复制回复或使用其复制按钮时，复制真实值"
+  },
+  "optTyped": {
+    "message": "发送时检查键入的文字，并先打码敏感信息"
+  },
+  "optFiles": {
+    "message": "打码拖放的文字，以及拖放、附加或粘贴的文本文件"
+  },
+  "optEmails": {
+    "message": "同时打码邮箱地址"
+  },
+  "optPersonal": {
+    "message": "同时打码银行卡号、IBAN 和美国社会安全号码"
+  },
+  "optPhones": {
+    "message": "同时打码电话号码"
+  },
+  "optIps": {
+    "message": "同时打码内网 IP 地址"
+  },
+  "optEntropy": {
+    "message": "同时打码看似随机的令牌（熵检测）"
+  },
+  "saved": {
+    "message": "已保存。"
+  },
+  "namesTitle": {
+    "message": "名称和词语"
+  },
+  "namesIntro": {
+    "message": "你不想让 AI 看到的客户、同事和项目名称。每个名称都会变成 {1} 这样的占位符，按整词匹配，不区分大小写；回复中的真实名称只显示在此屏幕上。免费版最多 3 个，Pro 不限数量。"
+  },
+  "namesLabel": {
+    "message": "要打码的名称和词语，每行一个，例如 {1}"
+  },
+  "namesLimit": {
+    "message": "没有 Pro 时只打码前 {1} 个名称；Pro 会打码全部 {2} 个。"
+  },
+  "getPasteShieldPro": {
+    "message": "购买 PasteShield Pro"
+  },
+  "proTitle": {
+    "message": "Pro 规则"
+  },
+  "proIntro": {
+    "message": "拥有 PasteShield Pro 或 CraftLeaf All-Access 许可证后，公司域名和自定义规则也会被打码，与 VS Code 扩展中的规则相同。"
+  },
+  "proDomains": {
+    "message": "公司域名，每行一个"
+  },
+  "proPatterns": {
+    "message": "自定义规则，每行一个，格式为 {1}"
+  },
+  "proPatternForm": {
+    "message": "LABEL::正则表达式"
+  },
+  "proKey": {
+    "message": "Gumroad 许可证密钥"
+  },
+  "activate": {
+    "message": "激活"
+  },
+  "removeKey": {
+    "message": "移除密钥"
+  },
+  "keyEmpty": {
+    "message": "请先粘贴许可证密钥。"
+  },
+  "keyInvalid": {
+    "message": "Gumroad 中没有与 PasteShield Pro 或 CraftLeaf All-Access 对应的此密钥。请检查是否已完整复制。"
+  },
+  "keyRefunded": {
+    "message": "此订单已退款或存在争议，因此密钥不再解锁 Pro。"
+  },
+  "keyNetwork": {
+    "message": "无法连接 api.gumroad.com，可能被公司网络拦截。密钥已保留，请稍后重试。免费打码功能照常工作。"
+  },
+  "keyNoConsent": {
+    "message": "Pro 需要你允许将许可证密钥发送给 Gumroad 进行验证。"
+  },
+  "keyChecking": {
+    "message": "正在向 Gumroad 验证密钥…"
+  },
+  "keyActive": {
+    "message": "PasteShield Pro 已激活：Pro 规则已在所有打开的 AI 聊天标签页中生效。"
+  },
+  "keyActiveAll": {
+    "message": "CraftLeaf All-Access 已激活：Pro 规则已在所有打开的 AI 聊天标签页中生效。"
+  },
+  "keyRemoved": {
+    "message": "许可证密钥已移除。"
+  },
+  "keyByOrg": {
+    "message": "你的组织已设置许可证密钥：Pro 规则在所有 AI 聊天标签页中生效。"
+  },
+  "keySaved": {
+    "message": "已保存许可证密钥。点“激活”可再次验证。"
+  },
+  "sitesTitle": {
+    "message": "你的 AI 网站（Pro）"
+  },
+  "sitesIntro": {
+    "message": "使用 Pro 时，PasteShield 还支持它尚不认识的 AI 聊天，例如公司自有的 AI 门户或你自行托管的聊天。每添加一个网站，浏览器会询问你一次是否授权；其他网站不会获得权限。请先在上方激活许可证密钥。"
+  },
+  "sitesAddress": {
+    "message": "AI 聊天网站的地址，例如 https://ai.example.com"
+  },
+  "sitesAdd": {
+    "message": "添加网站"
+  },
+  "sitesList": {
+    "message": "你的 AI 网站"
+  },
+  "sitesGetPro": {
+    "message": "为你的 AI 网站购买 PasteShield Pro"
+  },
+  "siteOff": {
+    "message": "未启用：没有访问权限或 Pro 许可证"
+  },
+  "siteRemove": {
+    "message": "移除"
+  },
+  "siteRemoveLabel": {
+    "message": "移除 {1}"
+  },
+  "siteAdding": {
+    "message": "正在添加 {1}…"
+  },
+  "siteAdded": {
+    "message": "PasteShield 现在保护 {1}。请重新加载该网站已打开的标签页。"
+  },
+  "siteRemoved": {
+    "message": "已移除 {1}。"
+  },
+  "siteEmpty": {
+    "message": "请先输入 AI 聊天网站的地址。"
+  },
+  "siteInvalid": {
+    "message": "PasteShield 无法保护此地址。请使用浏览器地址栏中的地址，例如 https://ai.example.com。"
+  },
+  "siteBuiltIn": {
+    "message": "PasteShield 已经在保护此网站。"
+  },
+  "siteDuplicate": {
+    "message": "此网站已在列表中。"
+  },
+  "siteNoPro": {
+    "message": "自行添加的 AI 网站需要 PasteShield Pro 或 CraftLeaf All-Access。请先在上方激活许可证密钥。"
+  },
+  "siteDenied": {
+    "message": "浏览器未授予 PasteShield 访问此网站的权限，因此没有添加。"
+  },
+  "siteFailed": {
+    "message": "浏览器无法在此网站上启用 PasteShield。请移除后重新添加。"
+  },
+  "tabsProtected": {
+    "message": "已打开的 AI 聊天标签页现在受到保护。"
+  },
+  "tabsFailed": {
+    "message": "请重新加载安装 PasteShield 之前打开的 AI 聊天标签页。"
+  }
+}

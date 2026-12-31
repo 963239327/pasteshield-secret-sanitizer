@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PasteShield settings</title>
+<title data-i18n="optTitle">PasteShield settings</title>
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
@@ -12,82 +12,82 @@
     <img src="icons/icon-48.png" width="48" height="48" alt="">
     <h1>PasteShield</h1>
   </header>
-  <p id="managed" role="note" hidden>Your organization manages some of these settings. They are marked <strong>Set by your organization</strong> and cannot be changed here.</p>
+  <p id="managed" role="note" hidden data-i18n="optManaged">Your organization manages some of these settings. They are marked <strong data-i18n="setByOrg">Set by your organization</strong> and cannot be changed here.</p>
   <section id="welcome" aria-labelledby="welcome-title">
-    <h2 id="welcome-title">How it works</h2>
+    <h2 id="welcome-title" data-i18n="howTitle">How it works</h2>
     <p id="open-tabs" role="status" hidden></p>
     <div id="try">
-      <p>Try it first with fake secrets: copy a sample <code>.env</code> and paste it into an AI chat.</p>
-      <button id="copySample" type="button">Copy a sample .env</button>
+      <p data-i18n="tryIntro">Try it first with fake secrets: copy a sample <code>.env</code> and paste it into an AI chat.</p>
+      <button id="copySample" type="button" data-i18n="copySample">Copy a sample .env</button>
       <p id="sample-status" role="status"></p>
       <div id="sample-manual" hidden>
-        <label for="sample-text">Sample .env with fake secrets</label>
+        <label for="sample-text" data-i18n="sampleLabel">Sample .env with fake secrets</label>
         <textarea id="sample-text" rows="5" readonly spellcheck="false"></textarea>
       </div>
-      <ul id="sample-chats" aria-label="AI chats PasteShield protects" hidden></ul>
+      <ul id="sample-chats" data-i18n-label="sampleChats" aria-label="AI chats PasteShield protects" hidden></ul>
     </div>
     <ol>
-      <li>Paste code, logs or a <code>.env</code> file into a supported AI chat as usual, or drop, attach or paste the file. Text files up to 5 MB are masked, including <code>credentials</code>, <code>id_rsa</code> and other files with no extension; images and PDFs go as they are, and a larger text file waits until you choose <em>Attach unchecked</em>.</li>
-      <li>Secrets become placeholders such as <code>&lt;OPENAI_KEY_1&gt;</code> before the site sees them. A notice says what was masked and offers <strong>Paste original</strong>.</li>
-      <li>When a reply mentions a placeholder, this tab shows the real value in green, on your screen only. Copying the reply, or its Copy button, gives you the real values too. Placeholders are kept in this tab's memory and forgotten when it closes.</li>
+      <li data-i18n="howPaste">Paste code, logs or a <code>.env</code> file into a supported AI chat as usual, or drop, attach or paste the file. Text files up to 5 MB are masked, including <code>credentials</code>, <code>id_rsa</code> and other files with no extension; images and PDFs go as they are, and a larger text file waits until you choose <em data-i18n="attachUnchecked">Attach unchecked</em>.</li>
+      <li data-i18n="howPlaceholders">Secrets become placeholders such as <code>&lt;OPENAI_KEY_1&gt;</code> before the site sees them. A notice says what was masked and offers <strong data-i18n="pasteOriginal">Paste original</strong>.</li>
+      <li data-i18n="howReplies">When a reply mentions a placeholder, this tab shows the real value in green, on your screen only. Copying the reply, or its Copy button, gives you the real values too. Placeholders are kept in this tab's memory and forgotten when it closes.</li>
     </ol>
-    <p id="editors">Using AI in your editor too? The same masking works in VS Code, Cursor and Windsurf: <a href="https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer" target="_blank" rel="noopener">VS Code Marketplace</a> · <a href="https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer" target="_blank" rel="noopener">Open VSX (Cursor, Windsurf, VSCodium)</a></p>
-    <p>Nothing is sent anywhere except the optional Pro licence check to Gumroad. <a href="https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
+    <p id="editors" data-i18n="howEditors">Using AI in your editor too? The same masking works in VS Code, Cursor and Windsurf: <a href="https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer" target="_blank" rel="noopener">VS Code Marketplace</a> · <a href="https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer" target="_blank" rel="noopener">Open VSX (Cursor, Windsurf, VSCodium)</a></p>
+    <p data-i18n="howPrivacy">Nothing is sent anywhere except the optional Pro licence check to Gumroad. <a href="https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html" target="_blank" rel="noopener" data-i18n="privacyPolicy">Privacy policy</a></p>
   </section>
 
   <section aria-labelledby="free-title">
-    <h2 id="free-title">Masking</h2>
-    <label class="check"><input type="checkbox" id="enabled"> Mask secrets when I paste into an AI chat</label>
-    <label class="check"><input type="checkbox" id="revealReplies"> Show real values in replies on this screen</label>
-    <label class="check"><input type="checkbox" id="restoreCopies"> Copy real values when I copy a reply or use its Copy button</label>
-    <label class="check"><input type="checkbox" id="checkTyped"> Check typed text when I send it, and mask secrets first</label>
-    <label class="check"><input type="checkbox" id="maskFiles"> Mask dropped text and dropped, attached or pasted text files</label>
-    <label class="check"><input type="checkbox" id="redactEmails"> Also mask email addresses</label>
-    <label class="check"><input type="checkbox" id="redactPersonalData"> Also mask card numbers, IBANs and US Social Security numbers</label>
-    <label class="check"><input type="checkbox" id="redactPhones"> Also mask phone numbers</label>
-    <label class="check"><input type="checkbox" id="redactInternalIps"> Also mask private IP addresses</label>
-    <label class="check"><input type="checkbox" id="entropyDetection"> Also mask random-looking tokens (entropy check)</label>
+    <h2 id="free-title" data-i18n="maskingTitle">Masking</h2>
+    <label class="check"><input type="checkbox" id="enabled"> <span data-i18n="maskOnPaste">Mask secrets when I paste into an AI chat</span></label>
+    <label class="check"><input type="checkbox" id="revealReplies"> <span data-i18n="optReveal">Show real values in replies on this screen</span></label>
+    <label class="check"><input type="checkbox" id="restoreCopies"> <span data-i18n="optRestore">Copy real values when I copy a reply or use its Copy button</span></label>
+    <label class="check"><input type="checkbox" id="checkTyped"> <span data-i18n="optTyped">Check typed text when I send it, and mask secrets first</span></label>
+    <label class="check"><input type="checkbox" id="maskFiles"> <span data-i18n="optFiles">Mask dropped text and dropped, attached or pasted text files</span></label>
+    <label class="check"><input type="checkbox" id="redactEmails"> <span data-i18n="optEmails">Also mask email addresses</span></label>
+    <label class="check"><input type="checkbox" id="redactPersonalData"> <span data-i18n="optPersonal">Also mask card numbers, IBANs and US Social Security numbers</span></label>
+    <label class="check"><input type="checkbox" id="redactPhones"> <span data-i18n="optPhones">Also mask phone numbers</span></label>
+    <label class="check"><input type="checkbox" id="redactInternalIps"> <span data-i18n="optIps">Also mask private IP addresses</span></label>
+    <label class="check"><input type="checkbox" id="entropyDetection"> <span data-i18n="optEntropy">Also mask random-looking tokens (entropy check)</span></label>
     <p id="saved" role="status" class="muted"></p>
   </section>
 
   <section aria-labelledby="names-title">
-    <h2 id="names-title">Names and words</h2>
-    <p class="muted">Client, colleague and project names you never want an AI to see. Each becomes a placeholder such as <code>&lt;NAME_1&gt;</code>, matched as a whole word in any case, and replies show the real name on this screen only. Up to 3 for free; as many as you like with Pro.</p>
-    <label for="namesToMask">Names and words to mask, one per line, for example <code>Acme Corp</code></label>
+    <h2 id="names-title" data-i18n="namesTitle">Names and words</h2>
+    <p class="muted" data-i18n="namesIntro">Client, colleague and project names you never want an AI to see. Each becomes a placeholder such as <code>&lt;NAME_1&gt;</code>, matched as a whole word in any case, and replies show the real name on this screen only. Up to 3 for free; as many as you like with Pro.</p>
+    <label for="namesToMask" data-i18n="namesLabel">Names and words to mask, one per line, for example <code>Acme Corp</code></label>
     <textarea id="namesToMask" rows="3" spellcheck="false"></textarea>
-    <p id="names-pro" role="status" hidden><span id="names-note"></span> <a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options&amp;utm_content=browser_names" target="_blank" rel="noopener">Get PasteShield Pro</a></p>
+    <p id="names-pro" role="status" hidden><span id="names-note"></span> <a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options&amp;utm_content=browser_names" target="_blank" rel="noopener" data-i18n="getPasteShieldPro">Get PasteShield Pro</a></p>
   </section>
 
   <section aria-labelledby="pro-title">
-    <h2 id="pro-title">Pro rules</h2>
-    <p class="muted">With a PasteShield Pro or CraftLeaf All-Access licence, your company domains and custom patterns are masked too, the same rules as in the VS Code extension.</p>
-    <label for="companyDomains">Company domains, one per line</label>
+    <h2 id="pro-title" data-i18n="proTitle">Pro rules</h2>
+    <p class="muted" data-i18n="proIntro">With a PasteShield Pro or CraftLeaf All-Access licence, your company domains and custom patterns are masked too, the same rules as in the VS Code extension.</p>
+    <label for="companyDomains" data-i18n="proDomains">Company domains, one per line</label>
     <textarea id="companyDomains" rows="3" spellcheck="false"></textarea>
-    <label for="customPatterns">Custom patterns, one per line, as <code>LABEL::regular expression</code></label>
+    <label for="customPatterns" data-i18n="proPatterns">Custom patterns, one per line, as <code data-i18n="proPatternForm">LABEL::regular expression</code></label>
     <textarea id="customPatterns" rows="4" spellcheck="false"></textarea>
-    <label for="licenseKey">Gumroad licence key</label>
+    <label for="licenseKey" data-i18n="proKey">Gumroad licence key</label>
     <div class="row">
       <input id="licenseKey" type="text" autocomplete="off" spellcheck="false">
-      <button id="activate" type="button">Activate</button>
-      <button id="remove" type="button">Remove key</button>
+      <button id="activate" type="button" data-i18n="activate">Activate</button>
+      <button id="remove" type="button" data-i18n="removeKey">Remove key</button>
     </div>
     <p id="license-status" role="status"></p>
     <p id="license-error" role="alert"></p>
-    <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options" target="_blank" rel="noopener">Get PasteShield Pro</a></p>
+    <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options" target="_blank" rel="noopener" data-i18n="getPasteShieldPro">Get PasteShield Pro</a></p>
   </section>
 
   <section aria-labelledby="sites-title">
-    <h2 id="sites-title">Your AI sites (Pro)</h2>
-    <p class="muted">With Pro, PasteShield also works on AI chats it does not know yet, such as your company's own AI portal or a chat you host yourself. Your browser asks you once for access to each site you add; no other site gets access. Activate your licence key above first.</p>
-    <label for="siteInput">Address of an AI chat site, for example https://ai.example.com</label>
+    <h2 id="sites-title" data-i18n="sitesTitle">Your AI sites (Pro)</h2>
+    <p class="muted" data-i18n="sitesIntro">With Pro, PasteShield also works on AI chats it does not know yet, such as your company's own AI portal or a chat you host yourself. Your browser asks you once for access to each site you add; no other site gets access. Activate your licence key above first.</p>
+    <label for="siteInput" data-i18n="sitesAddress">Address of an AI chat site, for example https://ai.example.com</label>
     <div class="row">
       <input id="siteInput" type="text" inputmode="url" autocomplete="off" spellcheck="false">
-      <button id="addSite" type="button">Add site</button>
+      <button id="addSite" type="button" data-i18n="sitesAdd">Add site</button>
     </div>
-    <ul id="siteList" aria-label="Your AI sites"></ul>
+    <ul id="siteList" data-i18n-label="sitesList" aria-label="Your AI sites"></ul>
     <p id="sites-status" role="status"></p>
     <p id="sites-error" role="alert"></p>
-    <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options&amp;utm_content=browser_custom_site" target="_blank" rel="noopener">Get PasteShield Pro for your own AI sites</a></p>
+    <p><a href="https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=pasteshield-browser&amp;utm_medium=extension&amp;utm_campaign=options&amp;utm_content=browser_custom_site" target="_blank" rel="noopener" data-i18n="sitesGetPro">Get PasteShield Pro for your own AI sites</a></p>
   </section>
 </main>
 <script src="sanitizer-core.js"></script>
