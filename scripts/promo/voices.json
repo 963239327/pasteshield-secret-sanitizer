@@ -9,6 +9,13 @@
       "model": "OpenMOSS-Team/MOSS-VoiceGenerator",
       "batch": "takes <out> short-9x16 moss 8 june 8 (seed 17608, the batch's take 7 of 8)",
       "made": "GitHub ubuntu-24.04-arm runner, CPU, float32, 2026-12-30"
+    },
+    "demo": {
+      "take": "demo-16x9.june.clone.17602",
+      "model": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+      "batch": "takes <out> demo-16x9 clone 1 june 2 (seed 17602, one take per run)",
+      "made": "GitHub ubuntu-24.04-arm runner, CPU, bfloat16, 2026-12-30",
+      "chosen": "17 takes, 12 with every word right; one of the livelier ones (0.62, people 0.53) that stays closest to the picked take (alike 0.991)"
     }
   },
   "sam": {

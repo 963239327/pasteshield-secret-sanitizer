@@ -10,9 +10,10 @@
  * each other without a gap, so the scenes change in the pauses). Writes <out>/final/: <cut>.mp4 with its
  * captions burned in and as .srt and .vtt, a poster frame, browser.gif, editor.gif, and for the media gate (D-030) full-size
  * frames and a contact sheet of each file. A video goes public only after the owner's yes on a decision issue.
+ * --captions=zh films the same voice with the Chinese captions of narration.json and Chinese title cards, as <cut>.zh.*.
  *
  *   FFMPEG=<ffmpeg with libx264> ~/.cache/oog-wt/heavy.sh node scripts/promo-video.mjs --out=<dir>
- *     --code-server=<dir with bin/code-server> --vsix=<released .vsix> [--only=<cut>] [--reuse=page,editor] [--gifs]
+ *     --code-server=<dir with bin/code-server> --vsix=<released .vsix> [--only=<cut>] [--captions=zh] [--reuse=page,editor] [--gifs]
  * --reuse keeps the takes of an earlier run in the same --out: with both, only the rendering runs again (--gifs: the GIFs).
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -26,6 +27,9 @@ const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const arg = (name) => (process.argv.find((a) => a.startsWith(`--${name}=`)) || '').slice(name.length + 3);
 const OUT = path.resolve(arg('out') || path.join(os.tmpdir(), 'pasteshield-promo'));
 const FINAL = path.join(OUT, 'final');
+const LANG = arg('captions') || 'en';
+const TAG = LANG === 'en' ? '' : `.${LANG}`;
+const CAPTIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'promo', 'narration.json'), 'utf8')).captions[LANG]; // none for the spoken language
 const CAP_H = 92; // the caption band of the 16:9 cut, in CSS px
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const wait = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
@@ -37,8 +41,27 @@ const DB = 'postgres://billing:' + 'Tr0ub4dor-77' + '@db.internal.example:5432/b
 const TYPED = 'sk-proj-' + 'Lm4Rt8Zx2Qw6Ev1By5' + 'Nu9Ki3Oj7Ph0Gc4Fd8Sa2';
 const RAW = [KEY, GH, 'Tr0ub4dor', TYPED];
 const ENV = `OPENAI_API_KEY=${KEY}\nGITHUB_TOKEN=${GH}\nDATABASE_URL=${DB}\nPORT=8080\n`;
-const QUESTION = 'Why does the billing service get a 401? My config:';
 const PLACEHOLDER = /<[A-Z][A-Z0-9_]*_\d+>/g;
+
+/** Everything a film writes on the screen besides its captions; the extensions' own words stay as they ship. */
+const T = {
+  en: {
+    lang: 'en', hook: 'Pasting code into ChatGPT?<br><span class="red">Your API keys go with it.</span>', tallHook: 'Stop pasting your <span class="red">API keys</span> into ChatGPT',
+    brand: 'AI chat', chat: 'New chat', older: ['Webhook retries', 'Refactor the cron job'], fake: 'Demo page. Every key in this video is fake.', ask: 'Message the AI…',
+    wire: 'What the AI receives', wireNote: 'The text this page sent, drawn as it is.', wireEmpty: 'Nothing sent yet', copy: 'Copy code', copied: 'Copied',
+    sites: 'Works where you already chat', tagline: 'Masks secrets before AI sees them', free: 'Free · on your computer · no telemetry',
+    question: 'Why does the billing service get a 401? My config:', tallQuestion: 'Why the 401? My config:', answer: 'A 401 means the client sent no key. Pass it in:', typed: 'Is this staging key still valid? ',
+    keys: { paste: 'Paste', enter: 'Enter', sanitize: 'Copy sanitized', restore: 'Restore' }
+  },
+  zh: {
+    lang: 'zh-CN', hook: '把代码粘贴进 ChatGPT？<br><span class="red">API 密钥也跟着发出去了</span>', tallHook: '别再把 <span class="red">API 密钥</span><br>粘贴进 ChatGPT',
+    brand: 'AI 聊天', chat: '新对话', older: ['Webhook 重试', '重构定时任务'], fake: '演示页面，视频里的密钥都是假的。', ask: '给 AI 发消息…',
+    wire: 'AI 收到的内容', wireNote: '这个页面发出的文字，原样画出来。', wireEmpty: '还没有发送', copy: '复制代码', copied: '已复制',
+    sites: '你常用的 AI 网站，都能用', tagline: '密钥先打码，再给 AI 看', free: '免费 · 在本机运行 · 无遥测',
+    question: '计费服务为什么报 401？我的配置：', tallQuestion: '为什么报 401？配置：', answer: '401 说明客户端没带密钥，把它传进去：', typed: '这个测试密钥还能用吗？ ',
+    keys: { paste: '粘贴', enter: '回车 Enter', sanitize: '脱敏复制', restore: '还原' }
+  }
+}[LANG];
 
 const CUTS = {
   'demo-16x9': { css: [1280, 720], dpr: 1.5, tall: false },
@@ -58,11 +81,16 @@ function spokenAt(line, re, fallback) {
   return hit ? hit[1] : line.seconds * fallback;
 }
 
-/** Caption chunks: whole sentences, long ones split near their middle at a comma or a space, timed by the heard words. */
-function captionParts({ text, seconds, words }, max) {
-  const chunks = [];
-  for (const sentence of text.split(/(?<=[.?!])\s+/)) {
+/**
+ * Caption chunks: whole sentences, long ones split near their middle at a comma or a space, timed by the heard words.
+ * A translation has one caption per spoken sentence.
+ */
+function captionParts({ text, seconds, words }, max, translated) {
+  const chunks = [], sentences = text.split(/(?<=[.?!])\s+/);
+  if (translated && translated.length !== sentences.length) throw new Error(`${translated.length} captions for ${sentences.length} sentences: ${text}`);
+  for (const sentence of sentences) {
     let rest = sentence;
+    if (translated) { chunks.push(sentence); continue; }
     for (let left = Math.ceil(sentence.length / max); left > 1; left--) {
       const goal = rest.length / left;
       let cut = -1;
@@ -78,10 +106,10 @@ function captionParts({ text, seconds, words }, max) {
   }
   const total = text.split(/\s+/).length;
   let before = 0;
-  const parts = chunks.map((chunk) => {
+  const parts = chunks.map((chunk, i) => {
     const at = before === 0 ? Math.max(0, words[0][1] - 0.12) : words[Math.min(words.length - 1, Math.round(before * words.length / total))][1];
     before += chunk.split(/\s+/).length;
-    return { text: chunk, at };
+    return { text: translated ? translated[i] : chunk, at };
   });
   return parts.map((p, i) => ({ ...p, end: i + 1 < parts.length ? parts[i + 1].at : seconds + 0.2 }));
 }
@@ -96,8 +124,8 @@ const keyCss = 'position:fixed;padding:9px 16px;border-radius:10px;background:#f
 const ptrCss = 'position:fixed;left:0;top:0;width:30px;height:30px;transition:transform .6s cubic-bezier(.3,.7,.3,1),opacity .2s;z-index:2147483647;pointer-events:none;filter:drop-shadow(0 3px 4px #000a);opacity:0';
 
 /** Captions, key labels and the pointer, drawn on the filmed page (built without innerHTML: VS Code enforces Trusted Types). */
-function stage({ cap, key, ptr, band, now }) {
-  const make = (id, css, tag = 'div') => { const el = document.createElement(tag); el.id = id; el.style.cssText = css; document.body.appendChild(el); return el; };
+function stage({ cap, key, ptr, band, now, lang }) {
+  const make = (id, css, tag = 'div') => { const el = document.createElement(tag); el.id = id; el.lang = lang; el.style.cssText = css; document.body.appendChild(el); return el; };
   const capEl = make('film-cap', cap), keyEl = make('film-key', key);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24'); svg.style.cssText = ptr;
@@ -117,7 +145,7 @@ function pageHtml(tall) {
   const names = ['ChatGPT', 'Claude', 'Gemini', 'Microsoft Copilot', 'Perplexity', 'DeepSeek', 'Grok', 'Le Chat'];
   const dots = '<span class="dot" style="background:#ef4444"></span><span class="dot" style="background:#f59e0b"></span><span class="dot" style="background:#22c55e"></span>';
   const file = `<div class="editor"><div class="tabbar">${dots}&nbsp; billing-service / .env</div><div class="code mono"></div></div>`;
-  return `<!doctype html><html lang="en" style="background:#0b1020"><head><meta charset="utf-8"><title>PasteShield demo</title><style>
+  return `<!doctype html><html lang="${T.lang}" style="background:#0b1020"><head><meta charset="utf-8"><title>PasteShield demo</title><style>
 :root{--bg:#0b1020;--panel:#11182b;--line:#24304d;--text:#e8edf7;--muted:#95a2bf;--red:#f87171}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;overflow:hidden}
@@ -155,7 +183,7 @@ ${tall ? '.ai>div:first-child{padding:0 14px}' : ''}
 .copy{position:absolute;right:8px;top:6px;border:1px solid #2c3a5e;border-radius:7px;background:#141d33;color:#cbd5e1;font:600 13px/1 -apple-system,Arial;padding:6px 10px}
 .composer-wrap{margin:0 ${tall ? 12 : 24}px ${tall ? 10 : 16}px;display:flex;align-items:flex-end;gap:10px;background:#141d33;border:1px solid #2c3a5e;border-radius:16px;padding:10px 10px 10px 16px;flex:none}
 .composer{flex:1;min-height:28px;outline:none;font-size:${tall ? 17 : 15.5}px;white-space:pre-wrap;word-break:break-all}
-.composer:empty::before{content:'Message the AI…';color:#8a97b5}
+.composer:empty::before{content:'${T.ask}';color:#8a97b5}
 .composer p{margin:0;font-family:"SF Mono",Menlo,monospace;font-size:${tall ? 17 : 15}px}
 #send{width:38px;height:38px;border-radius:50%;border:0;background:#e8edf7;color:#0b1020;font-size:18px;font-weight:800;flex:none}
 .inspect{${tall ? 'order:-1;border-bottom:1px solid var(--line);padding:12px 14px 14px' : 'width:350px;border-left:1px solid var(--line);padding:16px'};background:#0a1a18;display:flex;flex-direction:column;gap:10px;flex:none}
@@ -172,20 +200,20 @@ ${tall ? '.ai>div:first-child{padding:0 14px}' : ''}
 .end .by{margin-top:22px;font-size:${tall ? 19 : 20}px;color:#95a2bf}
 </style></head><body>
 <section id="v-hook" class="view"><div class="hook">${tall
-    ? `<h1>Stop pasting your <span class="red">API keys</span> into ChatGPT</h1>${file}`
-    : `<h1>Pasting code into ChatGPT?<br><span class="red">Your API keys go with it.</span></h1><div class="logo"><img src="${icon}" alt="">PasteShield</div>`}</div></section>
+    ? `<h1>${T.tallHook}</h1>${file}`
+    : `<h1>${T.hook}</h1><div class="logo"><img src="${icon}" alt="">PasteShield</div>`}</div></section>
 <section id="v-env" class="view">${tall ? '' : file}</section>
 <section id="v-chat" class="view"><div class="app">
-  <aside class="side"><div class="brand">AI chat</div><div class="item on">New chat</div><div class="item">Webhook retries</div><div class="item">Refactor the cron job</div><div class="tag">Demo page. Every key in this video is fake.</div></aside>
-  <main class="main"><div class="top">New chat</div><div id="replies" class="thread"></div>
+  <aside class="side"><div class="brand">${T.brand}</div><div class="item on">${T.chat}</div>${T.older.map((t) => `<div class="item">${t}</div>`).join('')}<div class="tag">${T.fake}</div></aside>
+  <main class="main"><div class="top">${T.chat}</div><div id="replies" class="thread"></div>
     <div class="composer-wrap"><div id="prompt-textarea" class="ProseMirror composer" contenteditable="true" aria-label="Message" data-editor></div><button id="send" aria-label="Send">↑</button></div></main>
-  <aside class="inspect"><h2>What the AI receives</h2><canvas id="wire"></canvas><p>The text this page sent, drawn as it is.</p></aside>
+  <aside class="inspect"><h2>${T.wire}</h2><canvas id="wire"></canvas><p>${T.wireNote}</p></aside>
 </div></section>
-<section id="v-sites" class="view"><div class="end"><div class="sub" style="font-size:34px;font-weight:700;color:#fff;margin-bottom:30px">Works where you already chat</div>
+<section id="v-sites" class="view"><div class="end"><div class="sub" style="font-size:34px;font-weight:700;color:#fff;margin-bottom:30px">${T.sites}</div>
 <div class="chips" style="max-width:860px">${names.map((n) => `<span class="chip">${n}</span>`).join('')}</div></div></section>
-<section id="v-end" class="view"><div class="end"><img src="${icon}" alt=""><h2>PasteShield</h2><div class="sub">Masks secrets before AI sees them</div>
+<section id="v-end" class="view"><div class="end"><img src="${icon}" alt=""><h2>PasteShield</h2><div class="sub">${T.tagline}</div>
 <div class="chips" style="margin-top:24px"><span class="chip">Chrome</span><span class="chip">Edge</span><span class="chip">VS Code</span></div>
-<div class="chips" style="margin-top:14px"><span class="chip g">Free · on your computer · no telemetry</span></div><div class="by">by CraftLeaf Studio</div></div></section>
+<div class="chips" style="margin-top:14px"><span class="chip g">${T.free}</span></div><div class="by">by CraftLeaf Studio</div></div></section>
 <script>
   window.show = (id) => document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + id));
   window.renderEnv = (env) => document.querySelectorAll('.code').forEach((code) => {
@@ -202,7 +230,7 @@ ${tall ? '.ai>div:first-child{padding:0 14px}' : ''}
     const c = document.getElementById('wire'); const s = devicePixelRatio; c.width = c.clientWidth * s; c.height = c.clientHeight * s;
     const ctx = c.getContext('2d'); ctx.scale(s, s); ctx.font = '${tall ? 16.5 : 14}px "SF Mono", Menlo, monospace';
     const right = c.clientWidth - 12, lh = ${tall ? 24.5 : 23}; let y = ${tall ? 27 : 28};
-    if (!text) { ctx.fillStyle = '#6b9080'; ctx.fillText('Nothing sent yet', 14, y); return; }
+    if (!text) { ctx.fillStyle = '#6b9080'; ctx.fillText('${T.wireEmpty}', 14, y); return; }
     for (const line of text.split('\\n')) {
       let x = 14;
       for (const part of line.match(/<[A-Z][A-Z0-9_]*_\\d+>|[^\\s<]+\\s*|\\s+|</g) || []) {
@@ -234,8 +262,8 @@ ${tall ? '.ai>div:first-child{padding:0 14px}' : ''}
   document.getElementById('send').addEventListener('click', send);
   window.reply = (intro, code) => {
     const b = document.createElement('div'); b.className = 'bubble ai'; const p = document.createElement('div'); const block = document.createElement('div'); block.className = 'block';
-    const pre = document.createElement('pre'); const copy = document.createElement('button'); copy.className = 'copy'; copy.textContent = 'Copy code';
-    copy.addEventListener('click', () => navigator.clipboard.writeText(pre.textContent).then(() => { copy.textContent = 'Copied'; }));
+    const pre = document.createElement('pre'); const copy = document.createElement('button'); copy.className = 'copy'; copy.textContent = '${T.copy}';
+    copy.addEventListener('click', () => navigator.clipboard.writeText(pre.textContent).then(() => { copy.textContent = '${T.copied}'; }));
     block.append(pre, copy); b.append(p, block); replies.appendChild(b);
     let i = 0;
     const step = () => { i += 5; p.textContent = intro.slice(0, i); pre.textContent = code.slice(0, Math.max(0, i - intro.length)); if (i < intro.length + code.length) setTimeout(step, 26); };
@@ -290,7 +318,7 @@ async function fit(page, [w, h]) {
 async function cast(page, cut, name, voice) {
   const { css, dpr, tall } = CUTS[cut];
   await fit(page, css);
-  const dir = path.join(OUT, 'takes', `${cut}-${name}`);
+  const dir = path.join(OUT, 'takes', `${cut}-${name}${TAG}`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const take = { name, frames: [], placed: [], captions: [], marks: {} };
@@ -308,13 +336,13 @@ async function cast(page, cut, name, voice) {
   return {
     now,
     mark: (id) => { take.marks[id] = now(); },
-    /** Starts a line; its captions show unless the picture already says the same words. */
-    say: async (id, shown = true) => {
+    /** Starts a line and its captions. */
+    say: async (id) => {
       const line = voice[id]; const at = now();
       take.placed.push({ id, wav: line.wav, at });
-      const parts = captionParts(line, tall ? 60 : 76);
+      const parts = captionParts(line, tall ? 60 : 76, CAPTIONS?.[cut][id]);
       for (const c of parts) take.captions.push({ text: c.text, from: at + c.at, to: at + c.end });
-      if (shown) await page.evaluate((list) => { for (const c of list) setTimeout(() => window.cap(c.text), c.at * 1000); }, parts);
+      await page.evaluate((list) => { for (const c of list) setTimeout(() => window.cap(c.text), c.at * 1000); }, parts);
       return {
         word: (re, fallback, shift = 0) => wait((at + spokenAt(line, re, fallback) + shift - now()) * 1000),
         done: (extra = 0) => wait((at + line.seconds + extra - now()) * 1000)
@@ -355,7 +383,7 @@ async function filmPage(cut, voice, extDir) {
     for (const p of context.pages()) if (p !== page) await p.close();
     await page.bringToFront();
     await fit(page, css);
-    await page.evaluate(stage, { cap: capCss(tall), key: keyCss, ptr: ptrCss, band: tall ? 'transparent' : BAND });
+    await page.evaluate(stage, { cap: capCss(tall), key: keyCss, ptr: ptrCss, band: tall ? 'transparent' : BAND, lang: T.lang });
     await page.evaluate((env) => { window.renderEnv(env); window.drawWire(''); window.show('hook'); }, ENV);
     await wait(700);
 
@@ -374,7 +402,7 @@ async function filmPage(cut, voice, extDir) {
 
     let c = await cast(page, cut, 'page', voice);
     await wait(300);
-    let line = await c.say('hook', tall);
+    let line = await c.say('hook');
     if (tall) { await line.word(/api/i, 0.5); await page.evaluate(() => window.heat('all')); }
     await line.done(tall ? 0 : 0.3);
 
@@ -394,10 +422,10 @@ async function filmPage(cut, voice, extDir) {
     await page.evaluate(() => { window.cap(''); window.show('chat'); }); if (!tall) await wait(350);
     line = await c.say('paste');
     await click('[data-editor]', 0.3, 0.5);
-    await page.keyboard.type(tall ? 'Why the 401? My config:' : QUESTION, { delay: 12 });
+    await page.keyboard.type(tall ? T.tallQuestion : T.question, { delay: 12 });
     await page.evaluate((t) => navigator.clipboard.writeText(t), ENV);
     await line.word(tall ? /paste/i : /turn/i, 0.35, tall ? -0.2 : -0.1);
-    await keycap('Paste  ⌘V / Ctrl+V'); await wait(260);
+    await keycap(`${T.keys.paste}  ⌘V / Ctrl+V`); await wait(260);
     c.mark('paste');
     await page.keyboard.press('ControlOrMeta+V');
     await page.waitForFunction(() => document.querySelector('[data-editor]').textContent.match(/<OPENAI_KEY_\d{6}>/), null, { timeout: 5000 });
@@ -418,7 +446,7 @@ async function filmPage(cut, voice, extDir) {
     await line.word(/answer/i, 0.25);
     const tokens = held.match(PLACEHOLDER);
     const pick = (start) => tokens.find((t) => t.startsWith(start));
-    await page.evaluate(([k, d]) => window.reply('A 401 means the client sent no key. Pass it in:', `client = OpenAI(api_key="${k}")\ndb = connect("${d}")`), [pick('<OPENAI'), pick('<DB')]);
+    await page.evaluate(([k, d, intro]) => window.reply(intro, `client = OpenAI(api_key="${k}")\ndb = connect("${d}")`), [pick('<OPENAI'), pick('<DB'), T.answer]);
     await wait(1500);
     await point('.ai pre', 0.62, 0.93);
     c.mark('answered');
@@ -438,15 +466,15 @@ async function filmPage(cut, voice, extDir) {
       await click('[data-editor]', 0.3, 0.5);
       line = await c.say('typed');
       const n = await page.evaluate(() => window.sent.length);
-      await page.keyboard.type('Is this staging key still valid? ' + TYPED, { delay: 7 });
+      await page.keyboard.type(T.typed + TYPED, { delay: 7 });
       await line.word(/enter/i, 0.4);
-      await keycap('Enter'); await wait(120);
+      await keycap(T.keys.enter); await wait(120);
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => /<OPENAI_KEY_\d+>/.test(document.querySelector('[data-editor]').textContent), null, { timeout: 5000 });
       if (await page.evaluate(() => window.sent.length) !== n) throw new Error('the first Enter sent the message');
       await point('#wire', 0.5, 0.5);
       await line.word(/again/i, 0.75, 0.1);
-      await keycap('Enter'); await wait(120);
+      await keycap(T.keys.enter); await wait(120);
       await page.keyboard.press('Enter');
       await wait(300);
       const sent = await page.evaluate(() => window.sent);
@@ -489,7 +517,7 @@ async function filmEditor(cut, voice) {
   const home = path.join(scratch, 'home'), userData = path.join(scratch, 'data'), exts = path.join(scratch, 'extensions'), work = path.join(scratch, 'billing-service');
   for (const d of [home, path.join(userData, 'User'), work]) fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(work, '.env'), ENV);
-  fs.writeFileSync(path.join(work, 'ask-ai.md'), QUESTION + '\n\n');
+  fs.writeFileSync(path.join(work, 'ask-ai.md'), T.question + '\n\n');
   fs.writeFileSync(path.join(work, 'client.py'), '# The AI\'s answer\nfrom openai import OpenAI\n\nclient = OpenAI(api_key="<OPENAI_KEY_1>")\ndb = connect("<DB_URI_1>")\n');
   fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify({
     'workbench.colorTheme': 'Default Dark Modern', 'workbench.startupEditor': 'none', 'workbench.welcomePage.walkthroughs.openOnInstall': false, 'workbench.tips.enabled': false,
@@ -540,7 +568,7 @@ async function filmEditor(cut, voice) {
     await palette('ask-ai.md', 'ask-ai.md');
     await command('View: Move Editor into Right Group');
     await command('Notifications: Clear All Notifications');
-    await page.evaluate(stage, { cap: capCss(false), key: keyCss, ptr: ptrCss, band: BAND, now: true });
+    await page.evaluate(stage, { cap: capCss(false), key: keyCss, ptr: ptrCss, band: BAND, now: true, lang: T.lang });
     await page.evaluate((h) => {
       const cover = document.createElement('div');
       cover.style.cssText = `position:fixed;left:0;right:0;top:0;height:${h}px;background:#0b1020;z-index:2147482000;transition:opacity .35s;pointer-events:none`;
@@ -562,13 +590,13 @@ async function filmEditor(cut, voice) {
     await click(0, 0.6, 0.72);
     await page.keyboard.press(MOD + '+A');
     await line.word(/shortcut/i, 0.45);
-    await keycap('Copy sanitized  ⌘⌥C / Ctrl+Alt+C'); await wait(200);
+    await keycap(`${T.keys.sanitize}  ⌘⌥C / Ctrl+Alt+C`); await wait(200);
     c.mark('copy');
     await page.keyboard.press(MOD + '+Alt+C');
     await page.locator('.notification-toast', { hasText: 'Safe to paste into AI' }).waitFor({ timeout: 4000 }).catch(() => console.log('WARNING: no copy toast'));
     await click(1, 0.5, 0.72);
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
-    await keycap('Paste  ⌘V / Ctrl+V'); await wait(200);
+    await keycap(`${T.keys.paste}  ⌘V / Ctrl+V`); await wait(200);
     await page.keyboard.press(MOD + '+V');
     c.mark('pasted');
     await wait(600);
@@ -590,7 +618,7 @@ async function filmEditor(cut, voice) {
     await click(0, 0.6, 0.78);
     await page.keyboard.press(MOD + '+A');
     await line.word(/puts/i, 0.3);
-    await keycap('Restore  ⌘⌥R / Ctrl+Alt+R'); await wait(250);
+    await keycap(`${T.keys.restore}  ⌘⌥R / Ctrl+Alt+R`); await wait(250);
     c.mark('restore');
     await page.keyboard.press(MOD + '+Alt+R');
     await page.locator('.notification-toast', { hasText: 'Restored' }).waitFor({ timeout: 4000 }).catch(() => console.log('WARNING: no restore toast'));
@@ -652,18 +680,18 @@ const stamp = (s, mark) => {
 function render(cut, film) {
   const { css, dpr } = CUTS[cut];
   const W = Math.round(css[0] * dpr), H = Math.round(css[1] * dpr);
-  const inputs = frameList(film, path.join(OUT, `${cut}.txt`));
+  const inputs = frameList(film, path.join(OUT, `${cut}${TAG}.txt`));
   const filters = [`[0:v]fps=30,scale=${W}:${H}:flags=lanczos:in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p[v]`];
   film.placed.forEach((p, i) => { inputs.push('-i', p.wav); filters.push(`[${i + 1}:a]adelay=delays=${Math.round(p.at * 1000)}:all=1[a${i}]`); });
   filters.push(`${film.placed.map((_, i) => `[a${i}]`).join('')}amix=inputs=${film.placed.length}:normalize=0:duration=longest,highpass=f=70,volume=4dB,alimiter=limit=0.72:level=false,apad[a]`);
-  const mp4 = path.join(FINAL, `${cut}.mp4`);
+  const name = `${cut}${TAG}`, mp4 = path.join(FINAL, `${name}.mp4`);
   ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', '-t', film.end.toFixed(3), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
     '-profile:v', 'high', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', mp4);
-  fs.writeFileSync(path.join(FINAL, `${cut}.srt`), film.captions.map((c, i) => `${i + 1}\n${stamp(c.from, ',')} --> ${stamp(c.to, ',')}\n${c.text}\n`).join('\n'));
-  fs.writeFileSync(path.join(FINAL, `${cut}.vtt`), 'WEBVTT\n\n' + film.captions.map((c) => `${stamp(c.from, '.')} --> ${stamp(c.to, '.')}\n${c.text}\n`).join('\n'));
-  ffmpeg('-ss', (film.placed[0].at + 2.2).toFixed(2), '-i', mp4, '-frames:v', '1', '-q:v', '3', path.join(FINAL, `${cut}-poster.jpg`));
+  fs.writeFileSync(path.join(FINAL, `${name}.srt`), film.captions.map((c, i) => `${i + 1}\n${stamp(c.from, ',')} --> ${stamp(c.to, ',')}\n${c.text}\n`).join('\n'));
+  fs.writeFileSync(path.join(FINAL, `${name}.vtt`), 'WEBVTT\n\n' + film.captions.map((c) => `${stamp(c.from, '.')} --> ${stamp(c.to, '.')}\n${c.text}\n`).join('\n'));
+  ffmpeg('-ss', (film.placed[0].at + 2.2).toFixed(2), '-i', mp4, '-frames:v', '1', '-q:v', '3', path.join(FINAL, `${name}-poster.jpg`));
   // the media gate: the first frame, the end of every line, a moment after every action, and a contact sheet
-  const dir = path.join(FINAL, `${cut}-frames`);
+  const dir = path.join(FINAL, `${name}-frames`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const shots = film.placed.map((p, i) => [p.id, (i + 1 < film.placed.length ? film.placed[i + 1].at - 0.55 : film.end - 1)]);
@@ -671,8 +699,8 @@ function render(cut, film) {
   for (const [k, v] of Object.entries(film.marks)) shots.push([k.replace('.', '-'), Math.min(film.end - 0.1, v + 0.7)]);
   for (const [name, at] of shots) ffmpeg('-ss', at.toFixed(2), '-i', mp4, '-frames:v', '1', '-q:v', '2', path.join(dir, `${at.toFixed(1).padStart(4, '0')}s-${name}.jpg`));
   const cols = css[0] > css[1] ? 4 : 8;
-  ffmpeg('-i', mp4, '-vf', `fps=1/${(film.end / (cols * (css[0] > css[1] ? 5 : 2))).toFixed(3)},scale=${css[0] > css[1] ? 640 : 300}:-2,tile=${cols}x${css[0] > css[1] ? 5 : 2}:padding=6:color=white`, '-frames:v', '1', '-q:v', '3', path.join(FINAL, `${cut}-sheet.jpg`));
-  console.log(`${cut}: ${(fs.statSync(mp4).size / 1e6).toFixed(1)} MB, ${film.end.toFixed(1)} s, ${W}x${H}`);
+  ffmpeg('-i', mp4, '-vf', `fps=1/${(film.end / (cols * (css[0] > css[1] ? 5 : 2))).toFixed(3)},scale=${css[0] > css[1] ? 640 : 300}:-2,tile=${cols}x${css[0] > css[1] ? 5 : 2}:padding=6:color=white`, '-frames:v', '1', '-q:v', '3', path.join(FINAL, `${name}-sheet.jpg`));
+  console.log(`${name}: ${(fs.statSync(mp4).size / 1e6).toFixed(1)} MB, ${film.end.toFixed(1)} s, ${W}x${H}`);
 }
 
 /** A silent GIF of parts of the demo: the picture without its caption band, over a band with its own words. */
@@ -699,7 +727,7 @@ fs.mkdirSync(FINAL, { recursive: true });
 const reuse = arg('reuse').split(',');
 /** The takes of one part, filmed now or kept from an earlier run. */
 async function takesOf(cut, part, shoot) {
-  const file = path.join(OUT, `takes-${cut}-${part}.json`);
+  const file = path.join(OUT, `takes-${cut}-${part}${TAG}.json`);
   if (!reuse.includes(part) || !fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify(await shoot()));
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
@@ -722,7 +750,7 @@ for (const cut of cuts) {
   // the editor goes before the end card, the page's last take
   const film = join(editor ? [...page.slice(0, -1), ...editor, page.at(-1)] : page);
   if (!process.argv.includes('--gifs')) await step(`${cut} render`, () => render(cut, film));
-  if (!editor) continue;
+  if (!editor || TAG) continue;
   const m = film.marks;
   await step('browser.gif', () => gif('browser', film, [
     { from: m['page.flagged'] - 0.4, to: m['page.flagged'] + 1.7, text: 'Your .env holds real keys' },
