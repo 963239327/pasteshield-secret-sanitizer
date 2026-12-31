@@ -486,6 +486,9 @@
     /((?:^|[ \t])-[A-Za-z]*(?:[Pp]assword|[Ss]ecret|[Tt]oken|[Aa]pi[Kk]ey)(?::|[ \t]+)(?:['"]|(?![a-z]+(?![^\s'"]))))([^\s'"$(][^\s'"]*)/gm,
     /(\bcmdkey\b(?:(?!\bcmdkey\b)[^\r\n|;&])*?[ \t]\/pass:['"]?)([^\s'"]+)/gi,
     /(\b(?:psexec(?:64)?|paexec)(?:\.exe)?[ \t](?:(?:(?!\b(?:psexec|paexec))[^\r\n|;&])*?[ \t])?-p[ \t]+['"]?)([^\s'"]+)/gi,
+    // `mysqladmin … password <new>` and `wpa_passphrase <ssid> <passphrase>` (#210), not a sentence about the command
+    /(\b(?:mysqladmin|mariadb-admin)[ \t](?:(?:(?!\b(?:mysqladmin|mariadb-admin)[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?password[ \t]+)(?![a-z]+[ \t]+\w)([^\s'"<[][^\s'"]*)/g,
+    /(\bwpa_passphrase[ \t]+(?:"[^"\r\n]{1,64}"|'[^'\r\n]{1,64}'|[^\s'"<>|;&]{1,64})[ \t]+['"]?)((?<=['"])[^'"\r\n]{8,63}|(?![a-z]+[ \t]+\w|passphrase\b)[^\s'"<>[|;&][^\s'"<>|;&]{7,62})/g,
     /(\brabbitmqctl\b(?:(?!\brabbitmqctl\b)[^\r\n|;&])*?[ \t](?:add_user|change_password)[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"]+)[ \t]+['"]?)([^\s'"]+)/g,
     // expect/Tcl: `send [--] "value"` answering a prompt that asks for a password or passphrase, after `;`, `{` or a
     // newline; the value stops before an escaped \r or \n (#57)
@@ -519,6 +522,11 @@
     new RegExp('(\\b(?:echo(?:[ \\t]+-[neE]+)*|printf(?:[ \\t]+(?:\'%s(?:\\\\n)?\'|"%s(?:\\\\n)?"|%s))?)[ \\t]+[\'"]?)([^\\s\'"|]+)' +
       '(?=[\'"]?[ \\t]*\\|[ \\t]*(?:(?:(?:npx|bunx|pnpm[ \\t]+dlx)[ \\t]+)?' + SECRET_STDIN_STORE + '\\b|' + STDIN_PASSWORD_READER + '))', 'g')
   ];
+
+  // `curl -u user:password`, `--user`, and the proxy's `-U` and `--proxy-user` (#210), which one command can hold together
+  var CURL_USER_RES = ['(?:-u[ \\t]*|--user(?:[ \\t]+|=))', '(?:-U[ \\t]*|--proxy-user(?:[ \\t]+|=))'].map(function (flag) {
+    return new RegExp('(\\bcurl\\b(?:(?!\\bcurl\\b)[^\\r\\n]|\\\\\\r?\\n)*?[ \\t]' + flag + '[\'"]?[^\\s:\'"]+:[\'"]?)((?<=[ \\t=uU][\'"][^\\s:\'"]{1,200}:)[^\'"\\r\\n]+|[^\\s\'"]+)', 'g');
+  });
 
   // SQL statements that set a password (#155): MySQL/MariaDB/Oracle `IDENTIFIED [WITH plugin] BY 'pw'` (Oracle also
   // unquoted, then only at the statement's end or before its next clause), `SET PASSWORD [FOR u] = 'pw'`,
@@ -633,6 +641,15 @@
     [/(\bssh-keygen[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-[NP][ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g],
     [/(\brclone[ \t]+config[ \t]+(?:create|update|password)[ \t]+[^\s|;&]+)((?:[^\r\n|;&]|\\\r?\n)*)/g,
       /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g],
+    // remote desktops, Wi-Fi and Windows remoting (#210)
+    [/(\b(?:xfreerdp|wfreerdp|wlfreerdp|sdl-freerdp)3?\b)((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])\/g?p:['"]?)([^\s'"]+)/g],
+    [/(\b(?:rdesktop|evil-winrm|crackmapexec|netexec|nxc)[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-p[ \t]+['"]?)(?![^\s'"]+\.(?:txt|lst)\b)([^\s'"<][^\s'"]*)/g],
+    [/(\bnmcli[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g,
+      /((?:^|(?<!(?:-[gf]|--get-values|--fields)[ \t]{0,9})[ \t])(?:password|(?:wifi-sec|802-11-wireless-security)\.(?:psk|wep-key\d)|802-1x\.password)[ \t]+['"]?)((?<=['"])[^'"\r\n]+|[^\s'"<[][^\s'"]*)/g],
+    // Impacket: `psexec.py domain/user:password@host`, `getTGT.py domain/user:password`, `-hashes <LM>:<NT>`
+    [new RegExp('(\\b(?:impacket-\\w{1,30}|(?:psexec|smbexec|wmiexec|atexec|dcomexec|secretsdump|smbclient|mssqlclient|rpcdump|samrdump|lookupsid|services|reg|ntlmrelayx|ticketer|' +
+      'getTGT|getST|getPac|findDelegation|addcomputer|GetUserSPNs|GetNPUsers|GetADUsers)\\.py)[ \\t])([^\\r\\n]*)', 'g'),
+      /((?:^|[ \t])(?:-hashes[ \t]{1,9}|['"]?(?:[\w.-]{1,100}\/)?[\w.$-]{1,100}:))((?<=-hashes[ \t]{1,9})[^\s'"]+|[^\s'"]+(?=@)|(?<=\/[\w.$-]{1,100}:)[^\s'"]+)/g],
     // Redis ACL users (#153): `user <name> on >password` in redis.conf / users.acl and `ACL SETUSER <name> … >password`;
     // '<password' removes one, which still names it
     [/(^[ \t]*user[ \t]+[^\s]+)(?=[^\r\n]*[ \t](?:on|off|nopass|resetpass|[~+&-][^\s]+)(?:[ \t]|\r?$))([^\r\n]*)/gm, aclPassword()],
@@ -1205,7 +1222,8 @@
     UsernamePasswordAuthenticationToken: 1, UsernamePasswordCredentials: 1, PasswordAuthentication: 1, 'Credentials.basic': 1,
     NetworkCredential: 1, simple_bind_s: 1, PlainAuth: 2, mysqli: 2, PDO: 2, Sequelize: 2, mysql_connect: 2, mysqli_connect: 2, real_connect: 2,
     'pymysql.connect': 2, 'MySQLdb.connect': 2, 'ibm_db.connect': 2, odbc_connect: 2, ftp_login: 2, ldap_bind: 2, ssh2_auth_password: 2,
-    createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3
+    createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3,
+    'WiFi.begin': 1, 'WiFi.softAP': 1, addAP: 1, 'wlan.connect': 1, 'sta_if.connect': 1
   };
   var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2 };
   var PASSWORD_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(PASSWORD_ARGUMENT).concat(Object.keys(STRICT_CALLS)).join('|').replace(/\./g, '\\.') + ')[ \\t]?\\(', 'g');
@@ -2467,13 +2485,12 @@
         return prefix + recordMatch('HTTP_AUTH', b64);
       }
     );
-    text = text.replace(
-      /(\bcurl\b(?:(?!\bcurl\b)[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:['"]?)([^\s'"]+)/g,
-      function (full, prefix, password) {
+    CURL_USER_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, password) {
         if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('HTTP_AUTH', password);
-      }
-    );
+      });
+    });
     // Any other Authorization scheme (token, bearer, SSWS, Bot, GenieKey, key=…): the scheme stays readable (#49)
     text = text.replace(AUTH_HEADER_RE, function (full, prefix, credential) {
       if (!/\d/.test(credential) || credential.indexOf('//') !== -1 || CODE_MEMBER_RE.test(credential)) return full;

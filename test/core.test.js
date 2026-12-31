@@ -2374,6 +2374,33 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
+  test('a password that a command or a call takes by position or by a short flag (#210)', function () {
+    var W = 'Winter2026pwX';
+    masks([
+      'curl --proxy-user admin:%W https://x.co', 'curl --proxy-user=admin:%W https://x.co', 'curl -U admin:%W https://x.co', 'curl -Uadmin:%W https://x.co', 'curl -uadmin:%W https://x.co',
+      'xfreerdp /v:pc1 /u:admin /p:%W', 'xfreerdp3 /p:"%W" /v:pc1', 'wfreerdp /v:pc1 /gp:%W', 'rdesktop -u admin -p %W pc1', 'evil-winrm -i pc1 -u admin -p "%W"', 'nxc smb pc1 -u admin -p %W',
+      'mysqladmin -u root password %W', 'mysqladmin password %W', 'mariadb-admin -h db password %W && ls',
+      'nmcli dev wifi connect home password %W', 'nmcli c add type wifi wifi-sec.key-mgmt wpa-psk wifi-sec.psk "%W"', 'nmcli con modify home 802-11-wireless-security.psk %W',
+      'wpa_passphrase home %W', 'wpa_passphrase "my home" "%W" >> a.conf', "wpa_passphrase 'my home' %W",
+      'WiFi.begin("home", "%W");', 'WiFi.begin(ssid, "%W");', 'WiFi.softAP("home", "%W")', 'wifiMulti.addAP("home", "%W");', "wlan.connect('home', '%W')",
+      'psexec.py corp/admin:%W@pc1', "secretsdump.py 'corp/admin:%W@pc1'", 'impacket-wmiexec admin:%W@pc1 whoami', 'python3 getTGT.py corp.local/admin:%W -dc-ip pc1'
+    ].map(function (text) { return [text.replace('%W', W), W]; }));
+    masks([
+      ['curl -U "admin:my pass 1" https://x.co', 'my pass 1'], ['nmcli dev wifi connect home password "my pass 1"', 'my pass 1'], ['wpa_passphrase home "my pass 1"', 'my pass 1'], ['wpa_passphrase home sunshineday', 'sunshineday'],
+      ['mysqladmin -u root password sunshine', 'sunshine'], ["psexec.py 'corp/admin:W&n|r@26;x@pc1'", 'W&n|r@26;x'], ['psexec.py -hashes 0a1b:2c3d corp/admin@pc1', '0a1b:2c3d']
+    ]);
+    assert.equal(Core.createVault().sanitize('curl -x p:80 \\\n  -U admin:' + W + ' https://x.co').sanitizedText, 'curl -x p:80 \\\n  -U admin:<HTTP_AUTH_1> https://x.co');
+    assert.equal(Core.createVault().sanitize('curl -U a:' + W + ' -u b:' + W + '2 https://x.co').sanitizedText.replace(/_\d>/g, '>'), 'curl -U a:<HTTP_AUTH> -u b:<HTTP_AUTH> https://x.co');
+    keeps([
+      'WiFi.begin(ssid, password);', 'WiFi.begin("home", WIFI_PASS)', 'WiFi.begin("home");', 'curl -U admin https://x.co', 'curl -U "$PROXY_USER:$PROXY_PASS" https://x.co', 'curl --user-agent a:b https://x.co',
+      'mysqladmin -u root password "$NEW_PW"', 'mysqladmin -u root password $NEW_PW', 'mysqladmin password changes the password', 'mysqladmin -u root password <new>', 'mysqladmin status',
+      'nmcli dev wifi connect home', 'nmcli dev wifi connect home password "$PSK"', 'nmcli -g 802-11-wireless-security.psk connection show home', 'nmcli dev wifi connect <ssid> password <password>',
+      'xfreerdp /port:3390', 'xfreerdp /v:pc1 /p:$PW', 'rdesktop -u admin -p - pc1', 'nxc smb pc1 -u users.txt -p passwords.txt',
+      'wpa_passphrase <ssid> <passphrase>', 'wpa_passphrase ssid passphrase', 'wpa_passphrase [ssid] [passphrase]', 'wpa_passphrase command generates a file', 'wpa_passphrase home',
+      'psexec.py corp/admin@pc1', 'smbclient.py -k corp/admin@pc1', 'psexec.py -port 445 pc1'
+    ]);
+  });
+
   test('padding inside the shapes of #200 to #204 sanitizes in linear time', function () {
     ['password\n', '\x1b[32m', '-----BEGIN PRIVATE ' + 'KEY-----\n', '-----END PRIVATE ' + 'KEY-----\n', 'mnemonic: word ', 'accounts: ["a",', 'password =\n', '--password \\\n', '密钥 '].forEach(function (unit) {
       [unit.repeat(Math.floor(3e5 / unit.length)), unit + ' '.repeat(3e5), unit + '\n'.repeat(3e5)].forEach(function (text) {
