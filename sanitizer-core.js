@@ -1144,9 +1144,43 @@
     return hits;
   }
 
+  // A login written as a pair (#186): `login: admin / …`, `creds: admin:…`, `账号密码：admin / …`. The label comes first,
+  // then the user name, a separator and the password, which is the only part to mask.
+  var LOGIN_USER = '["\'`*]{0,3}(<EMAIL_\\d+>|[\\w.@+\\\\-]{1,64})["\'`*]{0,3}';
+  var LOGIN_SEPARATOR = '([ \\t]+[\\/|][ \\t]+|[ \\t]*[,，、：][ \\t]*|[\\/:]|:?[ \\t]+)["\'`*]{0,3}';
+  var LOGIN_PAIR_RES = [
+    new RegExp('((?<![\\w.$-])(?:(?:log-?in|sign-?in|creds|credentials?)(?:[ \\t]+(?:details|info|information|data|creds|credentials?|user))?|' +
+      'user(?:[ -]?name|[ -]?id)?[ \\t]*(?:[\\/&+,]|and|or)[ \\t]*(pass(?:word|wd|phrase)?|pwd?))(?:[ \\t]+(?:for|on|to|at|of)(?:[ \\t]+[\\w.-]{1,40}){1,3}?)?' +
+      '["\'`*]{0,3}(?:[ \\t]*[:：=]["\'`*]{0,3}|[ \\t]+(?:is|are|with|as|using)\\b:?)[ \\t]*(\\r?\\n[ \\t]*)?)' + LOGIN_USER + LOGIN_SEPARATOR + '([^\\s"\'`]{6,200})', 'gi'),
+    new RegExp('((?:(?:账号|帐号|帳號|账户|帳戶|用户名|用戶名|用户|登录名)[ \\t]*[\\/、和及与&+]?[ \\t]*(密码|密碼|口令)|(?:登录|登陆|登錄|登入)(?:信息|资料|資訊|账号|帐号|账户|帳號)?|' +
+      '(?:账号|帐号|账户|帳號)(?:信息|資訊)?)["\'`*]{0,3}[ \\t]*(?:分别)?(?:[:：=]|是|为|為)?["\'`*]{0,3}[ \\t]*(\\r?\\n[ \\t]*)?)' + LOGIN_USER + LOGIN_SEPARATOR + '([^\\s"\'`]{6,200})', 'g')
+  ];
+  var NOT_LOGIN_USER_RE = /^(?:https?|ftp|file|arn|aws|env|s3|urn|ssh|git|vault|ref|user(?:name)?|name|e?mail|id|url|host|error|status|\d{1,4})$/i;
+  var USUAL_LOGIN_RE = /^(?:<EMAIL_\d+>|.+@.+|(?:sys|super|db)?admin\w{0,3}|administrator|root|test(?:er|user)?\d*|user\d*|guest|demo|postgres|sa)$/i;
+
+  /** The password of every login pair in `text`, as { start, end } offsets. */
+  function loginPairs(text) {
+    var hits = [];
+    LOGIN_PAIR_RES.forEach(function (re) {
+      text.replace(re, function (full, label, passLabel, ownLine, user, separator, run, offset) {
+        var value = run.replace(/[.,;)\]}*，。；）、]+$/, '');
+        var spaced = /^[ \t]+[\/|]/.test(separator);
+        if (NOT_LOGIN_USER_RE.test(user) || /^\/|:$/.test(value) || !isProsePassword(value) || (ownLine && !spaced)) return full;
+        if (!spaced && !/^(?:[\/:]|[，、：])$/.test(separator) && !(/[ \t]/.test(separator) && passLabel) && !/,/.test(separator)) return full;
+        // `login: auth/oauth2`, `login: ok, see step-2`: without blanks around '/', a weak value counts only beside a usual user name
+        var strong = value.length >= 8 && /\d/.test(value) && !/\//.test(value) && (/[^\w.-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+        if (!spaced && !strong && (/[ \t,]/.test(separator) || !(passLabel || /^creds/i.test(label) || USUAL_LOGIN_RE.test(user)))) return full;
+        var start = offset + full.length - run.length;
+        hits.push({ start: start, end: start + value.length });
+        return full;
+      });
+    });
+    return hits;
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text)).sort(function (a, b) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
@@ -1175,6 +1209,8 @@
   // Chinese labels (#173): `密码：…`, `数据库密码是 …`, `"密码": "…"`
   var CHINESE_PASSWORD_RE = /((?:密码|密碼|口令)["'`”’」]?[ \t]*(?:=>|[：:=]|是|为|為)[：:]?[ \t]*)(["'`“‘「]?)([!-~]{6,200})/g;
   function chinesePassword(prefix, quote, run, rest) {
+    // the user name of a login pair whose password is already masked (#186)
+    if (/[\/|:,]<\w+>/.test(run) || /^[ \t]*[\/|:,，、：]?[ \t]*["'`]?</.test(rest)) return '';
     var value = run.split(/["'`]/)[0].replace(/[.,;:)\]}]+$/, '');
     if (isProsePassword(value) || (/^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) return value;
     // letters only: a translation or a sentence unless it stands alone after a colon or '='

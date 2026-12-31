@@ -10,6 +10,7 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 - **Passwords in database dumps are masked**: `INSERT INTO users (id, password) VALUES …`, the `COPY … FROM stdin` rows `pg_dump` writes, `| admin_password | value |` table rows, and columns aligned with spaces such as a printed DataFrame ([#182](https://github.com/963239327/pasteshield-secret-sanitizer/issues/182))
 - **Tokens from 40 more services are masked**: Google OAuth, HashiCorp Vault, Terraform Cloud, Docker Hub, Fly.io, Heroku, Netlify, Azure client secrets, Amazon Bedrock, Buildkite, CircleCI, Grafana, New Relic, NVIDIA, Slack app tokens, Square, Facebook, Airtable, Figma, Resend, 1Password and others, also when the token stands alone in a sentence or a log line ([#184](https://github.com/963239327/pasteshield-secret-sanitizer/issues/184))
 - **Passwords passed to a function by position are masked**: `auth=("user", "…")`, `smtp.login`, `HTTPBasicAuth`, `DriverManager.getConnection`, `new PDO`, `new mysqli`, `NetworkCredential`, `SetBasicAuth`, Go `user:…@tcp(…)` connection strings, and browser tests that type into a password field with Playwright, Cypress or Selenium ([#185](https://github.com/963239327/pasteshield-secret-sanitizer/issues/185))
+- **Logins written as a pair are masked**: `login: admin / …`, `creds: admin:…`, `user/pass: admin/…`, `账号密码：admin / …` and `登录信息 admin/…`; the user name stays readable ([#186](https://github.com/963239327/pasteshield-secret-sanitizer/issues/186))
 
 ## [1.2.31] - 2026-12-30
 

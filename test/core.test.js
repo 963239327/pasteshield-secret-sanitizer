@@ -2329,15 +2329,31 @@ test.describe('leaks by shape of the name or value', function () {
       'HTTPBasicAuth("app", "<ENV_SECRET_7>")', 'auth: ["repo:read", "repo:status2"]', 'auth = ("one-value-1")', 'oauth = ("client-1", "secret-name-1")',
       'fmt.Sprintf("%s:%s@tcp(%s)/shop", u, p, h)', '"app:$DB_PASS@tcp(db)/shop"', 'root:@tcp(db)/shop', 'listen@tcp(db)',
       "page.fill('#email', 'ops-team-1')", "cy.get('#name').type('ops-team-1')", "type('ops-team-1')", "cy.get('#password').type('{selectall}')",
-      'setValue("password", "required|min:8")', 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
+      "page.getByLabel('Password').fill('required|min:8')", 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185)', function () {
+  test('a login written as a pair of user name and password (#186)', function () {
+    masks(withP([
+      'Staging login: admin / %P', 'creds: admin:%P', 'The credentials are admin / %P', 'user/pass: admin/%P', 'username/password: administrator / %P', 'Username and password: ops, %P',
+      'Credentials for staging: ops_user / %P.', '**Login:** `ops` / `%P`', '"creds": "ops:%P"', 'Login details:\n  ops / %P\n', 'log in to it: login with ops / %P', 'login: ops | %P',
+      '账号密码：admin / %P', '账号/密码：administrator / %P', '用户名密码 ops123 / %P', '登录信息 admin/%P', '测试账号：ops:%P', '帳號密碼：admin，%P', '账号密码是 ops2024 %P。', '账号密码：admin123/%P'
+    ]).concat([['login: admin/admin2024', 'admin2024'], ['creds: ops:summer-24', 'summer-24'], ['登录 root/qwe123', 'qwe123']]));
+    var mail = Core.createVault().sanitize('login: ops@example-corp.io / ' + P);
+    assert.equal(mail.sanitizedText, 'login: <EMAIL_1> / <ENV_SECRET_1>');
+    keeps([
+      'login: yes / no', 'credentials: read/write', 'login: /auth/callback', 'login: auth/oauth2', 'login: POST /api/v1/login', 'login: https://example.com/a1B2c3d4', 'login: 10:20:30pm',
+      'credentials: arn:aws:iam::role/Ops-1', 'credentials:\n  username: ops-team-1', 'login: user / $DB_PASS', 'login: admin / <password>', 'login: works, see step-2 below',
+      'login: ok then step-24 follows', 'user/pass: see wiki-page-2', 'creds: a/b2/c3/d4.json', '登录 ios/android', '账号信息：见 wiki/page-2', 'login: page:login_v2'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
-      'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(']
+      'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(',
+      'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {
