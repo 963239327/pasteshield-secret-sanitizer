@@ -2375,13 +2375,51 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187)', function () {
+  test('router, account-file and server passwords (#188)', function () {
+    masks(withP([
+      'enable password %P', 'enable secret 0 %P', 'sw1(config)#enable secret level 15 5 %P', 'enable password 7 %P', 'username admin privilege 15 secret %P', 'username admin password 7 %P',
+      'username ops password %P encrypted privilege 15', 'snmp-server community %P RO', 'snmp-server host 203.0.113.9 version 2c %P', 'rocommunity %P 203.0.113.0/24',
+      'crypto isakmp key %P address 203.0.113.9', 'radius-server host 203.0.113.9 key %P', 'tacacs-server key 7 %P', ' neighbor 203.0.113.2 password %P', ' ip ospf message-digest-key 1 md5 %P',
+      '  key-string %P', ' pre-shared-key ascii-text "%P";', ' wpa-psk ascii 0 %P', 'line vty 0 4\n password %P\n login', ' key 7 %P', 'local-user admin password irreversible-cipher %P',
+      'snmp-server user ops grp v3 auth sha %P', 'encrypted-password "%P";', 'ops * %P *', 'ops pptpd "%P" 203.0.113.7',
+      'echo "deploy:%P" | chpasswd', "echo 'deploy:%P' | sudo chpasswd", 'chpasswd <<< "deploy:%P"', 'echo %P | passwd --stdin deploy',
+      'sqlplus app/%P@//db.example.com:1521/XE', 'sqlplus -S app/%P@XE @run.sql', 'sqlplus app/%P', 'expdp app/%P@XE directory=d dumpfile=a.dmp', 'impdp userid=app/%P@XE', 'rman target sys/%P@XE',
+      '------b\r\nContent-Disposition: form-data; name="password"\r\n\r\n%P\r\n------b--', 'form-data; name="api_key"\nContent-Type: text/plain\n\n%P\n',
+      '--data-raw $\'form-data; name="password"\\r\\n\\r\\n%P\\r\\n--b\''
+    ]));
+    var b64 = 'VDNzdE9ubHktNDI=';
+    masks(['S: 334 UGFzc3dvcmQ6\nC: ' + b64, "reply: b'334 UGFzc3dvcmQ6\\r\\n'\nreply: retcode (334); Msg: b'UGFzc3dvcmQ6'\nsend: '" + b64 + "\\r\\n'", '334 UGFzc3dvcmQ6\r\n' + b64 + '\r\n235 OK', 'AUTH PLAIN ' + b64]
+      .map(function (text) { return [text, b64]; }));
+    var A = 'T3stOnlyAbCdEfGhIjKlMnOpQrStUvWxYz0123456789./abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVW';
+    function hash(parts) { return '$' + parts.join('$'); }
+    var hashes = [
+      hash(['6', 'saltsalt', A.slice(0, 86)]), hash(['6', 'rounds=656000', 'saltsalt', A.slice(0, 86)]), hash(['5', 'saltsalt', A.slice(0, 43)]), hash(['y', 'j9T', A.slice(0, 22), A.slice(0, 43)]),
+      hash(['1', 'saltsalt', A.slice(0, 22)]), hash(['apr1', 'saltsalt', A.slice(0, 22)]), hash(['2b', '12', A.slice(0, 53)]), hash(['2y', '10', A.slice(0, 53)]),
+      hash(['argon2id', 'v=19', 'm=65536,t=3,p=4', A.slice(0, 22), A.slice(0, 43)]), hash(['9', A.slice(0, 14), A.slice(0, 43)]), hash(['P', 'B' + A.slice(0, 30)]),
+      'pbkdf2_sha256$600000$saltsalt$' + A.slice(0, 43) + '='
+    ];
+    hashes.forEach(function (value) {
+      masks(['deploy:' + value + ':19700:0:99999:7:::', 'deploy:' + value, 'the hash is ' + value + ' here', '"' + value + '"', 'enable secret 9 ' + value].map(function (text) { return [text, value]; }));
+      [value.replace(/\$/g, '\\$'), value.replace(/\$/g, '$$$$')].forEach(function (escaped) { masks([['- "traefik.users=ops:' + escaped + '"', escaped]]); });
+    });
+    masks([['secret "$9$T3stOnly-AbCd"; ## SECRET-DATA', '$9$T3stOnly-AbCd']]);
+    var user = Core.createVault().sanitize('snmp-server user ops grp v3 auth sha T3stOnly-Auth1 priv aes 128 T3stOnly-Priv1');
+    assert.equal(user.sanitizedText, 'snmp-server user ops grp v3 auth sha <CLI_PASSWORD_1> priv aes 128 <CLI_PASSWORD_2>');
+    keeps([
+      'no snmp-server community', 'snmp-server community public RO', 'username admin privilege 15', 'username and password required', 'enable password authentication', 'enable password login2 for all users',
+      'sqlplus /nolog', 'sqlplus / as sysdba', 'sqlplus @scripts/run-2', 'sqlplus app/$DB_PASS@XE', 'enable secret $PASS', '  password varchar(255)', '  password String?', 'echo "deploy:$PW" | chpasswd',
+      '0 * 1-5/2x * *', 'form-data; name="title"\n\nRelease-42', 'form-data; name="password"\n\n$PASSWORD', 'AUTH PLAIN authentication', '334 VXNlcm5hbWU6\nb3BzLXVzZXI=', '$1$short$abc', '$2b$10$abcdefghijklmnopqrstuv'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
       'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(',
       'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/',
-      'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t']
+      'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t',
+      'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

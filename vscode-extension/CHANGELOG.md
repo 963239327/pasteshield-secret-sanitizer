@@ -12,6 +12,7 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 - **Passwords passed to a function by position are masked**: `auth=("user", "…")`, `smtp.login`, `HTTPBasicAuth`, `DriverManager.getConnection`, `new PDO`, `new mysqli`, `NetworkCredential`, `SetBasicAuth`, Go `user:…@tcp(…)` connection strings, and browser tests that type into a password field with Playwright, Cypress or Selenium ([#185](https://github.com/963239327/pasteshield-secret-sanitizer/issues/185))
 - **Logins written as a pair are masked**: `login: admin / …`, `creds: admin:…`, `user/pass: admin/…`, `账号密码：admin / …` and `登录信息 admin/…`; the user name stays readable ([#186](https://github.com/963239327/pasteshield-secret-sanitizer/issues/186))
 - **Session cookies are masked**: `connect.sid`, `JSESSIONID`, `wordpress_logged_in_…`, `.AspNetCore…`, `sid` and other sign-in cookies in `Cookie` and `Set-Cookie` headers, `curl -b`, HAR files, browser cookie exports and `cookies.txt`. Preference and analytics cookies stay readable ([#187](https://github.com/963239327/pasteshield-secret-sanitizer/issues/187))
+- **Passwords in router, server and account files are masked**: Cisco and Juniper configs, SNMP communities, RADIUS keys, `/etc/shadow` and `.htpasswd` hashes, bcrypt and argon2 hashes, PPP secrets, `sqlplus user/…`, `echo "user:…" | chpasswd`, multipart form fields and SMTP logins ([#188](https://github.com/963239327/pasteshield-secret-sanitizer/issues/188))
 
 ## [1.2.31] - 2026-12-30
 

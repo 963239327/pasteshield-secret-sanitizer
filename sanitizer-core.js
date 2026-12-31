@@ -533,7 +533,7 @@
     /((?:^|[\s;&|(])(?:set(?:[ \t]+--?[A-Za-z]+)*|setenv|setx|aws[ \t]+configure[ \t]+set)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm,
     // any call whose first argument is a quoted secret name and whose next one is a quoted value (#154): PHP
     // define('DB_PASSWORD', '…'), setdefault, config.set, ENV.fetch, setProperty, Setenv, putenv
-    /(\b[A-Za-z_$][\w$]*\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g,
+    /((?<![\w$])[A-Za-z_$][\w$]*\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g,
     // Dockerfile's legacy `ENV NAME value` (#154) and Apache `SetEnv NAME value` (#158)
     /^([ \t]*(?:ENV|SetEnv)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm
   ];
@@ -628,6 +628,77 @@
     [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, /((?:^|[ \t])[<>])([^\s'"<>]+)/g],
     [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, /((?:^|[ \t])[<>])([^\s'"<>]+)/g]
   ];
+  // Network device and server configuration (#188). The keywords start the line, after a device prompt at most, so prose
+  // and `no snmp-server community` stay. TYPE is Cisco's encryption type, VALUE the password, END the end of the line.
+  function configRule(words, end, flags) {
+    var TYPE = '(?:[0-9][ \\t]+)?["\']?';
+    var VALUE = '((?!(?:public|private|required|authentication|login|policy|protection|reset|sync\\w*|manager|prompt|encryption|rotation|hashing|expiry|change|' +
+      'complexity|recovery|visibility|access|storage|and|or|is|are)\\b)[^\\s\'"<{,;][^\\s\'";]*)';
+    return new RegExp('^((?:[\\w.()-]{1,64}[#>])?[ \\t]*(?:' + words + ')[ \\t]+' + TYPE + ')' + VALUE + (end || '(?=["\']?;?[ \\t]*\\r?$)'), 'gm' + (flags || ''));
+  }
+  var AFTER_ACCOUNT = '(?=["\']?(?:[ \\t]+(?:role|privilege|group|encrypted|pbkdf2|nt-encrypted|mschap|level)\\b[^\\r\\n]{0,200})?[ \\t]*\\r?$)';
+  var CONFIG_PASSWORD_RES = [
+    configRule('enable[ \\t]+(?:secret|password)(?:[ \\t]+level[ \\t]+\\d{1,2})?|passwd', AFTER_ACCOUNT),
+    configRule('username[ \\t]+(?!and\\b|or\\b)[^\\s]{1,100}(?:[ \\t]+(?:privilege|role|group)[ \\t]+[\\w-]{1,60}){0,3}[ \\t]+(?:algorithm-type[ \\t]+\\w{1,20}[ \\t]+)?(?:secret|password)', AFTER_ACCOUNT),
+    configRule('(?:set[ \\t]+)?snmp-server[ \\t]+community|(?:ro|rw)community6?|snmp-agent[ \\t]+community[ \\t]+(?:read|write)(?:[ \\t]+(?:simple|cipher))?', '(?=["\']?(?:[ \\t]|\\r?$))'),
+    configRule('snmp-server[ \\t]+host[ \\t]+(?:[\\w-]{1,40}[ \\t]+)?[\\w.:-]{1,100}(?:[ \\t]+(?:traps|informs|vrf[ \\t]+\\S{1,60}|version[ \\t]+(?:1|2c|3[ \\t]+\\w{1,10}))){0,4}',
+      '(?=["\']?(?:[ \\t]|\\r?$))'),
+    configRule('crypto[ \\t]+isakmp[ \\t]+key', '(?=["\']?[ \\t]+(?:address|hostname)\\b)'),
+    configRule('(?:(?:radius|tacacs)-server|server-private)[ \\t](?:[^\\r\\n]{0,200}?[ \\t])?key'),
+    configRule('neighbor[ \\t]+[^\\s]{1,100}[ \\t]+password|ip[ \\t]+ospf[ \\t]+(?:authentication-key|message-digest-key[ \\t]+\\d{1,3}[ \\t]+md5)|key-string|' +
+      'ppp[ \\t]+(?:chap|pap[ \\t]+sent-username[ \\t]+[^\\s]{1,100})[ \\t]+password|wpa-psk[ \\t]+(?:ascii|hex)|(?:ikev[12][ \\t]+)?(?:local-|remote-)?pre-shared-key(?:[ \\t]+(?:local|remote|ascii-text))?'),
+    configRule('(?:local-user[ \\t]+[^\\s]{1,100}|super)[ \\t]+password[ \\t]+(?:simple|cipher|irreversible-cipher|hash)'),
+    // indented under `line vty 0 4` or a server block: with a type, or with a digit or a symbol in the value
+    configRule('(?:key|password|secret)[ \\t]+[05-9](?=[ \\t]+[^\\s]{6})'),
+    /^([ \t]+password[ \t]+)(?=\S{0,80}[\d!@#$%^&*])([^\s'"<{(,;=:@][^\s'"(),;]{5,})(?=[ \t]*\r?$)/gm,
+    // Junos `encrypted-password "…"`
+    /(\bencrypted-password[ \t]+["']?)([^\s'"<;]+)/g,
+    // pppd chap-secrets and pap-secrets: client, server, secret, addresses
+    /^([ \t]*(?:"[^"\r\n]{1,100}"|[^\s"#]{1,100})[ \t]+(?:\*|x?l2tpd|pptpd|ppp\w{0,20})[ \t]+["']?)([^\s'"]{4,})(?=["']?[ \t]+(?:\*|(?:\d{1,3}\.){3}\d{1,3}\S{0,20})[ \t]*\r?$)/gm,
+    // `echo "user:…" | chpasswd`, `chpasswd <<< "user:…"`, `echo … | passwd --stdin user`
+    /(\b(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+){0,3}['"]?[\w.@+-]{1,64}:)([^\s'"|]+)(?=['"]?[ \t]*\|[ \t]*(?:sudo[ \t]+)?(?:\/usr\/sbin\/)?chpasswd\b)/g,
+    /(\bchpasswd(?:[ \t]+-\S{1,20}){0,3}[ \t]*<<<[ \t]*['"]?[\w.@+-]{1,64}:)([^\s'"|]+)/g,
+    /(\b(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+){0,3}['"]?)([^\s'"|]+)(?=['"]?[ \t]*\|[ \t]*(?:sudo[ \t]+)?passwd\b[^\r\n|;&]{0,80}--stdin)/g,
+    // Oracle tools: `sqlplus [-S] user/…@host`; `/nolog` and `/ as sysdba` name no user, `@dir/file` is a script
+    /(\b(?:sqlplus|sqlcl|expdp|impdp|sqlldr|rman)(?:\.exe)?[ \t](?:(?!\b(?:sqlplus|sqlcl|expdp|impdp|sqlldr|rman)\b)[^\r\n|;&]){0,200}?(?:userid=|(?<![\w.\/@=$#-]))["']?[\w$#]{1,64}\/["']?)([^\s'"\/]+(?=@)|[^\s'"\/@]+(?=["']?(?:[ \t\r\n;|&]|$)))/g,
+    // SMTP `AUTH PLAIN <base64 of user and password>`
+    /(\bAUTH[ \t]+PLAIN[ \t]+)(?=[^\s]{0,200}[a-z])(?=[^\s]{0,200}[A-Z])([A-Za-z0-9+\/]{8,1000}={0,2})/g
+  ];
+  // `snmp-server user <name> <group> v3 auth sha … priv aes 128 …`
+  COMMAND_SECRET_RES.push([/(^(?:[\w.()-]{1,64}[#>])?[ \t]*snmp-server[ \t]+user[ \t]+[^\s]+)([^\r\n]*)/gm,
+    /((?:^|[ \t])(?:auth[ \t]+(?:md5|sha[\w-]{0,8})|priv[ \t]+(?:3?des|aes(?:[ \t-]?\d{3})?))[ \t]+)([^\s'"]+)/gi]);
+
+  // Password hashes as crypt(3) and its relatives write them (#188): /etc/shadow, .htpasswd, bcrypt, argon2, Cisco type 8
+  // and 9, Django. Fixed lengths; `$` may be escaped as `\$` or, for Docker Compose, `$$`.
+  var STORED_HASH_RE = new RegExp(('(?<![\\w$\\\\])(?:DOLLAR(?:' + [
+    '(?:1|apr1)DOLLAR[./\\w]{1,8}DOLLAR[./A-Za-z0-9]{22}',
+    '5DOLLAR(?:rounds=\\d{1,9}DOLLAR)?[^\\s$:\'"\\\\]{0,16}DOLLAR[./A-Za-z0-9]{43}',
+    '6DOLLAR(?:rounds=\\d{1,9}DOLLAR)?[^\\s$:\'"\\\\]{0,16}DOLLAR[./A-Za-z0-9]{86}',
+    '(?:y|gy|7)DOLLAR[./A-Za-z0-9]{1,30}DOLLAR[./A-Za-z0-9]{1,86}DOLLAR[./A-Za-z0-9]{43}',
+    '2[abxy]?DOLLAR\\d\\dDOLLAR[./A-Za-z0-9]{53}',
+    'argon2(?:id|i|d)DOLLAR(?:v=\\d{1,3}DOLLAR)?[mtp=,\\d]{5,40}DOLLAR[A-Za-z0-9+/]{11,90}DOLLAR[A-Za-z0-9+/]{27,90}',
+    '[89]DOLLAR[./A-Za-z0-9]{14}DOLLAR[./A-Za-z0-9]{43}',
+    'PDOLLAR[./A-Za-z0-9]{31}'
+  ].join('|') + ')|pbkdf2_sha(?:1|256|512)DOLLAR\\d{1,9}DOLLAR[^\\s$:\'"\\\\]{1,64}DOLLAR[A-Za-z0-9+/]{27,90}={0,2})(?![./A-Za-z0-9])|(?<=["\'])\\$9\\$[./A-Za-z0-9-]{8,200}(?=["\'])')
+    .replace(/DOLLAR/g, '(?:\\\\\\$|\\$\\$?)'), 'g');
+
+  // A password on a later line than its name (#188): a multipart form field, also with `\r\n` written out, and the base64
+  // answer to an SMTP server's `334 UGFzc3dvcmQ6` ("Password:")
+  var FORM_FIELD_RE = /(form-data;[ \t]*name=\\?"([^"\\\r\n]{1,100})\\?"(?:(?:\r?\n|\\r\\n|\\n)[^\r\n\\]{1,200}){0,3}(?:(?:\r?\n){2}|(?:\\r\\n){2}|(?:\\n){2}))([^\r\n\\]{1,500})/g;
+  var SMTP_PASSWORD_RE = /(\b334[ \t]+UGFzc3dvcmQ6[^\r\n]{0,60}\r?\n(?:reply:[^\r\n]{0,200}\r?\n){0,2}[ \t]*(?:(?:C|client|send):|>{1,3}|-{1,2}>|~>)?[ \t]*(?:b?['"])?)([A-Za-z0-9+\/]{4,400}={0,2})(?=\\r|['"]|\s|$)/gi;
+  function laterLineSecrets(text) {
+    var hits = [];
+    text.replace(FORM_FIELD_RE, function (full, prefix, name, value, offset) {
+      if (isSecretName(name) && !isSkippableEnvValue(value) && isCliPassword(value)) hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    text.replace(SMTP_PASSWORD_RE, function (full, prefix, value, offset) {
+      hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    return hits;
+  }
+
   var SECRET_NAME_RE = new RegExp(SECRET_STEMS + '|(?:' + SECRET_ENDINGS + ')$', 'i');
   function isSecretName(name) {
     return SECRET_NAME_RE.test(name) || new RegExp(CAMEL_ENDINGS + '$').test(name);
@@ -1228,7 +1299,7 @@
 
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text)).sort(function (a, b) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
@@ -1775,7 +1846,8 @@
     });
 
     // 7a'. Passwords given to a command-line flag or in .netrc (mysql -pX, docker login -p X, sshpass -p X…) (#28)
-    CLI_PASSWORD_RES.forEach(function (re) {
+    applyWholeMatch('ENV_SECRET', STORED_HASH_RE);
+    CLI_PASSWORD_RES.concat(CONFIG_PASSWORD_RES).forEach(function (re) {
       if (re.marker && text.indexOf(re.marker) < 0) return;
       text = text.replace(re, function (full, prefix, password) {
         if (!isCliPassword(password)) return full;
