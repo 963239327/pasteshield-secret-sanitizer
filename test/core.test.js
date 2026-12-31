@@ -2332,7 +2332,7 @@ test.describe('leaks by shape of the name or value', function () {
     keeps([
       'login("user", password)', 'login("user", os.environ["PW"])', 't("title", "Sign in to continue")', 'login()', 'login("user", "wrong user or password")',
       'login("user", "/home/ops2")', 'login("user", f"{prefix2}")', 'HTTPBasicAuth("app", f"{user}:{pw}")', 'new PDO($dsn, "app", "$DB_PASS")', 'new PDO($dsn, "app", "changeme")',
-      'HTTPBasicAuth("app", "<ENV_SECRET_7>")', 'auth: ["repo:read", "repo:status2"]', 'auth = ("one-value-1")', 'oauth = ("client-1", "secret-name-1")',
+      'HTTPBasicAuth("app", "<ENV_SECRET_7>")', 'HTTPBasicAuth("app", "%DB_PASS%")', 'auth: ["repo:read", "repo:status2"]', 'auth = ("one-value-1")', 'oauth = ("client-1", "secret-name-1")',
       'fmt.Sprintf("%s:%s@tcp(%s)/shop", u, p, h)', '"app:$DB_PASS@tcp(db)/shop"', 'root:@tcp(db)/shop', 'listen@tcp(db)',
       "page.fill('#email', 'ops-team-1')", "cy.get('#name').type('ops-team-1')", "type('ops-team-1')", "cy.get('#password').type('{selectall}')",
       "page.getByLabel('Password').fill('required|min:8')", 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
@@ -2344,7 +2344,7 @@ test.describe('leaks by shape of the name or value', function () {
       'Staging login: admin / %P', 'creds: admin:%P', 'The credentials are admin / %P', 'user/pass: admin/%P', 'username/password: administrator / %P', 'Username and password: ops, %P',
       'Credentials for staging: ops_user / %P.', '**Login:** `ops` / `%P`', '"creds": "ops:%P"', 'Login details:\n  ops / %P\n', 'log in to it: login with ops / %P', 'login: ops | %P',
       '账号密码：admin / %P', '账号/密码：administrator / %P', '用户名密码 ops123 / %P', '登录信息 admin/%P', '测试账号：ops:%P', '帳號密碼：admin，%P', '账号密码是 ops2024 %P。', '账号密码：admin123/%P'
-    ]).concat([['login: admin/admin2024', 'admin2024'], ['creds: ops:summer-24', 'summer-24'], ['登录 root/qwe123', 'qwe123']]));
+    ]).concat([['login: admin/admin2024', 'admin2024'], ['creds: ops:summer-24', 'summer-24'], ['登录 root/qwe123', 'qwe123'], ['login: alice/Ab1#efgh', 'Ab1#efgh']]));
     var mail = Core.createVault().sanitize('login: ops@example-corp.io / ' + P);
     assert.equal(mail.sanitizedText, 'login: <EMAIL_1> / <ENV_SECRET_1>');
     keeps([
@@ -2372,6 +2372,7 @@ test.describe('leaks by shape of the name or value', function () {
         'cookie\ntheme=dark; ' + pair, 'document.cookie = "' + pair + '"', "cookies().set('" + name + "', '" + value + "')", '.example.com\tTRUE\t/\tFALSE\t1798761600\t' + name + '\t' + value
       ].map(function (text) { return [text, value]; }));
     });
+    masks([['Cookie: sid=abcdefghijklmnop', 'abcdefghijklmnop']]);
     var two = Core.createVault().sanitize('Cookie: sid=' + hex + '; theme=dark; auth_token=T3stOnly-42-AbCd');
     assert.equal(two.sanitizedText, 'Cookie: sid=<ENV_SECRET_1>; theme=dark; auth_token=<ENV_SECRET_2>');
     keeps([

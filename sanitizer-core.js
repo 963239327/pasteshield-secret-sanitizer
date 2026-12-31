@@ -1184,7 +1184,7 @@
       var literal = arg && STRING_LITERAL_RE.exec(arg.text);
       if (!literal) return;
       var value = literal[3].replace(/(?:\{(?:enter|esc|selectall|backspace|del)\}|\\[nrt])+$/i, '');
-      if (isSkippableEnvValue(value) || isVariableReference(value) || hasExistingPlaceholder(value) || VALIDATION_RULE_RE.test(value)) return;
+      if (isSkippableEnvValue(value) || isVariableReference(value) || VALIDATION_RULE_RE.test(value)) return;
       if (/[f$]/i.test(literal[1].slice(0, -1)) && !/[A-Za-z0-9]/.test(value.replace(/\{[^{}]*\}/g, ''))) return;
       if (strict && (/[\s\/]|^\w+:/.test(value) || !isProsePassword(value))) return;
       hits.push({ start: arg.start + literal[1].length, end: arg.start + literal[1].length + value.length });
