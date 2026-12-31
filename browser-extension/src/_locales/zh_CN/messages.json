@@ -120,7 +120,7 @@
     "message": "粘贴到 AI 聊天时打码敏感信息"
   },
   "popOther": {
-    "message": "PasteShield 在 AI 聊天页面上工作。打开一个聊天页面，即可在此查看状态。"
+    "message": "PasteShield 适用于 AI 聊天页面。打开一个聊天页面，即可在此查看状态。"
   },
   "popOff": {
     "message": "打码已关闭。请在下方开启。"
@@ -147,16 +147,16 @@
     "message": "此标签页已打码 {1} 处敏感信息。"
   },
   "popOpen": {
-    "message": "在 {1} 上未受保护。"
+    "message": "{1} 未受保护。"
   },
   "popOwnNeedsPro": {
     "message": "在 {1} 上未启用：自行添加的 AI 网站需要 Pro。"
   },
   "popOn": {
-    "message": "在 {1} 上已受保护。"
+    "message": "{1} 已受保护。"
   },
   "popAdded": {
-    "message": "PasteShield 现在保护 {1}。如果没有打码，请重新加载此标签页。"
+    "message": "PasteShield 已开始保护 {1}。如果没有打码，请重新加载此标签页。"
   },
   "popProtect": {
     "message": "保护此网站"
@@ -297,7 +297,7 @@
     "message": "请先粘贴许可证密钥。"
   },
   "keyInvalid": {
-    "message": "Gumroad 中没有与 PasteShield Pro 或 CraftLeaf All-Access 对应的此密钥。请检查是否已完整复制。"
+    "message": "在 Gumroad 上查不到这个 PasteShield Pro 或 CraftLeaf All-Access 密钥。请检查是否已完整复制。"
   },
   "keyRefunded": {
     "message": "此订单已退款或存在争议，因此密钥不再解锁 Pro。"
@@ -330,7 +330,7 @@
     "message": "你的 AI 网站（Pro）"
   },
   "sitesIntro": {
-    "message": "使用 Pro 时，PasteShield 还支持它尚不认识的 AI 聊天，例如公司自有的 AI 门户或你自行托管的聊天。每添加一个网站，浏览器会询问你一次是否授权；其他网站不会获得权限。请先在上方激活许可证密钥。"
+    "message": "使用 Pro 时，PasteShield 还能用于尚未内置支持的 AI 聊天，例如公司自有的 AI 门户或你自行托管的聊天。每添加一个网站，浏览器会询问你一次是否授权；其他网站不会获得权限。请先在上方激活许可证密钥。"
   },
   "sitesAddress": {
     "message": "AI 聊天网站的地址，例如 https://ai.example.com"
@@ -357,7 +357,7 @@
     "message": "正在添加 {1}…"
   },
   "siteAdded": {
-    "message": "PasteShield 现在保护 {1}。请重新加载该网站已打开的标签页。"
+    "message": "PasteShield 已开始保护 {1}。请重新加载该网站已打开的标签页。"
   },
   "siteRemoved": {
     "message": "已移除 {1}。"

@@ -167,7 +167,7 @@ description and a logo; Chrome shows the English text in a language until its ow
 Fügen Sie Code, Logs oder eine .env-Datei in einen KI-Chat ein, und PasteShield schwärzt API-Keys, Zugriffstokens, Passwörter, Datenbank-URLs, private Schlüssel und personenbezogene Daten wie E-Mail-Adressen und Kartennummern: Die Website erhält stattdessen Platzhalter wie <OPENAI_KEY_1>.
 
 So funktioniert es
-• Arbeitet auf den beliebtesten KI-Chat-Websites.
+• Funktioniert auf den beliebtesten KI-Chat-Websites.
 • Ein kleiner Hinweis nennt, was maskiert wurde, und bietet „Original einfügen“ mit einem Klick an, wenn Sie einen Wert wirklich teilen möchten.
 • Einen Schlüssel von Hand getippt? PasteShield maskiert ihn, wenn Sie die Eingabetaste drücken oder auf Senden klicken, bevor die Nachricht hinausgeht.
 • Nennt eine Antwort einen Platzhalter, erscheint der echte Wert in Grün, nur auf Ihrem Bildschirm. Die Seite selbst behält den Platzhalter.
@@ -179,7 +179,7 @@ So funktioniert es
 • Optionen: auch private IP-Adressen, Telefonnummern und zufällig aussehende Tokens maskieren.
 
 Datenschutz
-Keine Analyse, keine Telemetrie, kein nachgeladener Code. Durch PasteShield verlässt Ihr Text nie Ihr Gerät. Der einzige Netzwerkaufruf ist die optionale Lizenzprüfung, siehe unten.
+Keine Analyse, keine Telemetrie, kein nachgeladener Code. PasteShield überträgt Ihren Text nie von Ihrem Gerät. Der einzige Netzwerkaufruf ist die optionale Lizenzprüfung, siehe unten.
 
 Kostenpflichtige Funktionen (optional)
 Das Maskieren der eingebauten Arten vertraulicher Werte und von bis zu 3 Namen ist kostenlos. PasteShield Pro (9 US-Dollar, einmalig) oder der CraftLeaf All-Access-Pass (19 US-Dollar, einmalig, verkauft über Gumroad) ergänzt beliebig viele Namen, Ihre Firmendomains, eigene Muster (zum Beispiel Ticketnummern oder Kundenschlüssel) und eigene KI-Chat-Websites (ein KI-Portal der Firma oder ein selbst gehosteter Chat): Sie fügen eine Website in den Einstellungen hinzu, und der Browser fragt nur nach dem Zugriff auf diese eine. Geben Sie den Lizenzschlüssel in den Einstellungen der Erweiterung ein; er wird nur zur Prüfung an Gumroad (api.gumroad.com) gesendet. Die Regeln für Domains und Muster sind dieselben wie in der PasteShield-Erweiterung für VS Code.
