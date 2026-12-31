@@ -1,4 +1,5 @@
 {
+  "timeoutSec": 1500,
   "tests": [
     "test/**/*.test.js"
   ],
