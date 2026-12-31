@@ -169,7 +169,7 @@ test.describe('vault files', function () {
   });
 });
 
-test('collectFilesRecursive walks folders, skips dependency/build folders and files over 1 MB, and stops at the cap', function () {
+test('collectFilesRecursive walks folders, skips dependency/build folders, and names what it leaves out (#190)', function () {
   var dir = h.writeTree(tmp('walk'), {
     'a.txt': 'a',
     'sub/b.txt': 'b',
@@ -178,20 +178,19 @@ test('collectFilesRecursive walks folders, skips dependency/build folders and fi
     'dist/out.js': 'o',
     'vendor/lib.js': 'v'
   });
-  fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(1024 * 1024 + 1));
-  var found = [];
-  cli.collectFilesRecursive(dir, found, 250);
-  assert.deepEqual(found.map(function (f) { return path.relative(dir, f); }).sort(), ['a.txt', path.join('sub', 'b.txt')]);
-
-  var missing = [];
-  cli.collectFilesRecursive(path.join(dir, 'missing'), missing, 250);
-  assert.deepEqual(missing, []);
-
-  var capped = [];
-  cli.collectFilesRecursive(dir, capped, 1);
-  assert.equal(capped.length, 1);
-  cli.collectFilesRecursive(path.join(dir, 'sub'), capped, 1);
-  assert.equal(capped.length, 1, 'a full list takes no more files');
+  fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(5 * 1024 * 1024 + 1));
+  fs.writeFileSync(path.join(dir, 'big.log'), Buffer.alloc(5 * 1024 * 1024 + 1, 120));
+  fs.symlinkSync(dir, path.join(dir, 'sub', 'loop'));
+  var walk = function (target, maxFiles) {
+    var acc = { files: [], notRead: [], seen: {}, maxFiles: maxFiles || 250 };
+    cli.collectFilesRecursive(target, acc, false);
+    return { files: acc.files.map(function (f) { return path.relative(dir, f); }).sort(), notRead: acc.notRead };
+  };
+  assert.deepEqual(walk(dir), { files: ['a.txt', path.join('sub', 'b.txt')], notRead: [path.join(dir, 'big.log') + ': over 5 MB'] });
+  assert.deepEqual(walk(path.join(dir, 'big.log')).files, ['big.log'], 'a named file is read whatever its size');
+  assert.deepEqual(walk(path.join(dir, 'dist')).files, [path.join('dist', 'out.js')], 'and so is a named build folder');
+  assert.deepEqual(walk(path.join(dir, 'missing')), { files: [], notRead: [path.join(dir, 'missing') + ': cannot be read'] });
+  assert.deepEqual(walk(dir, 1), { files: ['a.txt'], notRead: ['everything after the first 1 files'] });
 });
 
 test('demo shows the sanitize -> AI reply -> restore round trip', async function () {
@@ -553,6 +552,21 @@ test.describe('pre-commit', function () {
     assert.match(res.stdout, /\[CRITICAL\] deploy\.sh:1  CLI_PASSWORD /);
   });
 
+  test('reads a staged diff over 1 MB, and stops the commit when it cannot (#190)', async function () {
+    var dir = h.writeTree(tmp('big-diff'), { 'dump.sql': ('-- ' + 'row '.repeat(1000) + '\n').repeat(300) + 'DB_PASSWORD=' + 'Tr0ub4dor-Horse88' + '\n' });
+    gitInit(dir);
+    childProcess.execFileSync('git', ['add', 'dump.sql'], { cwd: dir });
+    var res = h.runNode([h.CLI_PATH, 'pre-commit'], { cwd: dir });
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stdout, /dump\.sql:301 /);
+
+    var over = await withGit(function () { throw Object.assign(new Error('spawnSync /bin/sh ENOBUFS'), { code: 'ENOBUFS' }); }, function () {
+      return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
+    });
+    assert.equal(over.result, 1);
+    assert.match(over.stderr, /was not scanned/);
+  });
+
   test('lets a clean staged change through', async function () {
     var res = await withGit(function () { return '+++ b/readme.md\n+just docs\n'; }, function () {
       return h.captureOutput(function () { return cli.runPreCommit(args(['pre-commit'])); });
@@ -691,9 +705,9 @@ test.describe('restore', function () {
 });
 
 test.describe('scan', function () {
-  test('free scan lists masked findings per file and line, skipping vaults, binaries and huge lines', async function () {
+  test('free scan lists masked findings per file and line, skipping vaults and binaries', async function () {
     var dir = h.writeTree(tmp('scan'), {
-      'config/app.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\n\nname=app\n' + 'x'.repeat(4001) + ' ' + F.EMAIL + '\n',
+      'config/app.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\n\nname=app\n',
       'docs/readme.md': 'contact ' + F.EMAIL,
       '.pasteshield-vault.json': JSON.stringify({ tokenToSecret: { '<EMAIL_1>': F.EMAIL } }),
       'image.bin': 'PNG\u0000' + F.EMAIL
@@ -708,8 +722,8 @@ test.describe('scan', function () {
     assert.ok(!out.includes(F.OPENAI_KEY) && !out.includes(F.EMAIL), 'raw secrets never appear');
   });
 
-  test('a password named on the line above, or with special characters, fails the scan (#171, #172, #174)', async function () {
-    var texts = ['env:\n  - name: DB_PASSWORD\n    value: Tr0ub4dor-Horse88\n', 'DB_PASSWORD=abc#Horse88Battery\n', "DB_PASSWORD='$ummer2026!Prod'\n"];
+  test('a password named on the line above or in a column header, or with special characters, fails the scan (#171, #172, #174, #181)', async function () {
+    var texts = ['env:\n  - name: DB_PASSWORD\n    value: Tr0ub4dor-Horse88\n', 'DB_PASSWORD=abc#Horse88Battery\n', "DB_PASSWORD='$ummer2026!Prod'\n", 'id,username,password\n1,svc,letmein\n'];
     for (var text of texts) {
       var dir = h.writeTree(tmp('leak-shapes'), { 'app.yaml': text });
       var res = await h.captureOutput(function () { return cli.runScan(args(['scan', dir, '--json'])); });
@@ -719,7 +733,7 @@ test.describe('scan', function () {
     }
   });
 
-  test('skips files it cannot read and reports CLEAN', async function () {
+  test('names a file it cannot read instead of reporting CLEAN (#190)', async function () {
     var dir = h.writeTree(tmp('unreadable'), { 'locked.env': 'OWNER=' + F.EMAIL, 'ok.txt': 'clean' });
     var locked = path.join(dir, 'locked.env');
     var realRead = fs.readFileSync;
@@ -730,7 +744,36 @@ test.describe('scan', function () {
       return h.captureOutput(function () { return cli.runScan(args(['scan', dir])); });
     });
     assert.equal(res.result, 0);
-    assert.equal(res.stdout, 'PasteShield Local Secret Scan — 1 target(s) inspected\nStatus: CLEAN (0 hardcoded secrets detected)\n');
+    assert.equal(res.stdout, 'PasteShield Local Secret Scan — 1 target(s) inspected\nNot read: 1 (' + locked + ': cannot be read)\nStatus: INCOMPLETE (0 hardcoded secrets detected in what was read)\n');
+  });
+
+  test('reads long lines, big files and folders of more than 250 files (#190)', async function () {
+    var secret = 'DB_PASSWORD=' + 'Tr0ub4dor-Horse88' + '\n';
+    var many = {};
+    for (var i = 0; i < 300; i++) many['f' + String(i).padStart(3, '0') + '.txt'] = i === 299 ? secret : 'ok\n';
+    var trees = [
+      { 'one.har': JSON.stringify({ pad: 'text/html '.repeat(500), password: 'Tr0ub4dor-Horse88' }) },
+      { 'big.env': '#'.repeat(1100000) + '\n' + secret },
+      many
+    ];
+    for (var tree of trees) {
+      var dir = h.writeTree(tmp('scan-limits'), tree);
+      var res = await h.captureOutput(function () { return cli.runScan(args(['scan', dir, '--json'])); });
+      assert.equal(res.result, 2, Object.keys(tree)[0]);
+      assert.equal(JSON.parse(res.stdout).findingsCount, 1);
+    }
+  });
+
+  test('exits 1 when nothing could be read, with and without --json and Pro (#190)', async function () {
+    var missing = path.join(tmp('scan-missing'), 'no.env');
+    for (var extra of [[], ['--json'], ['--license', KEYS.PRO], ['--license', KEYS.PRO, '--json']]) {
+      var res = await withGumroad(function () {
+        return h.captureOutput(function () { return cli.runScan(args(['scan', missing].concat(extra))); });
+      });
+      assert.equal(res.result, 1, extra.join(' '));
+      assert.ok(res.stdout.includes(missing + ': cannot be read'), res.stdout);
+      assert.ok(!res.stdout.includes('CLEAN'));
+    }
   });
 
   test('--json reports findings, and a clean tree, as JSON', async function () {
@@ -747,12 +790,13 @@ test.describe('scan', function () {
         severity: 'MEDIUM',
         placeholder: '<EMAIL_1>',
         maskedPreview: 'de••••••••io'
-      }]
+      }],
+      notRead: []
     });
     var clean = h.writeTree(tmp('scan-clean'), { 'a.txt': 'nothing' });
     var res = await h.captureOutput(function () { return cli.runScan(args(['scan', clean, '--json'])); });
     assert.equal(res.result, 0);
-    assert.deepEqual(JSON.parse(res.stdout), { scannedCount: 1, findingsCount: 0, findings: [] });
+    assert.deepEqual(JSON.parse(res.stdout), { scannedCount: 1, findingsCount: 0, findings: [], notRead: [] });
   });
 
   test('--git-diff scans only the lines added since HEAD', async function () {

@@ -3,17 +3,19 @@
 
   takes <out> <film> <engine> <n> [voice] [first]
                                   every voice in voices.json (or one) speaks the film's whole passage n times, so the melody
-                                  runs on from one sentence to the next (engines: moss, qwen); first: the first take's number
+                                  runs on from one sentence to the next; first: the first take's number. Engines: moss and
+                                  qwen design the voice from its description, clone speaks on in the voice of its picked
+                                  take (<out>/takes/<short.take>.wav, kept on branch media-176 as voice/a-june.wav)
   score <out>                     Whisper checks the words; the movement of pitch and loudness is compared with real human
                                   narration in <out>/human/ (public-domain LibriVox recordings)
   cut <out> <take> <film dir>     cuts one take back into lines: <film dir>/voice.json for promo-video.mjs
 
-The voices are designed from the descriptions in voices.json; no real person's voice is copied. Both models allow
-publishing the audio (Apache-2.0): MOSS-VoiceGenerator and Qwen3-TTS VoiceDesign. A designed voice changes with every text
-and seed, so a longer film in a picked voice has to clone the picked take.
+The voices are designed from the descriptions in voices.json; no real person's voice is copied. All three models allow
+publishing the audio (Apache-2.0): MOSS-VoiceGenerator, Qwen3-TTS VoiceDesign and Qwen3-TTS Base. A designed voice changes
+with every text and seed, so a longer film in a picked voice has to clone the picked take.
 A script cannot hear whether a voice sounds human: the numbers only drop flat takes, then the owner picks (D-030).
 
-  ~/.cache/oog-wt/heavy.sh --exclusive ~/.cache/oog-tts/venv/bin/python scripts/promo/tts.py takes <out> short-9x16 moss 8
+  ~/.cache/oog-wt/heavy.sh --voice ~/.cache/oog-tts/venv/bin/python scripts/promo/tts.py takes <out> short-9x16 moss 8
 Without the Mac's lock: `pip install torch torchaudio qwen-tts==0.1.1 librosa joblib` on a free ARM runner (16 GB fit 8 takes).
 """
 import glob
@@ -69,6 +71,30 @@ def qwen(jobs):
         yield [np.asarray(w, dtype=np.float32) for w in wavs], sr
 
 
+def reference(out, who):
+    """The picked take and its words. Long silences are shortened first: a clone takes over the pauses too."""
+    take = voices[who]["short"]["take"]
+    raw, sr = sf.read(os.path.join(out, "takes", take + ".wav"), dtype="float32")
+    return (tighten(level(librosa.resample(raw, orig_sr=sr, target_sr=SR)), [])[0], SR), passage(take.split(".")[0])
+
+
+def base():
+    from qwen_tts import Qwen3TTSModel
+    return Qwen3TTSModel.from_pretrained(os.path.join(MODELS, "Qwen3-TTS-12Hz-1.7B-Base"), device_map=DEV, dtype=DTYPE, attn_implementation="sdpa")
+
+
+def clone(jobs):
+    """The picked take and its words are the prompt, and the model speaks on: same person, same liveliness."""
+    model = base()
+    for (audio, said), text, seeds in jobs:
+        prompt = model.create_voice_clone_prompt(ref_audio=audio, ref_text=said)
+        torch.manual_seed(seeds[0])
+        n = len(seeds)
+        wavs, sr = model.generate_voice_clone(text=[text] * n, language=["English"] * n, voice_clone_prompt=prompt,
+                                              max_new_tokens=int(len(text) / 11 * 12.5 * 1.7))
+        yield [np.asarray(w, dtype=np.float32) for w in wavs], sr
+
+
 def moss(jobs):
     """MOSS-VoiceGenerator is written for transformers 5: the few names it misses in 4.57 are supplied here."""
     from transformers import AutoModel, configuration_utils, processing_utils
@@ -101,10 +127,11 @@ def moss(jobs):
 
 def make_takes(out, cut, engine, n, only=None, first=0):
     os.makedirs(os.path.join(out, "takes"), exist_ok=True)
-    jobs = [(who, (direction(who, engine, cut), passage(cut), [SEED + 100 * i + first + start + k for k in range(min(8, n - start))]))
-            for i, who in enumerate(voices) if engine in voices[who] and only in (None, who) for start in range(0, n, 8)]
+    how = (lambda who: reference(out, who)) if engine == "clone" else (lambda who: direction(who, engine, cut))
+    jobs = [(who, (how(who), passage(cut), [SEED + 100 * i + first + start + k for k in range(min(8, n - start))]))
+            for i, who in enumerate(voices) if engine in (*voices[who], "clone") and only in (None, who) for start in range(0, n, 8)]
     t = time.time()
-    for (who, (_, _, seeds)), (wavs, sr) in zip(jobs, {"qwen": qwen, "moss": moss}[engine]([job for _, job in jobs])):
+    for (who, (_, _, seeds)), (wavs, sr) in zip(jobs, {"qwen": qwen, "moss": moss, "clone": clone}[engine]([job for _, job in jobs])):
         for seed, wav in zip(seeds, wavs):
             sf.write(os.path.join(out, "takes", f"{cut}.{who}.{engine}.{seed}.wav"), wav, sr)
         print(f"{engine} {cut} {who}: {len(wavs)} takes, {sum(len(w) for w in wavs) / sr:.0f} s of speech, {time.time() - t:.0f} s so far", flush=True)
@@ -115,6 +142,7 @@ def make_takes(out, cut, engine, n, only=None, first=0):
 def words(text):
     text = re.sub(r"paste[\s-]?shield", "pasteshield", text.lower().replace("’", "'"))
     text = re.sub(r"\bv\.? ?s\.? ?code\b", "vscode", re.sub(r"\.env\b", " dot env", text))
+    text = re.sub(r"\bco[ -]pilot\b", "copilot", text)
     text = re.sub(r"(?<=\b[a-z])\.(?=[a-z]\b)", "", text)  # A.P.I.
     for heard, meant in (("git hub", "github"), ("chat gpt", "chatgpt"), ("open ai", "openai"), ("a p i", "api"), ("place holder(s?)", r"placeholder\1"), ("ok", "okay"), ("key's", "keys")):
         text = re.sub(rf"\b{heard}\b", meant, text)
@@ -130,10 +158,29 @@ def errors(a, b):
     return d[len(b)]
 
 
+def pieces(x16, longest=28):
+    """Whisper reads 30 s at a time: longer audio is cut in the middle of a long pause."""
+    at, rate = 0, 16000
+    while len(x16) - at > longest * rate:
+        power = librosa.feature.rms(y=x16[at + 12 * rate:at + longest * rate], frame_length=400, hop_length=160)[0]
+        quiet = np.concatenate([[False], power < np.percentile(power, 95) * 0.02, [False]])
+        edges = np.flatnonzero(np.diff(quiet.astype(int))).reshape(-1, 2)
+        middle = int(np.mean(max(edges, key=lambda e: e[1] - e[0]))) if len(edges) else int(np.argmin(power))
+        stop = at + 12 * rate + middle * 160
+        yield at / rate, x16[at:stop]
+        at = stop
+    yield at / rate, x16[at:]
+
+
 _asr = None
 
 
 def hear(x16):
+    parts = [(at, *hear_piece(x)) for at, x in pieces(x16)]
+    return " ".join(text for _, text, _ in parts), [[w, a + at, b + at] for at, _, stamps in parts for w, a, b in stamps]
+
+
+def hear_piece(x16):
     global _asr
     if _asr is None:
         from transformers import pipeline
@@ -182,6 +229,18 @@ def measure(clips):
                 for (name, x), m in zip(clips.items(), moved)}
 
 
+def alike(out, names):
+    """Whether a clone is still the person that was picked: cosine of the speaker embeddings (Qwen3-TTS Base's own encoder).
+    Parts of June's take reach 0.994 or more with the whole take, other voices and people 0.94 to 0.98 (#176)."""
+    model = base().model
+    def voiceprint(x, sr):
+        x = librosa.resample(x, orig_sr=sr, target_sr=model.speaker_encoder_sample_rate)
+        e = model.extract_speaker_embedding(audio=x, sr=model.speaker_encoder_sample_rate).float().cpu().numpy().ravel()
+        return e / np.linalg.norm(e)
+    picked = {who: voiceprint(*reference(out, who)[0]) for who in {n.split(".")[1] for n in names}}
+    return {n: float(voiceprint(*sf.read(os.path.join(out, "takes", n + ".wav"), dtype="float32")) @ picked[n.split(".")[1]]) for n in names}
+
+
 def score(out):
     path = os.path.join(out, "scores.json")
     known = json.load(open(path)) if os.path.exists(path) else {"human": {}, "takes": {}}
@@ -201,6 +260,9 @@ def score(out):
     for name, r in (measure(clips) if clips else {}).items():
         r["errors"] = errors(words(passage(name.split(".")[0])), words(r["heard"]))
         known["takes"][name] = r
+    clones = [n for n, r in known["takes"].items() if n.split(".")[2] == "clone" and "alike" not in r]
+    for name, a in (alike(out, clones) if clones else {}).items():
+        known["takes"][name]["alike"] = a
     if known["human"]:  # where each take stands among the human clips, measure by measure
         human = {m: np.array([h[m] for h in known["human"].values()]) for m in MEASURES}
         for r in known["takes"].values():
@@ -214,7 +276,7 @@ def show(known):
     if known["human"]:
         print("human median ", {m: round(float(np.median([h[m] for h in known["human"].values()])), 2) for m in MEASURES + ("mos",)})
     for name, r in sorted(known["takes"].items(), key=lambda kv: (kv[0].split(".")[:3], kv[1]["errors"], -kv[1].get("lively", 0))):
-        print(f"{name:30} err {r['errors']} lively {r.get('lively', 0):.2f} mos {r['mos']:.2f} {r['seconds']:5.1f}s {r['hz']:4.0f}Hz " +
+        print(f"{name:30} err {r['errors']} lively {r.get('lively', 0):.2f} mos {r['mos']:.2f} {r['seconds']:5.1f}s {r['hz']:4.0f}Hz " + (f"alike {r['alike']:.3f} " if "alike" in r else "") +
               " ".join(f"{m} {r[m]:.2f}" for m in MEASURES) + (f" | {r['heard']}" if r["errors"] else ""), flush=True)
 
 

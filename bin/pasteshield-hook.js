@@ -106,7 +106,7 @@ function reserveLiteralPlaceholders(vault, text) {
 }
 
 function mapStrings(value, fn, key) {
-  if (typeof value === 'string') return KEEP_KEYS[key] ? value : fn(value);
+  if (typeof value === 'string') return KEEP_KEYS[key] ? value : fn(value, key);
   if (Array.isArray(value)) {
     return value.map(function (item) { return mapStrings(item, fn, key); });
   }
@@ -144,12 +144,16 @@ function withSessionVault(sessionId, fn) {
   });
 }
 
-function maskValue(vault, value, opts) {
+// Where a shell tool's result holds what the command printed; the other fields describe the run.
+var OUTPUT_KEYS = { stdout: true, output: true, text: true };
+
+/** `command` is the shell command that printed `value`, if any: some print a password with no label (#181). */
+function maskValue(vault, value, opts, command) {
   var count = 0;
   var categories = {};
-  var masked = mapStrings(value, function (s) {
+  var masked = mapStrings(value, function (s, key) {
     reserveLiteralPlaceholders(vault, s);
-    var res = vault.sanitize(s, sanitizeOptions(opts));
+    var res = vault.sanitize(s, Object.assign(sanitizeOptions(opts), key === undefined || OUTPUT_KEYS[key] ? { command: command } : {}));
     count += res.totalRedactions;
     Object.keys(res.countsByCategory).forEach(function (c) { categories[c] = true; });
     return res.sanitizedText;
@@ -163,7 +167,7 @@ function describe(count, categories) {
 
 function claudePostToolUse(event, opts) {
   var masked = withSessionVault(event.session_id, function (vault) {
-    return maskValue(vault, event.tool_response, opts);
+    return maskValue(vault, event.tool_response, opts, commandOf(event.tool_input));
   });
   if (!masked.count) return null;
   return {
@@ -320,8 +324,12 @@ function maskNote(masked, where) {
     'Use the <NAME_N> placeholders as they are: file edits get the real values back automatically.';
 }
 
-function maskInSession(sessionId, value, opts) {
-  return withSessionVault(sessionId, function (vault) { return maskValue(vault, value, opts); });
+function commandOf(input) {
+  return input ? input.command : '';
+}
+
+function maskInSession(sessionId, value, opts, command) {
+  return withSessionVault(sessionId, function (vault) { return maskValue(vault, value, opts, command); });
 }
 
 /** Copilot CLI sends tool arguments as an object or as its JSON text. */
@@ -337,7 +345,7 @@ function argsObject(args) {
 function copilotPostToolUse(event, opts) {
   var result = event.toolResult || {};
   if (typeof result.textResultForLlm !== 'string') return null;
-  var masked = maskInSession(event.sessionId, result.textResultForLlm, opts);
+  var masked = maskInSession(event.sessionId, result.textResultForLlm, opts, commandOf(argsObject(event.toolArgs)));
   if (!masked.count) return null;
   return {
     modifiedResult: { resultType: 'success', textResultForLlm: masked.value },
@@ -377,7 +385,7 @@ function geminiAfterTool(event, opts) {
   var response = event.tool_response || {};
   var content = response.llmContent;
   if (content === undefined || content === null) return null;
-  var masked = maskInSession(event.session_id, content, opts);
+  var masked = maskInSession(event.session_id, content, opts, commandOf(event.tool_input));
   if (!masked.count) return null;
   var text = typeof masked.value === 'string' ? masked.value : JSON.stringify(masked.value);
   // A deny is Gemini's only way to replace a result, and the model reads it as a failure: a write echoes its content, so say it worked.
@@ -507,7 +515,7 @@ function handleGemini(event, opts) {
 function codexPostToolUse(event, opts) {
   var response = event.tool_response;
   if (response === undefined || response === null) return null;
-  var masked = maskInSession(event.session_id, response, opts);
+  var masked = maskInSession(event.session_id, response, opts, commandOf(event.tool_input));
   if (!masked.count) return null;
   var text = typeof masked.value === 'string' ? masked.value : JSON.stringify(masked.value);
   var done = event.tool_name === 'apply_patch' ? 'The apply_patch call succeeded. ' : '';

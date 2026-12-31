@@ -75,12 +75,17 @@ var TOOLS = [
 
 var SKIP_DIRS = { '.git': true, 'node_modules': true, 'dist': true, 'build': true, '.next': true, 'vendor': true };
 
+// Limits of a folder audit; a file named as targetPath is read whatever its size (#190)
+var AUDIT_FILE_BYTES = 2 * 1024 * 1024;
+var AUDIT_MAX_FILES = 1000;
+
 /**
  * Walks the audit target without leaving the workspace: symlinks are followed only when their real
  * path stays under realRoot, each real directory is read once (no symlink loops), and anything that
  * cannot be read or points outside is counted in acc.skipped instead of failing the audit (#22).
  */
-function collectFiles(target, realRoot, acc) {
+function collectFiles(target, realRoot, acc, inFolder) {
+  if (acc.full) return;
   var real;
   var st;
   try {
@@ -95,7 +100,14 @@ function collectFiles(target, realRoot, acc) {
     return;
   }
   if (st.isFile()) {
-    if (st.size <= 512 * 1024) acc.files.push(target);
+    if (acc.files.length >= AUDIT_MAX_FILES) {
+      acc.full = true;
+      acc.notRead.push('everything after the first ' + AUDIT_MAX_FILES + ' files');
+    } else if (inFolder && st.size > AUDIT_FILE_BYTES) {
+      acc.notRead.push(path.relative(acc.top, target) + ': over 2 MB');
+    } else {
+      acc.files.push(target);
+    }
     return;
   }
   if (!st.isDirectory() || acc.seen[real]) return;
@@ -109,8 +121,7 @@ function collectFiles(target, realRoot, acc) {
   }
   for (var i = 0; i < entries.length; i++) {
     if (SKIP_DIRS[entries[i]]) continue;
-    collectFiles(path.join(target, entries[i]), realRoot, acc);
-    if (acc.files.length >= 200) break;
+    collectFiles(path.join(target, entries[i]), realRoot, acc, true);
   }
 }
 
@@ -276,8 +287,8 @@ async function handleToolCall(params) {
   if (name === 'audit_workspace_secrets') {
     var auditTarget = await resolveAuditTarget(args.targetPath);
     var rootTarget = auditTarget.file;
-    var walk = { files: [], skipped: 0, seen: {} };
-    if (pathExists(rootTarget)) collectFiles(rootTarget, auditTarget.realRoot, walk);
+    var walk = { top: rootTarget, files: [], skipped: 0, notRead: [], seen: {} };
+    if (pathExists(rootTarget)) collectFiles(rootTarget, auditTarget.realRoot, walk, false);
     var files = walk.files;
     var auditVault = PasteShieldCore.createVault();
     if (sessionVault.isPro() && lastVerifiedMcpKey) {
@@ -317,6 +328,7 @@ async function handleToolCall(params) {
         text: JSON.stringify({
           scannedFiles: files.length,
           skipped: walk.skipped,
+          notRead: walk.notRead.length > 50 ? walk.notRead.slice(0, 50).concat('+' + (walk.notRead.length - 50) + ' more') : walk.notRead,
           findingsCount: findings.length,
           proActive: auditVault.isPro(),
           findings: findings.slice(0, 100)

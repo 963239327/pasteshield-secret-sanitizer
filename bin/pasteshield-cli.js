@@ -187,27 +187,54 @@ function saveVaultToFile(vault, vaultPath) {
   fs.writeFileSync(vaultPath, JSON.stringify(payload, null, 2) + '\n', { mode: 0o600 });
 }
 
-function collectFilesRecursive(targetPath, out, maxFiles) {
-  if (out.length >= maxFiles) return;
+// Limits of a folder scan; a file named on the command line is read whatever its size (#190)
+var SCAN_FILE_BYTES = 5 * 1024 * 1024;
+var SCAN_MAX_FILES = 2000;
+
+// Node's default of 1 MB made the pre-commit guard pass a larger staged diff unread
+var DIFF_MAX_BYTES = 256 * 1024 * 1024;
+
+function startsBinary(file) {
+  var fd = fs.openSync(file, 'r');
+  try {
+    var head = Buffer.alloc(8192);
+    return head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).indexOf(0) !== -1;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Adds the files under targetPath to walk.files, and what it leaves out to walk.notRead. */
+function collectFilesRecursive(targetPath, walk, inFolder) {
+  if (walk.full) return;
   var stat;
+  var entries;
+  var tooBig;
   try {
     stat = fs.statSync(targetPath);
-  } catch (_e) {
-    return;
-  }
-  if (stat.isFile()) {
-    if (stat.size <= 1024 * 1024) {
-      out.push(targetPath);
+    tooBig = inFolder && stat.isFile() && stat.size > SCAN_FILE_BYTES;
+    if (tooBig && startsBinary(targetPath)) return;
+    if (stat.isDirectory()) {
+      if (inFolder && SKIP_DIRS[path.basename(targetPath)]) return;
+      var real = fs.realpathSync(targetPath);
+      if (walk.seen[real]) return;
+      walk.seen[real] = true;
+      entries = fs.readdirSync(targetPath);
     }
+  } catch (_e) {
+    walk.notRead.push(targetPath + ': cannot be read');
     return;
   }
-  if (stat.isDirectory()) {
-    var base = path.basename(targetPath);
-    if (SKIP_DIRS[base]) return;
-    var entries = fs.readdirSync(targetPath);
-    for (var i = 0; i < entries.length; i++) {
-      collectFilesRecursive(path.join(targetPath, entries[i]), out, maxFiles);
-      if (out.length >= maxFiles) break;
+  if (entries) {
+    entries.forEach(function (entry) { collectFilesRecursive(path.join(targetPath, entry), walk, true); });
+  } else if (stat.isFile()) {
+    if (walk.files.length >= walk.maxFiles) {
+      walk.full = true;
+      walk.notRead.push('everything after the first ' + walk.maxFiles + ' files');
+    } else if (tooBig) {
+      walk.notRead.push(targetPath + ': over 5 MB');
+    } else {
+      walk.files.push(targetPath);
     }
   }
 }
@@ -396,8 +423,12 @@ function preCommitHookScript() {
 async function runPreCommit(opts) {
   var staged = '';
   try {
-    staged = childProcess.execSync('git --no-pager diff --cached', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (_e) {
+    staged = childProcess.execSync('git --no-pager diff --cached', { encoding: 'utf8', maxBuffer: DIFF_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    if (e.code === 'ENOBUFS') {
+      process.stderr.write('[PasteShield] Commit stopped: the staged diff is over 256 MB and was not scanned. Commit it in smaller parts.\n');
+      return 1;
+    }
     return 0;
   }
   if (!staged || !staged.trim()) return 0;
@@ -494,28 +525,33 @@ function runRestore(opts) {
 
 async function runScan(opts) {
   var targets = [];
+  var walk = { files: [], notRead: [], seen: {}, maxFiles: SCAN_MAX_FILES };
   if (opts.gitDiff) {
     var diffOut = typeof opts._stagedOverride === 'string'
       ? opts._stagedOverride
-      : childProcess.execSync('git --no-pager diff HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      : childProcess.execSync('git --no-pager diff HEAD', { encoding: 'utf8', maxBuffer: DIFF_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'] });
     targets = PasteShieldCore.diffToScanTargets(diffOut, opts._stagedOverride ? 'git-diff-staged' : 'git-diff-HEAD');
   } else {
     var roots = opts.positionals.length > 0 ? opts.positionals : ['.'];
-    var filePaths = [];
     for (var r = 0; r < roots.length; r++) {
-      collectFilesRecursive(roots[r], filePaths, 250);
+      collectFilesRecursive(roots[r], walk, false);
     }
-    for (var f = 0; f < filePaths.length; f++) {
-      var fp = filePaths[f];
+    for (var f = 0; f < walk.files.length; f++) {
+      var fp = walk.files[f];
       if (path.basename(fp).indexOf('.pasteshield-vault') === 0) continue;
       try {
         var content = fs.readFileSync(fp, 'utf8');
         if (content.indexOf('\u0000') === -1) {
           targets.push({ path: fp, content: content });
         }
-      } catch (_e) {}
+      } catch (_e) {
+        walk.notRead.push(fp + ': cannot be read');
+      }
     }
   }
+  var notRead = walk.notRead;
+  // 1 when nothing could be read: a CI step must not pass on a mistyped path
+  var cleanExit = notRead.length && !targets.length ? 1 : 0;
 
   var vault = await prepareVault(opts);
   if (vault.isPro()) {
@@ -526,14 +562,15 @@ async function runScan(opts) {
       redactPersonalData: opts.redactPersonalData,
       redactPhones: opts.redactPhones,
       companyDomains: opts.companyDomains,
-      customPatterns: opts.customPatterns
+      customPatterns: opts.customPatterns,
+      notRead: notRead
     });
     if (opts.json) {
       process.stdout.write(JSON.stringify(proReport, null, 2) + '\n');
     } else {
       process.stdout.write(proReport.markdown);
     }
-    return proReport.findingsCount > 0 ? 2 : 0;
+    return proReport.findingsCount > 0 ? 2 : cleanExit;
   }
 
   // Free community scanner: fast masked terminal summary using built-in detectors
@@ -576,15 +613,19 @@ async function runScan(opts) {
     process.stdout.write(JSON.stringify({
       scannedCount: targets.length,
       findingsCount: findings.length,
-      findings: findings
+      findings: findings,
+      notRead: notRead
     }, null, 2) + '\n');
-    return findings.length > 0 ? 2 : 0;
+    return findings.length > 0 ? 2 : cleanExit;
   }
 
   process.stdout.write('PasteShield Local Secret Scan — ' + targets.length + ' target(s) inspected\n');
+  if (notRead.length) process.stdout.write('Not read: ' + PasteShieldCore.describeNotRead(notRead) + '\n');
   if (findings.length === 0) {
-    process.stdout.write('Status: CLEAN (0 hardcoded secrets detected)\n');
-    return 0;
+    process.stdout.write(notRead.length
+      ? 'Status: INCOMPLETE (0 hardcoded secrets detected in what was read)\n'
+      : 'Status: CLEAN (0 hardcoded secrets detected)\n');
+    return cleanExit;
   }
 
   process.stdout.write('Status: FOUND ' + findings.length + ' potential secret exposure(s):\n');

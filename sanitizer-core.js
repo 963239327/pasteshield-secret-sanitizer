@@ -63,6 +63,7 @@
 
   // Provider tokens with a fixed, documented prefix (#18). Bounded so they never match inside a longer word;
   // Telegram bot tokens may follow "bot" in an API URL, so they only need a non-digit before them.
+  var MIXED = '(?=[\\w-]*[\\dA-Z])'; // a digit or a capital, so snake_case and kebab-case names stay
   var PROVIDER_TOKEN_RE = new RegExp([
     'https?://[0-9a-f]{32}(?::[0-9a-f]{32})?@[A-Za-z0-9.-]+/\\d+', // Sentry DSN (its key@host looks like an email)
     'gl(?:pat|dt|rt|ptt)-[A-Za-z0-9_-]{20,}', // GitLab personal, deploy, runner, pipeline trigger
@@ -83,7 +84,48 @@
     'key-[0-9a-f]{32}', // Mailgun
     'ATATT[A-Za-z0-9_=-]{100,}', // Atlassian API token
     'dapi[a-f0-9]{32}(?:-\\d)?', // Databricks
-    'PMAK-[a-f0-9]{24}-[a-f0-9]{34}' // Postman
+    'PMAK-[a-f0-9]{24}-[a-f0-9]{34}', // Postman
+    // Cloud and infrastructure (#184). Where the prefix is short, the exact length or MIXED keeps identifiers out.
+    'GOCSPX-[A-Za-z0-9_-]{20,}', // Google OAuth client secret
+    'ya29\\.[A-Za-z0-9._-]{19,}[A-Za-z0-9_-]|1//0[A-Za-z0-9_-]{30,}', // Google access and refresh tokens
+    'hv[sbr]\\.' + MIXED + '[A-Za-z0-9_-]{20,}', // HashiCorp Vault service, batch, recovery
+    '[A-Za-z0-9]{14}\\.atlasv1\\.[A-Za-z0-9_-]{50,}', // Terraform Cloud
+    'pul-[a-f0-9]{40}', // Pulumi
+    'dckr_[po]at_[A-Za-z0-9_-]{20,}', // Docker Hub
+    'fo1_' + MIXED + '[A-Za-z0-9_-]{35,}|fm(?:1[ar]|2)_[A-Za-z0-9+/=_-]{60,}', // Fly.io
+    'HRKU-[A-Za-z0-9_-]{30,}', // Heroku
+    'nf[pcoub]_[A-Za-z0-9]{36,}', // Netlify
+    '[A-Za-z0-9_~.-]{3}\\dQ~[A-Za-z0-9_~.-]{30,33}[A-Za-z0-9_~-]', // Azure (Entra) client secret
+    'ABSK[A-Za-z0-9+/]{80,}={0,2}|bedrock-api-key-[A-Za-z0-9+/]{80,}={0,2}', // Amazon Bedrock
+    'pscale_(?:pw|tkn|oauth)_[A-Za-z0-9_.=-]{30,}[A-Za-z0-9_=-]', // PlanetScale
+    'vercel_blob_rw_[A-Za-z0-9_]{30,}', // Vercel Blob
+    // CI, packages, monitoring
+    'bkua_[A-Za-z0-9]{32,}', // Buildkite
+    'CCI(?:PAT|PRJ)_[A-Za-z0-9_]{40,}', // CircleCI
+    'rubygems_[a-f0-9]{48}', // RubyGems
+    'snyk_[us]at\\.[A-Za-z0-9_.-]{40,}[A-Za-z0-9_-]', // Snyk
+    'glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_' + MIXED + '[A-Za-z0-9+/]{32,}={0,3}', // Grafana service account, Cloud
+    'NRAK-[A-Z0-9]{27}', // New Relic
+    'dt0[a-z]\\d{2}\\.[A-Za-z0-9]{24}\\.[A-Za-z0-9]{64}', // Dynatrace
+    'phx_' + MIXED + '[A-Za-z0-9]{32,}', // PostHog personal key (phc_ is public)
+    // AI
+    'nvapi-' + MIXED + '[A-Za-z0-9_-]{40,}', // NVIDIA
+    'tvly-' + MIXED + '[A-Za-z0-9_-]{28,}', // Tavily
+    'lsv2_(?:pt|sk)_[A-Za-z0-9_]{32,}', // LangSmith
+    'fc-[a-f0-9]{32}', // Firecrawl
+    'sk_[a-f0-9]{48}', // ElevenLabs
+    // Apps, payments, keys
+    '(?:xapp|xoxe)-\\d-[A-Za-z0-9-]{40,}', // Slack app-level and refresh tokens
+    'sq0(?:atp|csp)-[A-Za-z0-9_-]{22,}|EAAA' + MIXED + '[A-Za-z0-9_-]{60}', // Square
+    'EAA[A-Z]' + MIXED + '[A-Za-z0-9]{90,}', // Facebook
+    'pat[A-Za-z0-9]{14}\\.[a-f0-9]{64}', // Airtable
+    '[0-2]/\\d{10,20}(?:/\\d{10,20})?:[a-f0-9]{32}', // Asana
+    'figd_' + MIXED + '[A-Za-z0-9_-]{36,}', // Figma
+    'CFPAT-[A-Za-z0-9_-]{40,}', // Contentful
+    're_' + MIXED + '[A-Za-z0-9]{8,9}_[A-Za-z0-9]{20,30}', // Resend
+    'sk\\.eyJ[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{20,}', // Mapbox secret token (pk. is public)
+    'ops_eyJ[A-Za-z0-9_-]{60,}={0,2}', // 1Password service account
+    'AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{58,}' // age
   ].map(function (src) {
     return '(?<![A-Za-z0-9_-])(?:' + src + ')(?![A-Za-z0-9_-])';
   }).concat('(?<!\\d)\\d{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])').join('|'), 'g'); // + Telegram bot token
@@ -491,7 +533,7 @@
     /((?:^|[\s;&|(])(?:set(?:[ \t]+--?[A-Za-z]+)*|setenv|setx|aws[ \t]+configure[ \t]+set)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm,
     // any call whose first argument is a quoted secret name and whose next one is a quoted value (#154): PHP
     // define('DB_PASSWORD', '…'), setdefault, config.set, ENV.fetch, setProperty, Setenv, putenv
-    /(\b[A-Za-z_$][\w$]*\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g,
+    /((?<![\w$])[A-Za-z_$][\w$]*\([ \t]*["']([\w.-]+)["'][ \t]*,[ \t]*["'])([^"'\r\n]+)(?=["'])/g,
     // Dockerfile's legacy `ENV NAME value` (#154) and Apache `SetEnv NAME value` (#158)
     /^([ \t]*(?:ENV|SetEnv)[ \t]+([A-Za-z_][\w.-]*)[ \t]+['"]?)([^\s'"]+)/gm
   ];
@@ -572,6 +614,11 @@
   // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name; `vault kv put k=@file`
   // reads a file.
   var SECRET_STORE_SET_RE = /(\b(?:(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set|vault[ \t]+kv[ \t]+(?:put|patch))\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
+  // An operator and a password in a Redis ACL; a placeholder is neither (#196)
+  function aclPassword(notOperator) {
+    var PLACEHOLDER = '<[A-Z][A-Z0-9_]*_\\d+>';
+    return new RegExp('((?:^|[ \\t])(?!' + PLACEHOLDER + (notOperator || '') + ')[<>])((?:(?!' + PLACEHOLDER + ')[^\\s\'"])+)', 'g');
+  }
   // Commands that can hold several secrets (#60): each match is the whole command, then every secret option or pair in
   // it is replaced. openssl enc -k <password> / -K <hex key>; ssh-keygen -P <old> -N <new passphrase>;
   // `rclone config create|update|password <remote> …` `key value` (or key=value) pairs, only secret keys, a JSON token
@@ -583,9 +630,82 @@
       /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g],
     // Redis ACL users (#153): `user <name> on >password` in redis.conf / users.acl and `ACL SETUSER <name> … >password`;
     // '<password' removes one, which still names it
-    [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, /((?:^|[ \t])[<>])([^\s'"<>]+)/g],
-    [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, /((?:^|[ \t])[<>])([^\s'"<>]+)/g]
+    [/(^[ \t]*user[ \t]+[^\s]+)(?=[^\r\n]*[ \t](?:on|off|nopass|resetpass|[~+&-][^\s]+)(?:[ \t]|\r?$))([^\r\n]*)/gm, aclPassword()],
+    [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, aclPassword()],
+    // Without an ACL word, `user Jane <jane@…>` is prose; `user alice >password` is still a rule
+    [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, aclPassword('|<[^\\s<>]+>[.,;:)]*(?:[ \\t\\r]|$)')]
   ];
+  // Network device and server configuration (#188). The keywords start the line, after a device prompt at most, so prose
+  // and `no snmp-server community` stay. TYPE is Cisco's encryption type, VALUE the password, END the end of the line.
+  function configRule(words, end, flags) {
+    var TYPE = '(?:[0-9][ \\t]+)?["\']?';
+    var VALUE = '((?!(?:public|private|required|authentication|login|policy|protection|reset|sync\\w*|manager|prompt|encryption|rotation|hashing|expiry|change|' +
+      'complexity|recovery|visibility|access|storage|and|or|is|are)\\b)[^\\s\'"<{,;][^\\s\'";]*)';
+    return new RegExp('^((?:[\\w.()-]{1,64}[#>])?[ \\t]*(?:' + words + ')[ \\t]+' + TYPE + ')' + VALUE + (end || '(?=["\']?;?[ \\t]*\\r?$)'), 'gm' + (flags || ''));
+  }
+  var AFTER_ACCOUNT = '(?=["\']?(?:[ \\t]+(?:role|privilege|group|encrypted|pbkdf2|nt-encrypted|mschap|level)\\b[^\\r\\n]{0,200})?[ \\t]*\\r?$)';
+  var CONFIG_PASSWORD_RES = [
+    configRule('enable[ \\t]+(?:secret|password)(?:[ \\t]+level[ \\t]+\\d{1,2})?|passwd', AFTER_ACCOUNT),
+    configRule('username[ \\t]+(?!and\\b|or\\b)[^\\s]{1,100}(?:[ \\t]+(?:privilege|role|group)[ \\t]+[\\w-]{1,60}){0,3}[ \\t]+(?:algorithm-type[ \\t]+\\w{1,20}[ \\t]+)?(?:secret|password)', AFTER_ACCOUNT),
+    configRule('(?:set[ \\t]+)?snmp-server[ \\t]+community|(?:ro|rw)community6?|snmp-agent[ \\t]+community[ \\t]+(?:read|write)(?:[ \\t]+(?:simple|cipher))?', '(?=["\']?(?:[ \\t]|\\r?$))'),
+    configRule('snmp-server[ \\t]+host[ \\t]+(?:[\\w-]{1,40}[ \\t]+)?[\\w.:-]{1,100}(?:[ \\t]+(?:traps|informs|vrf[ \\t]+\\S{1,60}|version[ \\t]+(?:1|2c|3[ \\t]+\\w{1,10}))){0,4}',
+      '(?=["\']?(?:[ \\t]|\\r?$))'),
+    configRule('crypto[ \\t]+isakmp[ \\t]+key', '(?=["\']?[ \\t]+(?:address|hostname)\\b)'),
+    configRule('(?:(?:radius|tacacs)-server|server-private)[ \\t](?:[^\\r\\n]{0,200}?[ \\t])?key'),
+    configRule('neighbor[ \\t]+[^\\s]{1,100}[ \\t]+password|ip[ \\t]+ospf[ \\t]+(?:authentication-key|message-digest-key[ \\t]+\\d{1,3}[ \\t]+md5)|key-string|' +
+      'ppp[ \\t]+(?:chap|pap[ \\t]+sent-username[ \\t]+[^\\s]{1,100})[ \\t]+password|wpa-psk[ \\t]+(?:ascii|hex)|(?:ikev[12][ \\t]+)?(?:local-|remote-)?pre-shared-key(?:[ \\t]+(?:local|remote|ascii-text))?'),
+    configRule('(?:local-user[ \\t]+[^\\s]{1,100}|super)[ \\t]+password[ \\t]+(?:simple|cipher|irreversible-cipher|hash)'),
+    // indented under `line vty 0 4` or a server block: with a type, or with a digit or a symbol in the value
+    configRule('(?:key|password|secret)[ \\t]+[05-9](?=[ \\t]+[^\\s]{6})'),
+    /^([ \t]+password[ \t]+)(?=\S{0,80}[\d!@#$%^&*])([^\s'"<{(,;=:@][^\s'"(),;]{5,})(?=[ \t]*\r?$)/gm,
+    // Junos `encrypted-password "…"`
+    /(\bencrypted-password[ \t]+["']?)([^\s'"<;]+)/g,
+    // pppd chap-secrets and pap-secrets: client, server, secret, addresses
+    /^([ \t]*(?:"[^"\r\n]{1,100}"|[^\s"#]{1,100})[ \t]+(?:\*|x?l2tpd|pptpd|ppp\w{0,20})[ \t]+["']?)([^\s'"]{4,})(?=["']?[ \t]+(?:\*|(?:\d{1,3}\.){3}\d{1,3}\S{0,20})[ \t]*\r?$)/gm,
+    // `echo "user:…" | chpasswd`, `chpasswd <<< "user:…"`, `echo … | passwd --stdin user`
+    /(\b(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+){0,3}['"]?[\w.@+-]{1,64}:)([^\s'"|]+)(?=['"]?[ \t]*\|[ \t]*(?:sudo[ \t]+)?(?:\/usr\/sbin\/)?chpasswd\b)/g,
+    /(\bchpasswd(?:[ \t]+-\S{1,20}){0,3}[ \t]*<<<[ \t]*['"]?[\w.@+-]{1,64}:)([^\s'"|]+)/g,
+    /(\b(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+){0,3}['"]?)([^\s'"|]+)(?=['"]?[ \t]*\|[ \t]*(?:sudo[ \t]+)?passwd\b[^\r\n|;&]{0,80}--stdin)/g,
+    // Oracle tools: `sqlplus [-S] user/…@host`; `/nolog` and `/ as sysdba` name no user, `@dir/file` is a script
+    /(\b(?:sqlplus|sqlcl|expdp|impdp|sqlldr|rman)(?:\.exe)?[ \t](?:(?!\b(?:sqlplus|sqlcl|expdp|impdp|sqlldr|rman)\b)[^\r\n|;&]){0,200}?(?:userid=|(?<![\w.\/@=$#-]))["']?[\w$#]{1,64}\/["']?)([^\s'"\/]+(?=@)|[^\s'"\/@]+(?=["']?(?:[ \t\r\n;|&]|$)))/g,
+    // SMTP `AUTH PLAIN <base64 of user and password>`
+    /(\bAUTH[ \t]+PLAIN[ \t]+)(?=[^\s]{0,200}[a-z])(?=[^\s]{0,200}[A-Z])([A-Za-z0-9+\/]{8,1000}={0,2})/g
+  ];
+  // `snmp-server user <name> <group> v3 auth sha … priv aes 128 …`
+  COMMAND_SECRET_RES.push([/(^(?:[\w.()-]{1,64}[#>])?[ \t]*snmp-server[ \t]+user[ \t]+[^\s]+)([^\r\n]*)/gm,
+    /((?:^|[ \t])(?:auth[ \t]+(?:md5|sha[\w-]{0,8})|priv[ \t]+(?:3?des|aes(?:[ \t-]?\d{3})?))[ \t]+)([^\s'"]+)/gi]);
+
+  // Password hashes as crypt(3) and its relatives write them (#188): /etc/shadow, .htpasswd, bcrypt, argon2, Cisco type 8
+  // and 9, Django. Fixed lengths; `$` may be escaped as `\$` or, for Docker Compose, `$$`.
+  var STORED_HASH_RE = new RegExp(('(?<![\\w$\\\\])(?:DOLLAR(?:' + [
+    '(?:1|apr1)DOLLAR[./\\w]{1,8}DOLLAR[./A-Za-z0-9]{22}',
+    '5DOLLAR(?:rounds=\\d{1,9}DOLLAR)?[^\\s$:\'"\\\\]{0,16}DOLLAR[./A-Za-z0-9]{43}',
+    '6DOLLAR(?:rounds=\\d{1,9}DOLLAR)?[^\\s$:\'"\\\\]{0,16}DOLLAR[./A-Za-z0-9]{86}',
+    '(?:y|gy|7)DOLLAR[./A-Za-z0-9]{1,30}DOLLAR[./A-Za-z0-9]{1,86}DOLLAR[./A-Za-z0-9]{43}',
+    '2[abxy]?DOLLAR\\d\\dDOLLAR[./A-Za-z0-9]{53}',
+    'argon2(?:id|i|d)DOLLAR(?:v=\\d{1,3}DOLLAR)?[mtp=,\\d]{5,40}DOLLAR[A-Za-z0-9+/]{11,90}DOLLAR[A-Za-z0-9+/]{27,90}',
+    '[89]DOLLAR[./A-Za-z0-9]{14}DOLLAR[./A-Za-z0-9]{43}',
+    'PDOLLAR[./A-Za-z0-9]{31}'
+  ].join('|') + ')|pbkdf2_sha(?:1|256|512)DOLLAR\\d{1,9}DOLLAR[^\\s$:\'"\\\\]{1,64}DOLLAR[A-Za-z0-9+/]{27,90}={0,2})(?![./A-Za-z0-9])|(?<=["\'])\\$9\\$[./A-Za-z0-9-]{8,200}(?=["\'])')
+    .replace(/DOLLAR/g, '(?:\\\\\\$|\\$\\$?)'), 'g');
+
+  // A password on a later line than its name (#188): a multipart form field, also with `\r\n` written out, and the base64
+  // answer to an SMTP server's `334 UGFzc3dvcmQ6` ("Password:")
+  var FORM_FIELD_RE = /(form-data;[ \t]*name=\\?"([^"\\\r\n]{1,100})\\?"(?:(?:\r?\n|\\r\\n|\\n)[^\r\n\\]{1,200}){0,3}(?:(?:\r?\n){2}|(?:\\r\\n){2}|(?:\\n){2}))([^\r\n\\]{1,500})/g;
+  var SMTP_PASSWORD_RE = /(\b334[ \t]+UGFzc3dvcmQ6[^\r\n]{0,60}\r?\n(?:reply:[^\r\n]{0,200}\r?\n){0,2}[ \t]*(?:(?:C|client|send):|>{1,3}|-{1,2}>|~>)?[ \t]*(?:b?['"])?)([A-Za-z0-9+\/]{4,400}={0,2})(?=\\r|['"]|\s|$)/gi;
+  function laterLineSecrets(text) {
+    var hits = [];
+    text.replace(FORM_FIELD_RE, function (full, prefix, name, value, offset) {
+      if (isSecretName(name) && !isSkippableEnvValue(value) && isCliPassword(value)) hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    text.replace(SMTP_PASSWORD_RE, function (full, prefix, value, offset) {
+      hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    return hits;
+  }
+
   var SECRET_NAME_RE = new RegExp(SECRET_STEMS + '|(?:' + SECRET_ENDINGS + ')$', 'i');
   function isSecretName(name) {
     return SECRET_NAME_RE.test(name) || new RegExp(CAMEL_ENDINGS + '$').test(name);
@@ -620,15 +740,17 @@
   // a form's label for a password field, not a password
   var LABEL_RE = /\b(?:your|enter|here|password|secret|token|key|required)\b/i;
 
-  /** The values of secrets named in a neighbouring field: { start, end } offsets in `text`, in order (#171). */
+  function isNamedValue(value, name) {
+    return !isSkippableEnvValue(value) && value.toLowerCase() !== name.toLowerCase() && !VALIDATION_RULE_RE.test(value) &&
+      !(PROSE_VALUE_RE.test(value) && LABEL_RE.test(value));
+  }
+
+  /** The values of secrets named in a neighbouring field: { start, end } offsets in `text` (#171). */
   function pairedSecrets(text) {
     var hits = [];
     if (!/value\b|\bvariable\b/i.test(text)) return hits;
     var add = function (start, value, name) {
-      if (isSkippableEnvValue(value) || value.toLowerCase() === name.toLowerCase() || VALIDATION_RULE_RE.test(value)) return;
-      if (PROSE_VALUE_RE.test(value) && LABEL_RE.test(value)) return;
-      if (isPlainCredentialsValue(name, value)) return;
-      hits.push({ start: start, end: start + value.length });
+      if (isNamedValue(value, name) && !isPlainCredentialsValue(name, value)) hits.push({ start: start, end: start + value.length });
     };
     PAIR_RULES.slice(0, CAMEL_KEY_RE.test(text) ? 2 : 1).forEach(function (rules) {
       var m;
@@ -658,14 +780,753 @@
         });
       });
     });
-    return hits.sort(function (a, b) { return a.start - b.start; }).filter(function (hit, index, all) {
+    return hits;
+  }
+
+  // A secret's name as the key of an object that holds its value (#194): `terraform output -json`, ARM and CloudFormation
+  // parameters, workflow inputs. The object is in braces, or indented below its name (YAML).
+  function nestedRules(words, i) {
+    var NAME = '(["\']?)((?<![\\w.$-])[\\w.-]{0,100}?(?:' + words + '))';
+    return {
+      braces: new RegExp(NAME + '\\1[ \\t]{0,20}[:=]\\s{0,80}\\{', 'g' + i),
+      indented: new RegExp('^([ \\t]{0,80})' + NAME + '\\2:[ \\t]{0,20}(?:#[^\\r\\n]{0,200})?\\r?\\n', 'gm' + i)
+    };
+  }
+  var NESTED_RULES = [nestedRules(SECRET_NAME_ENDINGS, 'i'), nestedRules(CAMEL_ENDINGS, '')];
+  var NESTED_LIMIT = 2000;
+  // HCL separates its fields by lines, so plain ones may come first in the same piece
+  var NESTED_FIELD_RE = /^((?:[\w-]{1,40}[ \t]*=[ \t]*(?:"[^"\r\n]{0,200}"|[\w.]{1,80})[ \t]*\r?\n\s{0,200}){0,8}(["']?)(?:[Vv]alue|[Dd]efault(?:Value)?)\2\s{0,20}[:=]\s{0,20}(["'`]))((?:(?!\3)[^\\\r\n]|\\.)*)\3/;
+  var YAML_LINE_RE = /([ \t]*)([^\n]*)(?:\n|$)/y;
+  var YAML_FIELD_RE = /^((["']?)(?:[Vv]alue|[Dd]efault(?:Value)?)\2:[ \t]{1,20}(["']?))(.{6,500}?)\3(?:[ \t]{1,20}#.*)?[ \t\r]{0,20}$/;
+
+  /** The values inside an object named after a secret, as { start, end } offsets in `text` (#194). */
+  function nestedSecrets(text) {
+    var hits = [];
+    if (!/value|default/i.test(text)) return hits;
+    var add = function (start, value, name) {
+      if (isNamedValue(value, name)) hits.push({ start: start, end: start + value.length });
+    };
+    NESTED_RULES.slice(0, CAMEL_KEY_RE.test(text) ? 2 : 1).forEach(function (rules) {
+      var m;
+      rules.braces.lastIndex = rules.indented.lastIndex = 0;
+      while ((m = rules.braces.exec(text))) {
+        callArguments(text, rules.braces.lastIndex, NESTED_LIMIT).forEach(function (piece) {
+          var field = NESTED_FIELD_RE.exec(piece.text);
+          if (field) add(piece.start + field[1].length, field[4], m[2]);
+        });
+      }
+      while ((m = rules.indented.exec(text))) {
+        var children = '';
+        YAML_LINE_RE.lastIndex = rules.indented.lastIndex;
+        for (var lines = 0; lines < 12; lines++) {
+          var at = YAML_LINE_RE.lastIndex;
+          var line = YAML_LINE_RE.exec(text);
+          if (/^\r?$|^#/.test(line[2])) continue;
+          if (line[1].length <= m[1].length) break;
+          children = children || line[1];
+          var field = line[1] === children && YAML_FIELD_RE.exec(line[2]);
+          // a tag, an alias, a block or a flow collection is not a plain value
+          if (field && (field[3] || !/^[&*!|>{[]/.test(field[4]))) add(at + line[1].length + field[1].length, field[4], m[3]);
+        }
+      }
+    });
+    return hits;
+  }
+
+  // Tables (#181): the secret's name is a column header and its value stands in a later row. CSV with `,` `;` or tab,
+  // psql, mysql, Markdown and box-drawing tables, `a|b` lists, and Python or JSON rows.
+  var TABLE_HINT_RE = /secret|pass|pwd|pw|psk|token|key|密码|密碼|口令/i;
+  var COLUMN_NAME_RE = /^[\w?\u0080-\uffff][\w?\u0080-\uffff .#\/@-]{0,60}(?: ?\([^()]{0,40}\))?$/;
+  // `password_changed_at`, `access_key_1_active`: about a secret, not the secret
+  var ABOUT_SECRET_RE = new RegExp('^(?:is|has|needs?|must|require[sd]?|num|max|min)_|_(?:ids?|arn|names?|types?|at|on|by|date|time|timestamp|ts|age|days|ttl|' +
+    'expir\\w*|enabled|disabled|active|status|state|used|change[ds]?|created|updated|modified|rotated|rotation|last_\\w+|counts?|length|len|limit|attempts|' +
+    'failures|errors?|required|policy|hint|question|region|service|ur[li]|path|file|version|strength|score|scopes?|lifetime|history|require_current)$', 'i');
+  var STATEMENT_RE = /^(?:select|insert|update|delete|from|where|import|export|return|def|var|let|const|class|public|private|and|or|the)\b/i;
+  var EMPTY_CELL_RE = /^(?:\W*(?:null|none|nil|n\/a|not[ _]\w+|no[ _]\w+|empty|unknown|redacted|hidden|varchar)\W*|[*•.xX_-]+|\d{4}-\d\d-\d\d(?:[T ].*)?)$/i;
+  var NUMBER_CELL_RE = /^-?\d+(?:\.\d+)?$/;
+  var ENV_NAME_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
+  // rules between rows, also Markdown's |---|
+  var TABLE_RULE_RE = /^(?=.*[-=\u2500-\u257f])[\s|+:=\-\u2500-\u257f]+$/;
+
+  function isSecretColumn(name) {
+    var words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[ .-]+/g, '_');
+    return (isSecretName(words) || /(?:密码|密碼|口令)$/.test(words)) && !ABOUT_SECRET_RE.test(words);
+  }
+
+  /** `weak`: the table may be prose, documentation or code, so the value must look like a password. */
+  function isSecretCell(name, value, weak) {
+    if (isSkippableEnvValue(value) || EMPTY_CELL_RE.test(value)) return false;
+    if (ENV_NAME_RE.test(value) && isSecretName(value)) return false;
+    // tokens are also words (NLP) and design values
+    if (/token$/i.test(name) && (/\s/.test(value) || !(value.length >= 16 || (/\d/.test(value) && /[A-Za-z]/.test(value))))) return false;
+    return !weak || (!/\s/.test(value) && isProsePassword(value));
+  }
+
+  /** The secret columns of a header row ({ index: name }), or null when the row is no header or names no secret. */
+  function secretColumns(names) {
+    var columns = null;
+    var filled = 0;
+    for (var i = 0; i < names.length; i++) {
+      if (!names[i]) continue;
+      if (!COLUMN_NAME_RE.test(names[i]) || STATEMENT_RE.test(names[i])) return null;
+      filled++;
+      if (isSecretColumn(names[i])) (columns = columns || {})[i] = names[i];
+    }
+    // one trailing comma: an argument list, not a header
+    if (names.length > 1 && (filled < 2 || (!names[names.length - 1] && names[names.length - 2]))) return null;
+    return columns;
+  }
+
+  function trimmedCell(text, start, end) {
+    while (start < end && /\s/.test(text.charAt(start))) start++;
+    while (end > start && /\s/.test(text.charAt(end - 1))) end--;
+    return { start: start, end: end };
+  }
+
+  var QUOTED_CELL_RE = / *"((?:[^"]|""){0,4000})" *(?=[,;\t\r\n]|$)/y;
+  /** One CSV record from `at`; a quoted cell may hold delimiters and line breaks. */
+  function delimitedRow(text, at, delimiter) {
+    var cells = [];
+    for (;;) {
+      QUOTED_CELL_RE.lastIndex = at;
+      var quoted = QUOTED_CELL_RE.exec(text);
+      var after = quoted ? text.charAt(at + quoted[0].length) : '';
+      if (quoted && (after === delimiter || !/[,;\t]/.test(after))) {
+        var open = at + quoted[0].indexOf('"') + 1;
+        cells.push({ start: open, end: open + quoted[1].length });
+        at += quoted[0].length;
+      } else {
+        var stop = at;
+        while (stop < text.length && text.charAt(stop) !== delimiter && text.charAt(stop) !== '\n') stop++;
+        cells.push(trimmedCell(text, at, stop));
+        at = stop;
+      }
+      if (text.charAt(at) !== delimiter) break;
+      at++;
+    }
+    return { cells: cells, next: lineEnd(text, at) + 1 };
+  }
+
+  /** `spaced`: only a bar with blanks around it divides cells, so a password may hold one. */
+  function barRow(text, at, end, spaced) {
+    var cells = [];
+    var line = trimmedCell(text, at, end);
+    var from = line.start;
+    for (var i = line.start; i <= line.end; i++) {
+      var bar = i < line.end && /[|\u2502\u2503\u2551]/.test(text.charAt(i));
+      if (bar && spaced && !((i === line.start || /\s/.test(text.charAt(i - 1))) && (i === line.end - 1 || /\s/.test(text.charAt(i + 1))))) continue;
+      if (!bar && i < line.end) continue;
+      cells.push(trimmedCell(text, from, i));
+      from = i + 1;
+    }
+    if (/[|\u2502\u2503\u2551]/.test(text.charAt(line.start))) {
+      cells.shift();
+      if (cells.length > 1 && from > line.end) cells.pop();
+    }
+    return { cells: cells, next: end + 1 };
+  }
+
+  function lineEnd(text, at) {
+    var end = text.indexOf('\n', at);
+    return end < 0 ? text.length : end;
+  }
+
+  // what a tool prints before each line: a number (`cat -n`, `grep -n`, file viewers), a diff mark, or `Output: `
+  var LINE_PREFIX_RE = /(?:([ \t]*\d{1,7}(?:[:|→\t]|\. ))|([+-])(?=[\w"|])|[A-Z][a-z]+: )?/y;
+  function rowStart(text, at, header) {
+    LINE_PREFIX_RE.lastIndex = at;
+    var prefix = LINE_PREFIX_RE.exec(text);
+    if (!header || (prefix[1] && header.numbered) || (prefix[2] && header.diff)) at += prefix[0].length;
+    return { at: at, numbered: Boolean(prefix[1]), diff: Boolean(prefix[2]) };
+  }
+
+  /** How to read the table whose header is the line at `at`: { columns, count, weak, read, next }, or null. */
+  function tableHeader(text, at, end) {
+    var first = rowStart(text, at);
+    var line = text.slice(first.at, end);
+    var bars = /[|\u2502\u2503\u2551]/.test(line);
+    var following = end < text.length ? rowStart(text, end + 1, first).at : text.length;
+    var rule = text.slice(following, lineEnd(text, following));
+    var ruled = TABLE_RULE_RE.test(rule);
+    var single = !bars && ruled && /^-+\s*$/.test(rule) && /^ /.test(line); // psql with one column
+    var table = null;
+    var use = function (read, weak) {
+      var row = read(first.at, end);
+      if (row.next > end + 1) return false;
+      var columns = secretColumns(row.cells.map(function (cell) { return text.slice(cell.start, cell.end); }));
+      if (!columns) return false;
+      table = { columns: columns, count: row.cells.length, indexed: row.cells[0].start === row.cells[0].end, weak: weak, read: read, prefix: first, next: end + 1 };
+      return true;
+    };
+    if (single) {
+      // its rows start with a blank and end at `(1 row)`; a Markdown heading has neither
+      if (/^[^\n]*\n(?: [^\n]*\n){1,5000}\(\d+ rows?\)/.test(text.slice(end + 1, end + 200000))) use(function (from, to) {
+        return { cells: text.charAt(from) === ' ' ? [trimmedCell(text, from, to)] : [], next: to + 1 };
+      }, false);
+      return table;
+    }
+    if (bars) {
+      var spaced = /(?:^|\s)[|\u2502\u2503\u2551](?:\s|$)/.test(line);
+      var drawn = /[\u2502\u2503\u2551]/.test(line) || (ruled && rule.indexOf('+') >= 0);
+      if (!drawn && !ruled && spaced) return null;
+      use(function (from, to) {
+        var row = barRow(text, from, to, spaced);
+        return table && spaced && row.cells.length !== table.count ? barRow(text, from, to, false) : row;
+      }, !drawn && ruled);
+      return table && (table.count > 1 || drawn) ? table : null;
+    }
+    ['\t', ';', ','].some(function (delimiter) {
+      if (line.indexOf(delimiter) < 0) return false;
+      return use(function (from) { return delimitedRow(text, from, delimiter); }, delimiter !== '\t' && line.indexOf(delimiter + ' ') >= 0 ? 'unless numbered' : false);
+    });
+    return table;
+  }
+
+  function tableSecrets(text) {
+    var hits = [];
+    if (!TABLE_HINT_RE.test(text)) return hits;
+    var value = function (cell) { return text.slice(cell.start, cell.end); };
+    var at = 0;
+    while (at < text.length) {
+      var end = lineEnd(text, at);
+      var line = end - at < 4000 ? text.slice(at, end) : '';
+      var table = TABLE_HINT_RE.test(line) && /[,;\t|\u2502\u2503\u2551]|^ +[\w ]+$/.test(line) ? tableHeader(text, at, end) : null;
+      at = end + 1;
+      while (table && at < text.length) {
+        end = lineEnd(text, at);
+        var from = rowStart(text, at, table.prefix).at;
+        if (TABLE_RULE_RE.test(text.slice(from, end))) {
+          at = end + 1;
+          continue;
+        }
+        var row = table.read(from, end);
+        if (row.cells.length !== table.count || (table.indexed && !value(row.cells[0]))) {
+          // an earlier rule may have masked a delimiter with its cell, so such a row does not end the table
+          if (!hasExistingPlaceholder(text.slice(from, end))) break;
+          at = end + 1;
+          continue;
+        }
+        var weak = table.weak === 'unless numbered' ? !row.cells.some(function (cell) { return NUMBER_CELL_RE.test(value(cell)); }) : table.weak;
+        Object.keys(table.columns).forEach(function (index) {
+          var cell = row.cells[index];
+          var marked = /^(`+|\*\*)(.+)\1$/.exec(value(cell));
+          if (marked) cell = { start: cell.start + marked[1].length, end: cell.end - marked[1].length };
+          if (isSecretCell(table.columns[index], value(cell), weak)) hits.push(cell);
+        });
+        at = row.next;
+      }
+    }
+    return hits;
+  }
+
+  // psql \x: `password | value` under `-[ RECORD 1 ]---`
+  var EXPANDED_ROW_RE = /^([\w?.-]{1,63}) *\| ([^\r\n]+)/gm;
+  function expandedSecrets(text) {
+    var hits = [];
+    if (text.indexOf('-[ RECORD ') < 0) return hits;
+    text.replace(EXPANDED_ROW_RE, function (full, name, value, offset) {
+      var cell = trimmedCell(full, full.length - value.length, full.length);
+      if (isSecretColumn(name) && isSecretCell(name, full.slice(cell.start, cell.end), false)) hits.push({ start: offset + cell.start, end: offset + cell.end });
+      return full;
+    });
+    return hits;
+  }
+
+  // one element of a flat Python or JSON list: a string, or a number, None, Decimal('1.5'), datetime(…)
+  var LIST_CELL_RE = /\s{0,200}(?:[bu]?(?:'((?:[^'\\\n]|\\.){0,500})'|"((?:[^"\\\n]|\\.){0,500})")|[\w.+-]{1,60}(?:\([^()\n]{0,200}\))?)\s{0,200}/y;
+  function listRow(text, at, isHeader) {
+    var close = text.charAt(at) === '(' ? ')' : ']';
+    var row = { cells: [], strings: true, next: 0 };
+    at++;
+    while (row.cells.length < 300) {
+      LIST_CELL_RE.lastIndex = at;
+      var cell = LIST_CELL_RE.exec(text);
+      if (!cell) return null;
+      var string = cell[1] === undefined ? cell[2] : cell[1];
+      if (string === undefined) row.strings = false;
+      if (isHeader && (!COLUMN_NAME_RE.test(string || '') || string.indexOf('.') >= 0)) return null;
+      var start = at + cell[0].search(/["']/) + 1;
+      row.cells.push(string === undefined ? null : { start: start, end: start + string.length });
+      at += cell[0].length;
+      if (text.charAt(at) === close) {
+        row.next = at + 1;
+        return row;
+      }
+      if (text.charAt(at) !== ',') return null;
+      at++;
+    }
+    return null;
+  }
+
+  function listSecrets(text) {
+    var hits = [];
+    if (!TABLE_HINT_RE.test(text)) return hits;
+    var opener = /[([](?=\s{0,200}["'])/g;
+    var m;
+    while ((m = opener.exec(text))) {
+      var header = listRow(text, m.index, true);
+      if (!header || header.cells.length < 2) continue;
+      var columns = secretColumns(header.cells.map(function (cell) { return text.slice(cell.start, cell.end); }));
+      if (!columns) continue;
+      var next = header.next;
+      for (;;) {
+        next += /^\s{0,200},?\s{0,200}/.exec(text.substr(next, 401))[0].length;
+        var row = text.charAt(next) === m[0] ? listRow(text, next) : null;
+        if (!row || row.cells.length !== header.cells.length) break;
+        Object.keys(columns).forEach(function (index) {
+          var cell = row.cells[index];
+          // rows of only strings may be code: [("user", "password"), ("email", "address")]
+          if (cell && isSecretCell(columns[index], text.slice(cell.start, cell.end), row.strings)) hits.push(cell);
+        });
+        next = row.next;
+      }
+      opener.lastIndex = next;
+    }
+    return hits;
+  }
+
+  // Database dumps (#182): `INSERT INTO t (a, password) VALUES (…), (…)` and pg_dump's `COPY t (a, password) FROM stdin;`
+  var SQL_COLUMNS = '[ \\t]{1,9}(?:into[ \\t]{1,9})?(?:only[ \\t]{1,9})?[\\w.`"\\[\\]]{1,200}\\s{0,99}\\(([^()]{1,8000})\\)\\s{0,99}';
+  var INSERT_RE = new RegExp('\\b(?:insert(?:[ \\t]{1,9}ignore)?|replace)' + SQL_COLUMNS + '(?:overriding[ \\t]\\w{4,6}[ \\t]value\\s{1,99})?values\\s{0,99}(?=\\()', 'gi');
+  var COPY_RE = new RegExp('^copy' + SQL_COLUMNS + 'from[ \\t]{1,9}stdin\\b[^\\n]{0,200}\\n', 'gim');
+  var SQL_CELL_RE = /\s{0,99}(?:[a-z_]{0,9}'((?:[^'\\]|\\[\s\S]|''){0,4000})'(?:::[\w ]{1,40})?|[^\s'(),][^'(),]{0,200}(?:\([^()\n]{0,400}\))?)\s{0,99}([,)])/iy;
+  function sqlColumns(list) {
+    return secretColumns(list.split(',').map(function (name) { return name.trim().replace(/^[`"[]|[`"\]]$/g, ''); }));
+  }
+
+  function insertSecrets(text) {
+    var hits = [];
+    var m;
+    INSERT_RE.lastIndex = 0;
+    while ((m = INSERT_RE.exec(text))) {
+      var columns = sqlColumns(m[1]);
+      var at = INSERT_RE.lastIndex;
+      while (columns && text.charAt(at) === '(') {
+        var index = 0;
+        var cell;
+        SQL_CELL_RE.lastIndex = at + 1;
+        while ((cell = SQL_CELL_RE.exec(text))) {
+          at = SQL_CELL_RE.lastIndex;
+          if (columns[index] && cell[1] && isSecretCell(columns[index], cell[1], false)) {
+            var start = cell.index + cell[0].indexOf("'") + 1;
+            hits.push({ start: start, end: start + cell[1].length });
+          }
+          index++;
+          if (cell[2] === ')') break;
+        }
+        if (!cell) break;
+        at += /^\s{0,99},?\s{0,99}/.exec(text.substr(at, 200))[0].length;
+      }
+      INSERT_RE.lastIndex = at;
+    }
+    return hits;
+  }
+
+  function copySecrets(text) {
+    var hits = [];
+    var m;
+    COPY_RE.lastIndex = 0;
+    while ((m = COPY_RE.exec(text))) {
+      var columns = sqlColumns(m[1]);
+      var at = COPY_RE.lastIndex;
+      while (columns && at < text.length && text.substr(at, 2) !== '\\.') {
+        var row = delimitedRow(text, at, '\t');
+        Object.keys(columns).forEach(function (index) {
+          var cell = row.cells[index];
+          if (cell && isSecretCell(columns[index], text.slice(cell.start, cell.end), false)) hits.push(cell);
+        });
+        at = row.next;
+      }
+      COPY_RE.lastIndex = at;
+    }
+    return hits;
+  }
+
+  // `| admin_password | value |`: documentation has the same shape, so the value must look like a password
+  var NAMED_ROW_RE = /^[ \t]{0,20}[|\u2502\u2503\u2551][ \t]{0,99}([`*]{0,2})([\w .-]{2,60}?)\1[ \t]{0,99}[|\u2502\u2503\u2551][ \t]{0,99}([`*]{0,2})([^\s|\u2502\u2503\u2551]{6,200}?)\3[ \t]{0,99}[|\u2502\u2503\u2551][ \t]*\r?$/gm;
+  function namedRowSecrets(text) {
+    var hits = [];
+    text.replace(NAMED_ROW_RE, function (full, mark, name, quote, value, offset) {
+      if (isSecretColumn(name) && isSecretCell(name, value, true)) {
+        var start = offset + full.lastIndexOf(value);
+        hits.push({ start: start, end: start + value.length });
+      }
+      return full;
+    });
+    return hits;
+  }
+
+  // Columns lined up with blanks: a printed DataFrame, `column -t`, `docker` and `kubectl` output. The value starts
+  // or ends where its header does and must look like a password.
+  function alignedSecrets(text) {
+    var hits = [];
+    var lines = text.indexOf('  ') < 0 || !TABLE_HINT_RE.test(text) ? [] : text.split('\n');
+    var at = 0;
+    var columns = [];
+    lines.forEach(function (line) {
+      columns = columns.filter(function (column) {
+        var end = line.charAt(column.start) !== ' ' && (!column.start || line.charAt(column.start - 1) === ' ') ? line.slice(column.start).search(/\s|$/) + column.start : column.end;
+        var start = line.lastIndexOf(' ', end - 1) + 1;
+        if (end > line.length || start >= end || !/^\s?$/.test(line.charAt(end))) return false;
+        if (isSecretCell(column.name, line.slice(start, end), true)) hits.push({ start: at + start, end: at + end });
+        return true;
+      });
+      if (!columns.length && line.length < 1000 && TABLE_HINT_RE.test(line) && line.trim().indexOf('  ') > 0) columns = alignedColumns(line);
+      at += line.length + 1;
+    });
+    return hits;
+  }
+
+  /** The secret columns of a header whose names stand two blanks apart; `Password   string` alone is a struct field. */
+  function alignedColumns(line) {
+    var names = line.trim().split(/ {2,}/);
+    var secret = secretColumns(names);
+    var from = 0;
+    var columns = [];
+    names.forEach(function (name, index) {
+      from = line.indexOf(name, from);
+      if (secret && secret[index] && (index || names.length > 2)) columns.push({ name: name, start: from, end: from + name.length });
+      from += name.length;
+    });
+    return columns;
+  }
+
+  // Calls that take a password by position (#185): the call's name and the index of that argument. STRICT_CALLS are also
+  // ordinary function names, so their value must look like a password.
+  var PASSWORD_ARGUMENT = {
+    HTTPBasicAuth: 1, HTTPDigestAuth: 1, HTTPProxyAuth: 1, BasicAuth: 1, DigestAuth: 1, HttpBasicAuthenticator: 1, SetBasicAuth: 1, setBasicAuth: 1,
+    basic_auth: 1, basicAuth: 1, 'url.UserPassword': 1, 'cx_Oracle.connect': 1, 'oracledb.connect': 1, oci_connect: 1, oci_pconnect: 1,
+    UsernamePasswordAuthenticationToken: 1, UsernamePasswordCredentials: 1, PasswordAuthentication: 1, 'Credentials.basic': 1,
+    NetworkCredential: 1, simple_bind_s: 1, PlainAuth: 2, mysqli: 2, PDO: 2, Sequelize: 2, mysql_connect: 2, mysqli_connect: 2, real_connect: 2,
+    'pymysql.connect': 2, 'MySQLdb.connect': 2, 'ibm_db.connect': 2, odbc_connect: 2, ftp_login: 2, ldap_bind: 2, ssh2_auth_password: 2,
+    createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3
+  };
+  var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2 };
+  var PASSWORD_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(PASSWORD_ARGUMENT).concat(Object.keys(STRICT_CALLS)).join('|').replace(/\./g, '\\.') + ')[ \\t]?\\(', 'g');
+  // Calls that sign, encrypt or check with a secret (#193), and the index of that argument; `signWith` takes it in either
+  // place. The secret may stand in a byte wrapper, which is looked through only here.
+  var SIGNING_ARGUMENT = {
+    'jwt.sign': 1, 'jwt.verify': 1, 'jwt.encode': 1, 'jwt.decode': 1, 'JWT.sign': 1, 'JWT.verify': 1, 'JWT.encode': 1, 'JWT.decode': 1, 'JWT::encode': 1, 'JWT::decode': 1,
+    'jsonwebtoken.sign': 1, 'jsonwebtoken.verify': 1, jwtVerify: 1, createHmac: 1, createCipheriv: 1, createDecipheriv: 1, 'hmac.New': 1, 'OpenSSL::HMAC.hexdigest': 1, 'OpenSSL::HMAC.digest': 1,
+    'CryptoJS.HmacSHA1': 1, 'CryptoJS.HmacSHA256': 1, 'CryptoJS.HmacSHA512': 1, 'CryptoJS.AES.encrypt': 1, 'CryptoJS.AES.decrypt': 1, hash_hmac: 2,
+    cookieParser: 0, 'hmac.new': 0, hmacShaKeyFor: 0, SignedString: 0, SymmetricSecurityKey: 0, SecretKeySpec: 0, setSigningKey: 0, HMACSHA256: 0, HMACSHA512: 0, Fernet: 0,
+    'Algorithm.HMAC256': 0, 'Algorithm.HMAC384': 0, 'Algorithm.HMAC512': 0, URLSafeSerializer: 0, URLSafeTimedSerializer: 0, signWith: -1
+  };
+  // Ruby may leave the brackets out: `JWT.encode payload, "…", "HS256"`
+  var SIGNING_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(SIGNING_ARGUMENT).join('|').replace(/\./g, '\\.') + ')(?:[ \\t]?\\(|(?<=JWT\\.(?:en|de)code)[ \\t]+(?=[\\w@{]))', 'g');
+  var BYTES_WRAPPER = '(?:\\[\\]byte|(?:new[ \\t]+)?TextEncoder\\(\\)\\.encode|(?:[\\w.:\\]\\[]{0,40}\\.)?GetBytes|Buffer\\.from|bytes(?:\\.fromhex)?|base64\\.b64decode|new[ \\t]+[\\w\\\\]{0,30}Key)\\(';
+  var BYTES_WRAPPER_RE = new RegExp('^(?:new[ \\t]+)?' + BYTES_WRAPPER);
+  var BYTES_SUFFIX_RE = /(["'`])\.(?:getBytes|encode)\([^()]{0,60}\)$/;
+  var SIGNING_LIMIT = 1500; // a payload may stand before the secret
+  // jose's `.sign(new TextEncoder().encode("…"))` and a named secret in a wrapper: `jwtKey := []byte("…")`
+  var WRAPPED_SECRET_RE = new RegExp('(?:\\.sign\\(\\s{0,20}(?=new[ \\t]+TextEncoder\\()|(?<![\\w.-])(?=[\\w.-]{1,100}[ \\t]*(?::[ \\t]*[\\w<>\\[\\]]{1,30}[ \\t]*)?:?=)[\\w.-]{0,100}?(?:' + SECRET_NAME_ENDINGS +
+    ')[ \\t]*(?::[ \\t]*[\\w<>\\[\\]]{1,30}[ \\t]*)?:?=[ \\t]*)(?=(?:new[ \\t]+)?' + BYTES_WRAPPER + ')', 'gi');
+  // `auth=("user", "…")`, PHP `'auth' => ['user', '…']`
+  var AUTH_PAIR_RE = /(?<![A-Za-z])(?:auth|creds|credentials)["']?[ \t]*(?:=>?|:)[ \t]*[([]/gi;
+  // Browser tests that type into a password field: `fill('#password', "…")`, `get('#password').type("…")`
+  var TYPING_CALL_RE = /(?<![\w$])(?:fill|type|typeText|pressSequentially|send_keys|sendKeys|setValue|fillField|val)[ \t]?\(/g;
+  var FIELD_BEFORE_RE = /(?:\(([^()]{0,120})\){1,3}|([\w$]{1,80}))(?:\s{0,40}(?:\.|->)\w{1,30}\(\)){0,3}\s{0,40}(?:\??\.|->)$/;
+  var PASSWORD_FIELD_RE = /passw|passphrase|passcode|pwd|密码|密碼|(?:(?<![A-Za-z])pass|Pass)(?![a-z])/i;
+  var STRING_LITERAL_RE = /^((?:Some\()?[bBrRuUfF@$]{0,2}(["'`]))((?:(?!\2)[^\\\r\n]|\\.)*)\2(?:\.\w{1,20}\(\))?\)?$/;
+  var ARGUMENTS_LIMIT = 400;
+
+  /**
+   * The arguments of a call whose bracket opened just before `at`, as { start, text }; [] when it does not close nearby.
+   * With a `reach`, that many characters are read and the arguments that ended within them count; `count` ends it sooner.
+   */
+  function callArguments(text, at, reach, count) {
+    var args = [];
+    var depth = 0;
+    var quote = '';
+    var from = at;
+    var limit = Math.min(text.length, at + (reach || ARGUMENTS_LIMIT));
+    for (var i = at; i < limit; i++) {
+      var ch = text.charAt(i);
+      if (quote) {
+        if (ch === '\\') i++;
+        else if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === '\'' || ch === '`') quote = ch;
+      else if (ch === '(' || ch === '[' || ch === '{') {
+        if (++depth > 20) break; // keeps `login(login(…` linear
+      } else if ((ch === ',' && !depth) || ((ch === ')' || ch === ']' || ch === '}') && --depth < 0)) {
+        var raw = text.slice(from, i);
+        args.push({ start: from + raw.search(/\S|$/), text: raw.trim() });
+        if (depth < 0 || args.length === count) return args;
+        from = i + 1;
+      }
+    }
+    return reach ? args : [];
+  }
+
+  /** Passwords given by position: call arguments, `auth` pairs, typed text and Go DSNs (#185). */
+  function positionalSecrets(text) {
+    var hits = [];
+    var add = function (arg, strict) {
+      var literal = arg && STRING_LITERAL_RE.exec(arg.text);
+      if (!literal) return;
+      var value = literal[3].replace(/(?:\{(?:enter|esc|selectall|backspace|del)\}|\\[nrt])+$/i, '');
+      if (isSkippableEnvValue(value) || isVariableReference(value) || VALIDATION_RULE_RE.test(value)) return;
+      if (/[f$]/i.test(literal[1].slice(0, -1)) && !/[A-Za-z0-9]/.test(value.replace(/\{[^{}]*\}/g, ''))) return;
+      if (strict && (/[\s\/]|^\w+:/.test(value) || !isProsePassword(value))) return;
+      hits.push({ start: arg.start + literal[1].length, end: arg.start + literal[1].length + value.length });
+    };
+    var m;
+    PASSWORD_CALL_RE.lastIndex = AUTH_PAIR_RE.lastIndex = TYPING_CALL_RE.lastIndex = 0;
+    while ((m = PASSWORD_CALL_RE.exec(text))) {
+      var args = callArguments(text, PASSWORD_CALL_RE.lastIndex);
+      var strict = Object.prototype.hasOwnProperty.call(STRICT_CALLS, m[1]);
+      // Markdown prose: login (`ticket-161`)
+      if (strict && args.length === 1 && /[ \t]\($/.test(m[0]) && args[0].text.charAt(0) === '`') continue;
+      // `redis.auth("…")` and `dataSource.getConnection(user, "…")` give the password last
+      add(strict ? args[Math.min(STRICT_CALLS[m[1]], args.length - 1)] : args[PASSWORD_ARGUMENT[m[1]]], strict);
+    }
+    var unwrapped = function (arg) {
+      for (var layers = 0; arg && layers < 3; layers++) {
+        var wrapper = BYTES_WRAPPER_RE.exec(arg.text);
+        if (!wrapper) break;
+        arg = callArguments(text, arg.start + wrapper[0].length)[0];
+      }
+      return arg && { start: arg.start, text: arg.text.replace(BYTES_SUFFIX_RE, '$1') };
+    };
+    SIGNING_CALL_RE.lastIndex = WRAPPED_SECRET_RE.lastIndex = 0;
+    while ((m = SIGNING_CALL_RE.exec(text))) {
+      var index = SIGNING_ARGUMENT[m[1]];
+      var signing = callArguments(text, SIGNING_CALL_RE.lastIndex, SIGNING_LIMIT, index < 0 ? 2 : index + 1);
+      if (index < 0) signing.forEach(function (arg) { add(unwrapped(arg)); });
+      else add(unwrapped(signing[index]));
+    }
+    while ((m = WRAPPED_SECRET_RE.exec(text))) {
+      var wrapped = WRAPPED_SECRET_RE.lastIndex;
+      add(unwrapped({ start: wrapped, text: text.substr(wrapped, 100) }));
+    }
+    while ((m = AUTH_PAIR_RE.exec(text))) {
+      var pair = callArguments(text, AUTH_PAIR_RE.lastIndex);
+      if (pair.length === 2 || pair.length === 3) add(pair[1], /\[$/.test(m[0]));
+    }
+    while ((m = TYPING_CALL_RE.exec(text))) {
+      var typed = callArguments(text, TYPING_CALL_RE.lastIndex);
+      var before = typed.length > 1 ? null : FIELD_BEFORE_RE.exec(text.slice(Math.max(0, m.index - 260), m.index));
+      if (PASSWORD_FIELD_RE.test(typed.length > 1 ? typed[0].text : before ? before[1] || before[2] : '')) add(typed[typed.length > 1 ? 1 : 0]);
+    }
+    // go-sql-driver: `app:…@tcp(db:3306)/shop`
+    var dsn = /@(?:tcp[46]?|unix)\(/g;
+    while ((m = dsn.exec(text))) {
+      var login = /(?:^|[\s"'`])(?:\w{1,20}:\/\/)?[^\s"'`:]{0,64}:([^\s"'`]{6,200})$/.exec(text.slice(Math.max(0, m.index - 300), m.index));
+      if (login && isCliPassword(login[1]) && !isSkippableEnvValue(login[1])) hits.push({ start: m.index - login[1].length, end: m.index });
+    }
+    return hits;
+  }
+
+  // A login written as a pair (#186): `login: admin / …`, `creds: admin:…`, `账号密码：admin / …`. The label comes first,
+  // then the user name, a separator and the password, which is the only part to mask.
+  var LOGIN_USER = '["\'`*]{0,3}(<EMAIL_\\d+>|[\\w.@+\\\\-]{1,64})["\'`*]{0,3}';
+  var LOGIN_SEPARATOR = '([ \\t]+[\\/|][ \\t]+|[ \\t]*[,，、：][ \\t]*|[\\/:]|:?[ \\t]+)["\'`*]{0,3}';
+  var LOGIN_PAIR_RES = [
+    new RegExp('((?<![\\w.$-])(?:(?:log-?in|sign-?in|creds|credentials?)(?:[ \\t]+(?:details|info|information|data|creds|credentials?|user))?|' +
+      'user(?:[ -]?name|[ -]?id)?[ \\t]*(?:[\\/&+,]|and|or)[ \\t]*(pass(?:word|wd|phrase)?|pwd?))(?:[ \\t]+(?:for|on|to|at|of)(?:[ \\t]+[\\w.-]{1,40}){1,3}?)?' +
+      '["\'`*]{0,3}(?:[ \\t]*[:：=]["\'`*]{0,3}|[ \\t]+(?:is|are|with|as|using)\\b:?)[ \\t]*(\\r?\\n[ \\t]*)?)' + LOGIN_USER + LOGIN_SEPARATOR + '([^\\s"\'`]{6,200})', 'gi'),
+    new RegExp('((?:(?:账号|帐号|帳號|账户|帳戶|用户名|用戶名|用户|登录名)[ \\t]*[\\/、和及与&+]?[ \\t]*(密码|密碼|口令)|(?:登录|登陆|登錄|登入)(?:信息|资料|資訊|账号|帐号|账户|帳號)?|' +
+      '(?:账号|帐号|账户|帳號)(?:信息|資訊)?)["\'`*]{0,3}[ \\t]*(?:分别)?(?:[:：=]|是|为|為)?["\'`*]{0,3}[ \\t]*(\\r?\\n[ \\t]*)?)' + LOGIN_USER + LOGIN_SEPARATOR + '([^\\s"\'`]{6,200})', 'g')
+  ];
+  var NOT_LOGIN_USER_RE = /^(?:https?|ftp|file|arn|aws|env|s3|urn|ssh|git|vault|ref|user(?:name)?|name|e?mail|id|url|host|error|status|\d{1,4})$/i;
+  var USUAL_LOGIN_RE = /^(?:<EMAIL_\d+>|.+@.+|(?:sys|super|db)?admin\w{0,3}|administrator|root|test(?:er|user)?\d*|user\d*|guest|demo|postgres|sa)$/i;
+
+  /** The password of every login pair in `text`, as { start, end } offsets. */
+  function loginPairs(text) {
+    var hits = [];
+    LOGIN_PAIR_RES.forEach(function (re) {
+      text.replace(re, function (full, label, passLabel, ownLine, user, separator, run, offset) {
+        var value = run.replace(/[.,;)\]}*，。；）、]+$/, '');
+        var spaced = /^[ \t]+[\/|]/.test(separator);
+        if (NOT_LOGIN_USER_RE.test(user) || /^\/|:$/.test(value) || !isProsePassword(value) || (ownLine && !spaced)) return full;
+        if (!spaced && !/^(?:[\/:]|[，、：])$/.test(separator) && !(/[ \t]/.test(separator) && passLabel) && !/,/.test(separator)) return full;
+        // `login: auth/oauth2`, `login: ok, see step-2`: without blanks around '/', a weak value counts only beside a usual user name
+        var strong = value.length >= 8 && /\d/.test(value) && !/\//.test(value) && (/[^\w.-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+        if (!spaced && !strong && (/[ \t,]/.test(separator) || !(passLabel || /^creds/i.test(label) || USUAL_LOGIN_RE.test(user)))) return full;
+        var start = offset + full.length - run.length;
+        hits.push({ start: start, end: start + value.length });
+        return full;
+      });
+    });
+    return hits;
+  }
+
+  // Cookies that carry a signed-in session (#187), whatever characters their value has. Preference and analytics cookies stay.
+  var SESSION_COOKIE_RE = /sess|sid(?:ts|cc)?(?![a-z])|auth(?!or)|token|logged_?in|wordpress_sec|identity|aspnet|jwt|remember|csrf|xsrf|clearance|credential|(?:^|[^a-z])sso(?![a-z])|^(?:li_at|xs)$/i;
+  var SESSION_VALUE_RE = /^(?:xox|eyJ|s(?::|%3A))/;
+  var COOKIE_PAIR_RE = /([^\s=;,"'`{}()]{1,200})=([^\s;"'`\\]{8,4000})/g;
+  // where `name=value; name=value` follows: a header in any notation, `document.cookie =`, curl -b, a HAR header entry,
+  // and browser tools that print the header's name on a line of its own
+  var COOKIE_LIST_RE = /\bcookie\\?["'`]?\]?[ \t]*(?:=>|[:=,])[ \t]*|(?:^|\n)[ \t]*(?:set-)?cookie:?[ \t]*\r?\n|(?:^|[ \t])(?:-b|--cookie)(?:[ \t]+|=)(?=\$?["']?[^\s=;"']{1,200}=)|"name"\s{0,20}:\s{0,20}"(?:set-)?cookie"\s{0,20},\s{0,60}"value"\s{0,20}:/gi;
+  // the name and the value apart: HAR and browser cookie exports, `cookies.set("sid", "…")`, a Netscape cookie file
+  var COOKIE_EXPORT_RE = /"name"\s{0,20}:\s{0,20}"([^"\r\n]{1,200})"\s{0,20},\s{0,60}(?:(?!"(?:name|value)")"\w{1,40}"\s{0,20}:\s{0,20}(?:"[^"\r\n]{0,300}"|[\w.-]{1,40})\s{0,20},\s{0,60}){0,9}?"value"\s{0,20}:\s{0,20}"([^"\\\r\n]{8,4000})/g;
+  var COOKIE_FIELD_RES = [
+    /(?:\bcookies?(?:\(\))?\.set|\.cookie|\bset_?cookie)\(\s{0,60}["'`]([\w.-]{1,200})["'`]\s{0,10},\s{0,60}["'`]([^"'`\\\r\n]{8,4000})/gi,
+    /^\S{1,255}\t(?:TRUE|FALSE)\t[^\t\r\n]{1,500}\t(?:TRUE|FALSE)\t\d{1,20}\t([^\t\r\n]{1,200})\t([^\t\r\n]{8,4000})/gm
+  ];
+  // `cookies = {"sid": "…"}`
+  var COOKIE_DICT_RE = /\bcookies["']?[ \t]*[:=]\s{0,20}\{([^{}]{1,8000})/gi;
+  var COOKIE_DICT_PAIR_RE = /["']?([\w.-]{1,200})["']?\s{0,10}:\s{0,10}["']([^"'\\\r\n]{8,4000})/g;
+
+  /** The values of session cookies in `text`, as { start, end } offsets. */
+  function cookieSecrets(text) {
+    var hits = [];
+    if (!/cookie|\t(?:TRUE|FALSE)\t|"httpOnly"|"sameSite"|[ \t]-b[ \t]/i.test(text)) return hits;
+    var add = function (name, value, end) {
+      if (!SESSION_COOKIE_RE.test(name) && !SESSION_VALUE_RE.test(value)) return;
+      if (value.length < 16 && !(/\d/.test(value) && /[A-Za-z]/.test(value))) return;
+      if (hasExistingPlaceholder(value) || /^(?:[<{$*[\/]|%[A-Za-z_]+%|https?:|your|x{4}|\d{4}-\d\d-)|[()]|\.\.\.|…/i.test(value)) return;
+      hits.push({ start: end - value.length, end: end });
+    };
+    // every rule ends with the value
+    var each = function (re, from, source) {
+      source.replace(re, function (full, name, value, offset) {
+        add(name, value, from + offset + full.length);
+        return full;
+      });
+    };
+    var m;
+    COOKIE_LIST_RE.lastIndex = COOKIE_DICT_RE.lastIndex = 0;
+    while ((m = COOKIE_LIST_RE.exec(text))) {
+      var from = COOKIE_LIST_RE.lastIndex;
+      var list = /^[^\r\n]*/.exec(text.substr(from, 16000))[0];
+      each(COOKIE_PAIR_RE, from, list);
+      COOKIE_LIST_RE.lastIndex = from + list.length;
+    }
+    while ((m = COOKIE_DICT_RE.exec(text))) each(COOKIE_DICT_PAIR_RE, COOKIE_DICT_RE.lastIndex - m[1].length, m[1]);
+    if (/"(?:cookies|httpOnly|sameSite)"/.test(text)) each(COOKIE_EXPORT_RE, 0, text);
+    COOKIE_FIELD_RES.forEach(function (re) { each(re, 0, text); });
+    return hits;
+  }
+
+  // A label as people write it in notes, wikis, chats and AI replies (#192): `**Password:** …`, `*API Key* - …`,
+  // `<b>Password:</b> …`, `**密码：** …`, `API Key: …`, and a label whose value stands alone on the next line. The names are
+  // the usual ones with a blank allowed inside. LABELS_RE's groups: opening marks, name, marks before and after the
+  // separator, line break, quote, quoted value, bare value.
+  var LABEL_WORDS = SECRET_NAME_ENDINGS.replace(/\[_-\]\?/g, '[ _-]?').replace(/\[_\.-\]\?/g, '[ _.-]?');
+  var LABEL_TAIL = 's?(?:[ \\t]*\\([^()\\r\\n]{0,40}\\))?(?:[ \\t]+(?:for|of|on)(?:[ \\t]+[\\w.-]{1,30}){1,3}?)?';
+  var LABEL_MARKS = '(?:[*_`]{1,3}|</?(?:b|strong|em|i|u|code|span)(?:\\s[^<>]{0,120})?>)';
+  var LABEL_VALUE = '[ \\t]*(\\r?\\n(?:[ \\t]*\\r?\\n)?[ \\t]*(?:```\\w{0,12}\\r?\\n[ \\t]*)?)?(?:(["\'`])([^\\s"\'`]{6,200})\\6|((?:[^\\s"\'`<]|<(?!/|br\\b|[A-Z_]+\\d))(?:[^\\s`<]|<(?!/|br\\b|[A-Z_]+\\d)){5,199}))';
+  var LABELS_RES = [
+    // marks or an element open right before the label
+    new RegExp('(?<![\\w*`])((?:[*_`]{1,3}|<(?:b|strong|em|i|u|code|span|li|p|td|th|dt|div)(?:\\s[^<>]{0,120})?>){1,3})[^\\r\\n:：=*<>`]{0,60}?(' + LABEL_WORDS + '|密码|密碼|口令)' + LABEL_TAIL +
+      '(' + LABEL_MARKS + '{0,3})(?:[ \\t]*(?:[:：=]|[-\u2013\u2014](?=[ \\t])|是|为|為|(?:is|was)(?=[ \\t:]):?)|</(?:td|th|dt)>\\s{0,60}<(?:td|dd)(?:\\s[^<>]{0,120})?>)[ \\t]*(' + LABEL_MARKS + '{0,3})' + LABEL_VALUE, 'gi'),
+    // no marks: a name with a blank in it, which the assignment rules do not read
+    new RegExp('(?<![\\w$.-])()(' + LABEL_WORDS.split('|').filter(function (word) { return /\[ /.test(word); }).join('|').replace(/\[ [^\]]+\]\?/g, ' ') + ')' + LABEL_TAIL +
+      '()[ \\t]*(?:[:：=]|(?:is|was)(?=[ \\t:]):?)()' + LABEL_VALUE, 'gi'),
+    // no marks, the value on the next line
+    new RegExp('(?<=(?:^|\\n)[ \\t]{0,20}(?:[A-Za-z][\\w\'-]{0,20} ){0,4})()(' + LABEL_WORDS + '|密码|密碼|口令)()[ \\t]*[:：]()(?=[ \\t]*\\r?\\n)' + LABEL_VALUE, 'gi')
+  ];
+  var LABEL_ALONE_RE = /^["'`]?(?:[*_]{1,3}|<\/?\w{1,10}>){0,3}[ \t\\|]*(?:$|[\r\n(])/;
+  var NOT_LABEL_VALUE_RE = /^(?:[{(]|&(?:lt|nbsp|#\w+);|\w+:\/\/|(?:oauth|ctrl|cmd|alt|shift|option)(?![a-z]))|\]\(|\][+*{]/i;
+
+  /** The values of labels, as { start, end } offsets in `text` (#192). */
+  function labelledSecrets(text) {
+    var hits = [];
+    LABELS_RES.forEach(function (re) {
+      text.replace(re, function (full, open, word, before, after, nextLine, quote, quoted, bare, offset) {
+        var value = quoted || bare;
+        var start = offset + full.length - value.length - (quote ? 1 : 0);
+        var closed = before + after || /</.test(open);
+        if (!quote) {
+          // `**Password: …**`: the closing marks are not part of the value
+          if (open && !closed) {
+            var marks = /[*_`]*$/.exec(open)[0].length;
+            var tail = /[*_]*$/.exec(value)[0].length;
+            closed = tail >= marks;
+            value = value.slice(0, value.length - Math.min(tail, marks));
+          }
+          value = value.replace(/[,;]+$|\\$|\)[.,;]*$/, function (run) { return /\(/.test(value) && run.charAt(0) === ')' ? run : ''; });
+        }
+        var end = start + value.length;
+        // `*password = buf2` is C, not emphasis
+        if ((open && !closed && !(quote && text.charAt(end + 1) === '*')) || NOT_LABEL_VALUE_RE.test(value) || value.length < 6 || word === 'PASS') return full;
+        var alone = LABEL_ALONE_RE.test(text.substr(end, 60));
+        var strong = value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+        var password = /^p|密|口令/i.test(word) && !/key$/i.test(word);
+        if (nextLine ? !(alone && strong) : !strong && !(alone && (password || (value.length >= 8 && /\d/.test(value))))) return full;
+        if (isProsePassword(value) || (password && /^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) hits.push({ start: start, end: end });
+        return full;
+      });
+    });
+    return hits;
+  }
+
+  // What a tool puts before a line it shows (#191): `path:12:` and `path:` (grep, rg, git grep, with a revision or a
+  // column), `path-12-` (their context lines), `12:`, `12\t`, `12→`, `12 |` and `12. ` (viewers), `web-1  | ` (Docker
+  // Compose), `[pod/web/app] ` (kubectl) and `[INFO] `. Nothing after the prefix is taken, so YAML keeps its indentation.
+  var TOOL_PREFIX_RE = new RegExp('^(?:' + [
+    '(?:[\\w./~^@-]{1,80}:(?=[^\\s:]{0,250}[./\\\\]))?(?:[A-Za-z]:(?=[\\\\/]))?[^\\r\\n:"\'=<>|]{1,250}:\\d{1,7}:(?:\\d{1,6}:)?',
+    '(?=[^\\s:]{0,250}[./\\\\]|\\w{0,30}file-)[^\\s:"\'=<>|(){}]{1,250}-\\d{1,7}-(?![^\\s:=]{0,250}[./\\\\][^\\s:=]{0,250}:)',
+    '(?:[\\w./~^@-]{1,80}:(?=[^\\s:]{0,250}[./\\\\]))?(?:[A-Za-z]:(?=[\\\\/]))?(?=[^\\s:]{0,250}[./\\\\]|\\w{0,30}file:)[^\\s:"\'=<>|(){}]{1,250}:',
+    '[ \\t]{0,12}\\d{1,7}(?:[ \\t]{0,4}[:|\\u2502\\u2192\\t]|-(?=\\D)|\\.(?=[ \\t]))',
+    '[\\w.-]{1,80}[_-]\\d{1,4}[ \\t]{0,60}\\|[ \\t]?',
+    '\\[(?:pod/[^\\]\\s]{1,200}|TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\\][ \\t]?'
+  ].join('|') + ')', 'gm');
+
+  /**
+   * The secrets on lines that carry a tool's prefix, as { start, end } offsets in `text`: the same lines are sanitized
+   * without their prefixes, so every rule that needs the start of a line, or the next line, sees what it expects.
+   */
+  function prefixedSecrets(text) {
+    var cuts = [];
+    var removed = 0;
+    var bare = text.replace(TOOL_PREFIX_RE, function (prefix, offset) {
+      cuts.push({ at: offset - removed, removed: removed += prefix.length });
+      return '';
+    });
+    var hits = [];
+    if (!cuts.length) return hits;
+    var vault = new SessionVault(9000001); // apart from the placeholders already in the text
+    var position = 0; // in `bare`
+    var cut = 0;
+    vault.sanitize(bare, { unprefixed: true }).sanitizedText.split(/(<[A-Z][A-Z0-9_]*_9\d{6}>)/).forEach(function (part) {
+      var value = vault.tokenToSecret[part];
+      var length = (value || part).length;
+      if (value && /^(?:ENV_SECRET|CLI_PASSWORD)$/.test(vault.tokenMeta[part].category) && value.indexOf('\n') < 0) {
+        while (cut < cuts.length && cuts[cut].at <= position) cut++;
+        var start = position + (cut && cuts[cut - 1].removed);
+        hits.push({ start: start, end: start + length });
+      }
+      position += length;
+    });
+    return hits;
+  }
+
+  /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
+  function secretsNamedElsewhere(text, unprefixed) {
+    return pairedSecrets(text).concat(nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
+      unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
+      return a.start - b.start;
+    }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
     });
   }
 
+  // Commands whose whole output is one password (#181): the macOS keychain, NetworkManager and the Linux keyring. A
+  // command in `$(…)` prints nothing itself unless echo or printf shows it.
+  // Output that goes to a file, the clipboard or a digest is not printed either.
+  var BARE_SECRET_COMMAND_RE = new RegExp('(?:^|[\\n;&|]|\\b(?:echo|printf)\\b[^\\n;&|]{0,200}(?:\\$\\(|`))[ \\t]*(?:sudo[ \\t]+)?(?:' +
+    'security[ \\t]+find-(?:generic|internet)-password\\b(?=[^\\n;&|]*[ \\t]-[a-z]*w)|' +
+    'nmcli\\b(?=[^\\n;&|]*[ \\t](?:-g|--get-values)[ \\t=]*[^\\s;&|]*(?:psk|password|wep-key))|' +
+    'secret-tool[ \\t]+lookup\\b)(?![^\\n;&|]*(?:[^2\\n;&|]>|\\|[ \\t]*(?:pbcopy|wc|md5|shasum|sha256sum)\\b))');
+  // what an agent or the command itself prints around that output
+  var OUTPUT_WRAPPER_RE = /^(?:\s*$|(?:security|Command|Directory|Output|Stdout|Stderr|Error|Exit code|Signal|Background PIDs|Process Group PGID|Wall time|Chunk ID|Original token count|Total output lines):(?:\s|$)|Process exited with code \d|<(?:exited with|shellId|command with)\b.*>$|\[PasteShield |\((?:none|no output|empty)\)$)/i;
+  /** Which output lines of `command` are a password: null for none. Beside other commands, only lines without blanks. */
+  function bareSecretLine(command) {
+    var shell = Array.isArray(command) ? command.join('\n') : String(command || '');
+    if (!BARE_SECRET_COMMAND_RE.test(shell)) return null;
+    return /[;&\n]\s*\S/.test(shell.replace(/\d?>&\d/g, '')) ? /^\S{4,}$/ : /\S/;
+  }
+
+  // `netsh wlan show profile … key=clear` in English, Chinese, German, French and Spanish (#181)
+  var NETSH_KEY_RE = /(^[ \t]*(?:Key Content|关键内容|Schlüsselinhalt|Contenu de la clé|Contenido de la clave)[ \t]+:[ \t]*)(\S[^\r\n]{4,62}\S)(?=[ \t]*\r?$)/gmi;
+
   // Chinese labels (#173): `密码：…`, `数据库密码是 …`, `"密码": "…"`
   var CHINESE_PASSWORD_RE = /((?:密码|密碼|口令)["'`”’」]?[ \t]*(?:=>|[：:=]|是|为|為)[：:]?[ \t]*)(["'`“‘「]?)([!-~]{6,200})/g;
   function chinesePassword(prefix, quote, run, rest) {
+    // the user name of a login pair whose password is already masked (#186)
+    if (/[\/|:,]<\w+>/.test(run) || /^[ \t]*[\/|:,，、：]?[ \t]*["'`]?</.test(rest)) return '';
     var value = run.split(/["'`]/)[0].replace(/[.,;:)\]}]+$/, '');
     if (isProsePassword(value) || (/^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) return value;
     // letters only: a translation or a sentence unless it stands alone after a colon or '='
@@ -1087,6 +1948,15 @@
       });
     }
 
+    // 0. The output of a command that prints one password and nothing else (#181)
+    var bareLine = bareSecretLine(options.command);
+    if (bareLine) {
+      text = text.replace(/^(Output: )?([^\r\n]+)/gm, function (full, prefix, line) {
+        if (!bareLine.test(line) || OUTPUT_WRAPPER_RE.test(line) || hasExistingPlaceholder(line)) return full;
+        return (prefix || '') + recordMatch('ENV_SECRET', line);
+      });
+    }
+
     // 1. Multi-line PEM / OpenSSH / PGP Private Key Blocks (PGP armor ends in `PRIVATE KEY BLOCK-----`, #157)
     applyWholeMatch(
       'PRIVATE_KEY_BLOCK',
@@ -1173,7 +2043,8 @@
     });
 
     // 7a'. Passwords given to a command-line flag or in .netrc (mysql -pX, docker login -p X, sshpass -p X…) (#28)
-    CLI_PASSWORD_RES.forEach(function (re) {
+    applyWholeMatch('ENV_SECRET', STORED_HASH_RE);
+    CLI_PASSWORD_RES.concat(CONFIG_PASSWORD_RES).forEach(function (re) {
       if (re.marker && text.indexOf(re.marker) < 0) return;
       text = text.replace(re, function (full, prefix, password) {
         if (!isCliPassword(password)) return full;
@@ -1311,8 +2182,11 @@
 
     // 11a″. Quoted, symbol and subscript keys (#163), typed declarations and prefixed or quote-holding strings (#164).
     // They run before 11a, whose value stops at an escaped quote.
-    // 11a‴. A name and its value in two fields (#171)
-    var paired = pairedSecrets(text);
+    text = text.replace(NETSH_KEY_RE, function (full, prefix, secretVal) {
+      return hasExistingPlaceholder(secretVal) ? full : prefix + recordMatch('ENV_SECRET', secretVal);
+    });
+    // 11a‴. A name and its value in two fields (#171) or in a table's header and row (#181)
+    var paired = secretsNamedElsewhere(text, options.unprefixed);
     if (paired.length) {
       var pieces = [];
       var done = 0;
@@ -1649,7 +2523,7 @@
     // values named on another line (#171)
     var line = 0;
     var lineStart = 0;
-    pairedSecrets(text).forEach(function (hit) {
+    secretsNamedElsewhere(text).forEach(function (hit) {
       for (var eol = text.indexOf('\n', lineStart); eol !== -1 && eol < hit.start; eol = text.indexOf('\n', lineStart)) {
         line++;
         lineStart = eol + 1;
@@ -1676,16 +2550,21 @@
   /** One line of a line-by-line scan, with what findKeyBlocks saw in the whole text; null when it has nothing to scan. */
   SessionVault.prototype.scanLine = function (line, index, blocks, options) {
     if (blocks.starts[index]) return { totalRedactions: 1, placeholdersUsed: blocks.starts[index] };
-    if (blocks.covered[index] || !line || line.length > 4000) return null;
+    if (blocks.covered[index] || !line) return null;
     var result = this.sanitize(line, options);
     var self = this;
     var tokens = result.placeholdersUsed.slice();
     (blocks.paired[index] || []).forEach(function (value) {
-      var token = self.intern('ENV_SECRET', value);
-      if (tokens.indexOf(token) < 0) tokens.push(token);
+      if (tokens.some(function (token) { return self.tokenToSecret[token] === value; })) return;
+      tokens.push(self.intern('ENV_SECRET', value));
     });
     return { totalRedactions: result.totalRedactions + tokens.length - result.placeholdersUsed.length, placeholdersUsed: tokens };
   };
+
+  /** What a scan left out, for people to read: `3 (a.log: over 5 MB, …)` (#190). */
+  function describeNotRead(notRead) {
+    return notRead.length + ' (' + notRead.slice(0, 5).join(', ') + (notRead.length > 5 ? ', +' + (notRead.length - 5) + ' more' : '') + ')';
+  }
 
   SessionVault.prototype.buildSecretAuditReport = function (targets, options) {
     options = options || {};
@@ -1699,6 +2578,7 @@
     }
 
     var items = Array.isArray(targets) ? targets : [];
+    var notRead = Array.isArray(options.notRead) ? options.notRead : [];
     var findings = [];
     // Use an isolated scratch vault so line-by-line scanning still assigns clean deterministic tokens
     // while also syncing into this session vault if desired.
@@ -1751,8 +2631,13 @@
       '- **Processing Mode:** 100% Offline Local Scan (Raw values masked below)',
       ''
     ];
+    if (notRead.length) reportLines.splice(-1, 0, '- **Not Read:** ' + describeNotRead(notRead));
 
-    if (findings.length === 0) {
+    if (findings.length === 0 && notRead.length) {
+      reportLines.push('## Status: INCOMPLETE ⚠️');
+      reportLines.push('');
+      reportLines.push('No secrets were detected in what was read, but part of the scope was not read. Scan those files by name, or one folder at a time.');
+    } else if (findings.length === 0) {
       reportLines.push('## Status: CLEAN ✅');
       reportLines.push('');
       reportLines.push('No hardcoded API keys, cloud credentials, JWTs, database URIs, private keys, or custom sensitive patterns were detected in the scanned scope.');
@@ -1779,6 +2664,7 @@
       scannedCount: items.length,
       findingsCount: findings.length,
       findings: findings,
+      notRead: notRead,
       markdown: reportLines.join('\n') + '\n'
     };
   };
@@ -1981,6 +2867,7 @@
     normalizeLicenseKey: normalizeLicenseKey,
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
+    describeNotRead: describeNotRead,
     parsePolicyConfig: parsePolicyConfig,
     parseUnifiedDiff: parseUnifiedDiff,
     diffToScanTargets: diffToScanTargets,

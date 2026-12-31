@@ -12,6 +12,12 @@ var gumroadFake = require('./helpers/fake-gumroad');
 var Core = require('../sanitizer-core');
 var KEYS = gumroadFake.KEYS;
 
+// CPU time, not wall-clock time: a busy machine must not fail the linear-time checks
+function cpuMs() {
+  var used = process.cpuUsage();
+  return (used.user + used.system) / 1000;
+}
+
 async function proVault(core) {
   var vault = (core || Core).createVault();
   var res = await h.withFetch(gumroadFake.createFakeGumroad().fetch, function () {
@@ -329,9 +335,9 @@ test.describe('sanitize: built-in detectors', function () {
     ].join('\n');
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
     ['7z '.repeat(100000), 'zip '.repeat(75000) + ' -P', 'ldapsearch '.repeat(27000) + ' -w'].forEach(function (text) {
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
     });
   });
 
@@ -398,9 +404,9 @@ test.describe('sanitize: built-in detectors', function () {
     ].join('\n');
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
     ['"password '.repeat(60000) + ' send', '"password" ;'.repeat(40000) + ' send'].forEach(function (text) {
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
     });
   });
 
@@ -442,9 +448,9 @@ test.describe('sanitize: built-in detectors', function () {
     var keep = ['f(a,password=password)', 'f(a, password=password)', 'f(a,pwd=get_pwd())', 'login(user,password=self.pw)',
       'cols: id,password_hash,created_at'].join('\n');
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize('password=' + ')'.repeat(300000) + 'x');
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 
   test('redacts openssl -k/-K, ssh-keygen -P/-N and rclone config secret pairs, every one in a command (#60)', function () {
@@ -473,9 +479,9 @@ test.describe('sanitize: built-in detectors', function () {
       "rclone config create gd drive token '{}'"].join('\n');
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
     ['openssl '.repeat(80000), 'ssh-keygen '.repeat(60000) + ' -N', 'rclone config create '.repeat(30000)].forEach(function (text) {
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
     });
   });
 
@@ -483,9 +489,9 @@ test.describe('sanitize: built-in detectors', function () {
     ['mysql', 'docker login', 'mongo', 'redis-cli', 'smbclient', 'curl', 'gh secret set', 'az keyvault secret set',
       'eas secret:create'].forEach(function (word) {
       var text = (word + ' ').repeat(Math.floor(300000 / (word.length + 1)));
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, word + ' took ' + Math.round(cpuMs() - started) + ' ms');
     });
     var k = 'S3cret' + 'Xyz';
     assert.equal(Core.createVault().sanitize('mysql -u root mysql -p' + k + '\ncurl https://curl.se -u me:' + k).sanitizedText,
@@ -1260,16 +1266,17 @@ test.describe('buildSecretAuditReport (Pro)', function () {
 
   test('lists masked findings per file and line, never the raw secret', async function () {
     var vault = await proVault();
-    var tooLongToScan = 'x'.repeat(4000) + ' ' + F.EMAIL;
+    var longLine = 'x'.repeat(4000) + ' ' + F.GITHUB_PAT;
     var report = vault.buildSecretAuditReport([
-      { path: 'deploy.yaml', content: 'name: app\n\nDATABASE_URL=' + F.DB_URI + '\n' + tooLongToScan },
+      { path: 'deploy.yaml', content: 'name: app\n\nDATABASE_URL=' + F.DB_URI + '\n' + longLine },
       { content: 'mail ' + F.EMAIL },
       null
     ]);
     assert.equal(report.allowed, true);
     assert.equal(report.scannedCount, 3);
-    assert.equal(report.findingsCount, 2);
-    assert.deepEqual(report.findings, [
+    assert.equal(report.findingsCount, 3);
+    assert.deepEqual([report.findings[1].line, report.findings[1].category], [4, 'GITHUB_TOKEN'], 'long lines too (#190)');
+    assert.deepEqual([report.findings[0], report.findings[2]], [
       { path: 'deploy.yaml', line: 3, category: 'DB_URI', severity: 'CRITICAL', placeholder: '<DB_URI_1>', maskedPreview: 'post••••••••pp' },
       { path: 'unknown', line: 1, category: 'EMAIL', severity: 'MEDIUM', placeholder: '<EMAIL_1>', maskedPreview: 'de••••••••io' }
     ]);
@@ -1293,6 +1300,9 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.equal(report.findingsCount, 0);
     assert.ok(report.markdown.includes('## Status: CLEAN ✅'));
     assert.equal(vault.buildSecretAuditReport('not a list').scannedCount, 0);
+    var partial = vault.buildSecretAuditReport([{ path: 'readme.md', content: 'nothing here' }], { notRead: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }).markdown;
+    assert.match(partial, /\*\*Not Read:\*\* 7 \(a, b, c, d, e, \+2 more\)[^]*Status: INCOMPLETE/, 'a scan that left files out is not CLEAN (#190)');
+    assert.doesNotMatch(partial, /CLEAN/);
   });
 
   test('in diff mode only added lines are scanned', async function () {
@@ -1544,12 +1554,14 @@ test('provider tokens with a fixed prefix are redacted in bare, quoted, header a
       token,
       'client = Client("' + token + '")',
       'curl -H "token: ' + token + '" https://x.example/',
-      'https://api.example.com/v1?id=' + token + '&page=2'
+      'https://api.example.com/v1?id=' + token + '&page=2',
+      'Can you check why this token fails? ' + token + '.'
     ].join('\n');
     var vault = Core.createVault();
     var res = vault.sanitize(text);
     assert.equal(res.sanitizedText.indexOf(token), -1, name + ' leaked: ' + res.sanitizedText);
-    assert.equal(res.totalRedactions, 4, name);
+    assert.equal(res.totalRedactions, 5, name);
+    assert.equal(res.placeholdersUsed.length, 1, name + ' is masked whole everywhere');
     assert.equal(vault.restore(res.sanitizedText).restoredText, text, name);
   });
   var telegramUrl = 'https://api.telegram.org/bot' + F.PROVIDER_TOKENS.telegram + '/getMe';
@@ -1624,9 +1636,9 @@ test('passwords written in prose are redacted and restored; prose and code witho
   ].join('\n');
   assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
   ['password is '.repeat(60000), 'use password '.repeat(50000) + 'x'.repeat(300000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1651,6 +1663,36 @@ test('Redis server, config, sentinel and ACL passwords are redacted and restored
     'user default on nopass ~* +@all', 'user input > output', 'ACL SETUSER bob on nopass'
   ].join('\n');
   assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
+});
+
+test('a masked token after "user <word>" is not read as a Redis ACL password (#196)', function () {
+  var token = 'gh' + 'p_' + 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF3hJ6';
+  ['user token ', 'user deploy: ', 'user token: ', 'user token on ', 'ACL SETUSER bob on '].forEach(function (lead) {
+    var vault = Core.createVault();
+    var masked = vault.sanitize(lead + token).sanitizedText;
+    assert.equal(masked, lead + '<GITHUB_TOKEN_1>');
+    assert.equal(vault.restore(masked).restoredText, lead + token);
+  });
+  var pair = 'user alice >Summer2026!Acl ' + token + ':*';
+  assert.equal(Core.createVault().sanitize(pair).sanitizedText, 'user alice ><CLI_PASSWORD_1> <GITHUB_TOKEN_1>:*');
+  var prose = 'user guide <https://example.com/docs>\nuser list <id>';
+  assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
+  assert.equal(Core.createVault().sanitize('user Jane <jane.fake@example.com>').sanitizedText, 'user Jane <<EMAIL_1>>');
+});
+
+test('a Redis ACL password is masked whole, with or without ACL words, also when it holds < or > (#196)', function () {
+  [
+    'user alice >%P', 'user alice <%P', 'user alice on >%P', 'user alice off <%P', 'user alice >%P nopass', 'user alice resetpass >%P',
+    'user alice >%P ~cached:*', 'user alice >%P +get', 'user alice >%P -@all', 'user alice >%P &news.*', 'ACL SETUSER alice >%P'
+  ].forEach(function (line) {
+    ['Summer2026!Acl', 'Sum<mer>2026', 'Sum>mer2026'].forEach(function (password) {
+      var vault = Core.createVault();
+      var masked = vault.sanitize(line.replace('%P', password)).sanitizedText;
+      assert.equal(masked, line.replace('%P', '<CLI_PASSWORD_1>'));
+      assert.equal(vault.restore(masked).restoredText, line.replace('%P', password));
+    });
+  });
+  assert.equal(Core.createVault().sanitize('user alice <Sum2026> on').sanitizedText, 'user alice <<CLI_PASSWORD_1> on');
 });
 
 test('secret constants given as call arguments, compound assignments and Dockerfile ENV are redacted (#154)', function () {
@@ -1699,9 +1741,9 @@ test('SQL statements that set a password are redacted and restored; hashes, NULL
   ].join('\n');
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['CREATE USER a '.repeat(30000), 'IDENTIFIED BY '.repeat(30000), 'SET PASSWORD FOR '.repeat(30000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1754,9 +1796,9 @@ test('PowerShell and Windows command-line passwords are redacted and restored; v
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['ConvertTo-SecureString '.repeat(30000), 'cmdkey '.repeat(30000), 'psexec '.repeat(30000), 'rabbitmqctl add_user '.repeat(30000),
     ' -Password'.repeat(30000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1803,9 +1845,9 @@ test('secret-named keys with no = or : before a quoted value, Make ?= / := / += 
   ].join('\n');
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['storePassword '.repeat(30000), 'a'.repeat(200000), 'x.'.repeat(100000), ':password, '.repeat(30000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1834,9 +1876,9 @@ test('secrets behind a quoted, symbol or subscript key are redacted and restored
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['["password"]='.repeat(25000), "'password' => ".repeat(20000), '['.repeat(300000), '{ '.repeat(150000), ':password'.repeat(30000), '["' + 'password'.repeat(30000),
     `'password' => "`.repeat(20000), `["password"] = '\\`.repeat(20000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, text.slice(0, 20) + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1866,9 +1908,9 @@ test('secrets in typed declarations and prefixed, quote-holding or escaped strin
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['password: string '.repeat(20000), 'password: a[b]'.repeat(20000), 'password = "'.repeat(25000), `password = "\\`.repeat(25000),
     '\\'.repeat(300000), '\\"password'.repeat(30000), '\\"password\\": \\"'.repeat(20000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, text.slice(0, 20) + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1902,9 +1944,9 @@ test('secrets given as a fallback, a default or after other operators are redact
   });
   ['process.env.API_KEY || ', 'password = a || ', '${DB_PASSWORD:-', 'password => ', '"password" to ', 'password <- ', 'password = (', 'password: a.b(', 'password: ${A:-',
     '${', 'password: str = SecretStr("'].forEach(function (word) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(word.repeat(Math.floor(300000 / word.length)));
-    assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, word + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1912,17 +1954,17 @@ test('300 KB of padding, or a dotted run of secret words before an operator, san
   var padding = ' '.repeat(300000);
   [padding + 'x', '\t'.repeat(300000) + 'x', 'password' + padding, 'password:' + padding, 'Authorization: ' + padding + 'x', 'password is' + padding + 'x',
     'pwd.'.repeat(75000) + ': x', 'pwd-'.repeat(75000) + '=x', 'password_'.repeat(33000) + ': "'].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
-    assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 16)) + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, JSON.stringify(text.slice(0, 16)) + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1932,9 +1974,9 @@ test('long runs of address, URL and key characters sanitize in linear time (#52)
   var svg = '<svg xmlns="http://www.w3.org/2000/svg"><path fill="#123" d="' + path + '"/></svg>';
   var unchanged = ['.i{background:url("data:image/svg+xml,' + encodeURIComponent(svg) + '")}', 'x.'.repeat(150000), 'pwd.'.repeat(75000), '//h/:_auth/'.repeat(27000)];
   unchanged.concat('https://u:pw1234@h"'.repeat(16000)).forEach(function (text, index) {
-    var started = Date.now();
+    var started = cpuMs();
     var result = Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'input ' + index + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'input ' + index + ' took ' + Math.round(cpuMs() - started) + ' ms');
     if (index < unchanged.length) assert.equal(result.sanitizedText, text);
     else assert.equal(result.countsByCategory.URL_PASSWORD, 16000);
   });
@@ -1947,7 +1989,11 @@ test('look-alikes of provider tokens stay untouched (#18)', function () {
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
     'from huggingface_hub import hf_hub_download; key-value store; glpat-short; r8_tiny',
     'TASK' + '0123456789abcdef0123456789abcdef',
-    'time 12:34:56, port 8080:AAA, Mr.Smith.Jones'
+    'time 12:34:56, port 8080:AAA, Mr.Smith.Jones',
+    // the short prefixes of #184 inside ordinary names
+    're_compile_pattern, re_validate_every_registered_component, fc-list, fc-cache-refresh-all-the-fonts-of-this-user, pul-request, sk_buff_head_init',
+    'sk.eyJ, EAAA, EAACH, ops_dashboard, hvs.listen, ya29.short, 1//0, 1//08, glc_context_create_with_shared_resource_handle, patch1234567890.abc',
+    'nvapi-get-physical-gpu-from-display-handle-by-name-index, tvly-search-results-with-raw-content-only, 1/2/3:45, q=8Q~short, rubygems_version_requirement'
   ].join('\n');
   var res = Core.createVault().sanitize(text, { redactEmails: false });
   assert.equal(res.sanitizedText, text);
@@ -2180,11 +2226,12 @@ test.describe('leaks by shape of the name or value', function () {
   });
 
   test('a line-by-line scan adds a value named on another line to what the line shows itself (#171)', function () {
-    var lines = ['- name: DB_PASSWORD', '  value: ' + P + ' # ' + F.EMAIL, 'x'.repeat(4001)];
+    var lines = ['- name: DB_PASSWORD', '  value: ' + P + ' # ' + F.EMAIL, 'x'.repeat(4001) + ' ' + F.EMAIL, ''];
     var vault = Core.createVault();
     var blocks = vault.findKeyBlocks(lines);
     assert.deepEqual(vault.scanLine(lines[1], 1, blocks, {}), { totalRedactions: 2, placeholdersUsed: ['<EMAIL_1>', '<ENV_SECRET_1>'] });
-    assert.equal(vault.scanLine(lines[2], 2, blocks, {}), null);
+    assert.deepEqual(vault.scanLine(lines[2], 2, blocks, {}).placeholdersUsed, ['<EMAIL_1>'], 'a line of any length (#190)');
+    assert.equal(vault.scanLine(lines[3], 3, blocks, {}), null);
   });
 
   test('an unquoted value keeps its #, commas, quotes and brackets (#172)', function () {
@@ -2240,15 +2287,280 @@ test.describe('leaks by shape of the name or value', function () {
       .map(function (value) { return 'password: "' + value + '"'; }).concat(['DB_PASSWORD=$(cat /run/secret)', 'mysql -p"$DB_PASS" app', 'curl -u "$USER:$PASS" https://x.example']));
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174)', function () {
-    ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,']
+  test('a value whose secret name is a column header (#181)', function () {
+    masks(withP([
+      'id,username,password\n1,svc,%P\n2,bob,\n', 'username,password\r\nsvc,%P\r\n', '"id","user name","Password"\n"1","svc","%P"\n', 'id;user;password\n1;svc;%P',
+      'id\tuser\tpassword\n1\tsvc\t%P\n', 'id,note,password\n1,"a, b ""q""\nc",%P\n', ',username,password\n0,svc,%P\n', 'id, username, password\n1, svc, %P\n',
+      'username, password\nsvc, %P\n', 'userName,apiKey\nsvc,%P\n', '用户名,密码\nsvc,%P\n', 'id,password\n<ID_1>\n1,%P\n',
+      ' id | username |  password  \n----+----------+------------\n  1 | svc      | %P\n(1 row)\n', '  password  \n------------\n %P\n(1 row)\n',
+      '+----+------------+\n| id | password   |\n+----+------------+\n|  1 | %P |\n+----+------------+\n', '+------------+\n| password   |\n+------------+\n| %P |\n+------------+\n',
+      '┌────┬──────────┐\n│ id │ password │\n├────┼──────────┤\n│ 1  │ %P │\n└────┴──────────┘', 'id|username|password\n1|svc|%P\n',
+      '| User | Password |\n|---|---|\n| svc | `%P` |\n', '-[ RECORD 1 ]-------\nid       | 1\npassword | %P\n',
+      "[('id', 'username', 'password'), (1, 'svc', '%P'), (2, 'x', None)]", "('id', 'password')\n(datetime.date(2026, 1, 2), '%P')", '[["id","password"],["a","%P"]]',
+      '     1\tid,password\n     2\t1,%P\n', '+id,password\n+1,%P\n', 'Output: id,password\n1,%P\n'
+    ]));
+    masks([['id,password\n1,letmein\n', 'letmein'], [' id | password \n----+----------\n  1 | correct horse battery\n', 'correct horse battery'],
+      ['+----+------------+\n| id | password   |\n+----+------------+\n|  1 | Tarn|7vex  |\n+----+------------+\n', 'Tarn|7vex']]);
+    masks(withP(['    Key Content            : %P\n', '    关键内容            : %P\r\n', '    Schlüsselinhalt            : %P\n']));
+    masks([['    Key Content            : correct horse battery', 'correct horse battery']]);
+  });
+
+  test('a table without a secret column, code and prose stay as they are (#181)', function () {
+    keeps([
+      'id,username,city\n1,svc,Tarn7vexol\n', 'Enter your password, then look at this:\nid,username,city\n1,svc,Tarn7vexol\n', 'id,password\n1,NULL\n2,\n3,(null)\n4,[NULL]\n5,********',
+      '+----+----------+\n| id | password |\n+----+----------+\n|  1 | NULL     |\n+----+----------+\n(1 row)\n', '  password  \n------------\n \n(1 row)\n',
+      'user,password_last_changed,password_enabled\nsvc,2026-01-02T00:00:00,not_supported1', 'token,count\nhelloworld,5', 'SELECT id,username,password\nFROM users,accounts,orders2',
+      'id,password\n\nTarn7vexol,x1,y2\n', 'id,"pass\nword",password\nabcd1234,Tarn7vexol\n', 'token,count\nhelloworld again,5\n1234-5678,6\n', '| Secret | Description |\n|---|---|\n| `NPM_TOKEN` | to publish1 |\n| deploy key | must be 8 long |', 'password | user\nTarn7vexol | svc',
+      'function f(\n  username, password,\n  email1, address2,\n)', 'login(user, password)\nlogin(a1, b2password)', '"password","x"; "a"\n"Tarn7vexol","y"; "b"',
+      'fields = [("user", "password"), ("email", "api_token")]', "[['Provider.c1.refreshToken', 'r'], ['Provider.c1.idToken1', 'i']]", "('a', 'password'\n('b', 'Tarn7vexol')", '["password" "b"]',
+      'Password\n--------\nYour passwd1 rule\n', 'Key Content: the intro to x1', '    Key Content            : <ENV_SECRET_1>',
+      '"' + new Array(302).join('password","') + '"', '["' + new Array(302).join('password","') + 'b"]'
+    ]);
+  });
+
+  test('passwords in database dumps, name and value rows and columns aligned with blanks (#182)', function () {
+    masks(withP([
+      "INSERT INTO users (id, username, password) VALUES (1, 'svc', '%P');", "insert into public.users(id,password)\nvalues\n(1,'it''s'),\n(NOW(),'%P'::text)",
+      "INSERT IGNORE INTO `users` (`password`, `n`) VALUES (NULL, 1.5), ('%P', 2)", 'COPY public.users (id, password) FROM stdin;\n1\t\\N\n2\t%P\n\\.\n\nTarn7vexol\tx1y2z3w4\n',
+      '| Setting | Value |\n|---|---|\n| admin_password | %P |\n', '| `DB_PASSWORD` | `%P` |', '│ password │ %P │',
+      'NAME   PASSWORD            AGE\nsvc    %P   3d\n', '   id username           password\n0   1      svc  %P\n', 'USER  PASSWORD\nsvc   %P\n'
+    ]));
+    keeps([
+      "INSERT INTO users (id, name) VALUES (1, 'Tarn7vexol');", 'INSERT INTO users (id, password) VALUES (?, ?)', "INSERT INTO users (id, password) VALUES ($1, crypt($2, gen_salt('bf')))",
+      "INSERT INTO users (id, password) VALUES (1, 'Tarn7vexol", 'COPY users (id, name) FROM stdin;\n1\tTarn7vexol\n\\.', 'COPY users (id, password) FROM stdin;\n1\n',
+      "| password | The user's password, 8 long |", '| password | required |', '| user | Tarn7vexol |', 'type U struct {\n  Password    string\n  Address2    string\n}',
+      'user    password\n\nTarn7vexol x1y2z3w4', 'user    password\nTarn7vexol x1', 'user    password   age\nsvc     required   3d',
+      'id   note         password\n1    build4217\n', 'user    password   age\nbuild4217xyzabcdefgh  3d\n'
+    ]);
+  });
+
+  test('the output of a command that prints one bare password (#181)', function () {
+    var read = 'security find-generic-password -s app -w';
+    [
+      [read, 'correct horse 9\n', '<ENV_SECRET_1>\n'], ['security find-internet-password -wa me 2>&1', 'letmein\n', '<ENV_SECRET_1>\n'],
+      [read, 'security: SecKeychainSearchCopyNext: The item was not found.\n', null], [read + '; ls -l', 'letmein\ntotal 8\n', '<ENV_SECRET_1>\ntotal 8\n'],
+      ['echo "$(' + read + ')"', 'letmein', '<ENV_SECRET_1>'], ['PW=$(' + read + ')\necho done', 'done\n', null], [read + ' >/dev/null && echo stored', 'stored\n', null],
+      [read + ' | pbcopy; echo copied', 'copied\n', null], ['security find-generic-password -s app', 'letmein\n', null],
+      ['sudo nmcli -s -g 802-11-wireless-security.psk connection show Home', 'letmein\n', '<ENV_SECRET_1>\n'], ['nmcli -g NAME connection', 'Home-net\n', null],
+      [['secret-tool lookup app db'], 'Output: letmein\nExit Code: 0\n<exited with exit code 0>', 'Output: <ENV_SECRET_1>\nExit Code: 0\n<exited with exit code 0>'],
+      ['secret-tool lookup app db', 'password=<ENV_SECRET_1>', null], [undefined, 'letmein', null]
+    ].forEach(function (row) {
+      assert.equal(Core.createVault().sanitize(row[1], { command: row[0] }).sanitizedText, row[2] || row[1], String(row[0]));
+    });
+  });
+
+  test('a password given by position in a call (#185)', function () {
+    masks(withP([
+      'requests.get(url, auth=("svc_user", "%P"))', "session.auth = ('svc_user', '%P')", 'HTTPBasicAuth("svc", "%P")', 'server.login("ops_user", "%P")',
+      'ftp.login(user, r"%P")', 'cx_Oracle.connect("app", "%P", "db/XE")', 'requests.get(\n  url,\n  auth=(\n    "svc_user",\n    "%P",\n  ),\n)',
+      'DriverManager.getConnection(url, "app", "%P");', 'ds.getConnection("app", "%P");', 'new UsernamePasswordAuthenticationToken("app", "%P")',
+      'new PasswordAuthentication("app", "%P".toCharArray())', 'new NetworkCredential("app", @"%P", "CORP")',
+      'new mysqli("db.internal", "app", "%P", "shop");', "new PDO('mysql:host=db;dbname=shop', 'app', '%P');", "'auth' => ['app', '%P'],",
+      'req.SetBasicAuth("app", "%P")', 'smtp.PlainAuth("", "app", "%P", host)', 'client.get(u).basic_auth("app", Some("%P"))',
+      'sql.Open("mysql", "app:%P@tcp(db:3306)/shop")', 'DSN=app:%P@unix(/run/mysqld.sock)/shop',
+      'new Sequelize("shop", "app", "%P", { dialect: "mysql" })', 'login("o\\"ps", "%P")', 'redis.auth("%P")',
+      "await page.fill('#password', '%P');", "page.locator('#password').fill('%P')", "page.getByLabel('Password').first().fill('%P')",
+      "cy.get('#user').type('ops'); cy.get('#password').clear().type('%P{enter}')", "cy.get('#password')\n  .type('%P')",
+      'driver.find_element(By.ID, "password").send_keys("%P")', 'driver.findElement(By.id("password")).sendKeys("%P");', 'passwordInput.sendKeys("%P")',
+      'user.type(screen.getByLabelText("Password"), "%P")'
+    ]));
+    keeps([
+      'login("user", password)', 'login("user", os.environ["PW"])', 't("title", "Sign in to continue")', 'login()', 'login("user", "wrong user or password")',
+      'login("user", "/home/ops2")', 'login("user", f"{prefix2}")', 'HTTPBasicAuth("app", f"{user}:{pw}")', 'new PDO($dsn, "app", "$DB_PASS")', 'new PDO($dsn, "app", "changeme")',
+      'HTTPBasicAuth("app", "<ENV_SECRET_7>")', 'HTTPBasicAuth("app", "%DB_PASS%")', 'auth: ["repo:read", "repo:status2"]', 'auth = ("one-value-1")', 'oauth = ("client-1", "secret-name-1")',
+      'fmt.Sprintf("%s:%s@tcp(%s)/shop", u, p, h)', '"app:$DB_PASS@tcp(db)/shop"', 'root:@tcp(db)/shop', 'listen@tcp(db)',
+      "page.fill('#email', 'ops-team-1')", "cy.get('#name').type('ops-team-1')", "type('ops-team-1')", "cy.get('#password').type('{selectall}')",
+      "page.getByLabel('Password').fill('required|min:8')", 'Fix the login (`ticket-161`) first', 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
+    ]);
+  });
+
+  test('a login written as a pair of user name and password (#186)', function () {
+    masks(withP([
+      'Staging login: admin / %P', 'creds: admin:%P', 'The credentials are admin / %P', 'user/pass: admin/%P', 'username/password: administrator / %P', 'Username and password: ops, %P',
+      'Credentials for staging: ops_user / %P.', '**Login:** `ops` / `%P`', '"creds": "ops:%P"', 'Login details:\n  ops / %P\n', 'log in to it: login with ops / %P', 'login: ops | %P', 'login: alice, %P',
+      '账号密码：admin / %P', '账号/密码：administrator / %P', '用户名密码 ops123 / %P', '登录信息 admin/%P', '测试账号：ops:%P', '帳號密碼：admin，%P', '账号密码是 ops2024 %P。', '账号密码：admin123/%P'
+    ]).concat([['login: admin/admin2024', 'admin2024'], ['creds: ops:summer-24', 'summer-24'], ['登录 root/qwe123', 'qwe123'], ['login: alice/Ab1#efgh', 'Ab1#efgh']]));
+    var mail = Core.createVault().sanitize('login: ops@example-corp.io / ' + P);
+    assert.equal(mail.sanitizedText, 'login: <EMAIL_1> / <ENV_SECRET_1>');
+    keeps([
+      'login: yes / no', 'credentials: read/write', 'login: /auth/callback', 'login: auth/oauth2', 'login: POST /api/v1/login', 'login: https://example.com/a1B2c3d4', 'login: 10:20:30pm',
+      'credentials: arn:aws:iam::role/Ops-1', 'credentials:\n  username: ops-team-1', 'login: user / $DB_PASS', 'login: admin / <password>', 'login: works, see step-2 below',
+      'login: ok then step-24 follows', 'login: ok step-24', 'user/pass: see wiki-page-2', 'creds: a/b2/c3/d4.json', '登录 ios/android', '账号信息：见 wiki/page-2', 'login: page:login_v2'
+    ]);
+  });
+
+  test('session cookies in headers, curl, HAR and cookie files (#187)', function () {
+    var hex = '0f1e2d3c4b5a69788796a5b4c3d2e1f0';
+    var cookies = {
+      'connect.sid': 's%3AT3stOnlyAbCdEfGhIjKlMnOpQrStUv12.Zz9yXwVuTsRqPoNmLkJiHgFeDcBa%2B87654321%2Fq', 'wordpress_logged_in_0a1b': 'ops%7C1798761600%7CT3stOnlyAbCd%7C' + hex,
+      JSESSIONID: hex.toUpperCase(), sid: hex, '.AspNetCore.Identity.Application': 'CfDJ8T3stOnly-AbCdEfGhIjKl_MnOpQrStUv', _session_id: hex, 'ASP.NET_SessionId': 'q1w2e3r4t5y6u7i8o9p0asdf',
+      PHPSESSID: 'k3v9q8r7s6t5u4v3w2x1y0z9ab', '__Secure-1PSIDTS': 'sidts-T3stOnlyAbCdEf/GhIj', remember_token: '42|T3stOnlyAbCdEf', auth: 'letmein42', d: 'xoxd-T3stOnly%2BAbCd'
+    };
+    Object.keys(cookies).forEach(function (name) {
+      var value = cookies[name];
+      var pair = name + '=' + value;
+      masks([
+        'GET / HTTP/1.1\nCookie: ' + pair, 'cookie: theme=dark; ' + pair + '; lang=en', 'Set-Cookie: ' + pair + '; Path=/; Expires=Wed, 30 Dec 2026 10:00:00 GMT; HttpOnly; SameSite=Lax',
+        "curl https://example.com -b 'theme=dark; " + pair + "'", 'curl --cookie ' + pair + ' https://example.com', "-H 'cookie: _ga=GA1.1.1234567890.1700000000; " + pair + "' \\",
+        'headers = {"Cookie": "' + pair + '"}', '"headers":[{"name":"Cookie","value":"theme=dark; ' + pair + '"}]', '"cookies":[{"name":"' + name + '","value":"' + value + '","path":"/"}]',
+        '[\n{\n "httpOnly": true,\n "name": "' + name + '",\n "path": "/",\n "session": true,\n "value": "' + value + '"\n}\n]', 'cookies = {\n  "theme": "dark-mode-2",\n  "' + name + '": "' + value + '",\n}',
+        'cookie\ntheme=dark; ' + pair, 'document.cookie = "' + pair + '"', "cookies().set('" + name + "', '" + value + "')", '.example.com\tTRUE\t/\tFALSE\t1798761600\t' + name + '\t' + value
+      ].map(function (text) { return [text, value]; }));
+    });
+    masks([['Cookie: sid=abcdefghijklmnop', 'abcdefghijklmnop']]);
+    var two = Core.createVault().sanitize('Cookie: sid=' + hex + '; theme=dark; auth_token=T3stOnly-42-AbCd');
+    assert.equal(two.sanitizedText, 'Cookie: sid=<ENV_SECRET_1>; theme=dark; auth_token=<ENV_SECRET_2>');
+    keeps([
+      'Cookie: theme=dark; lang=en; _ga=GA1.1.1234567890.1700000000', 'Cookie: auth=disabled; a=b', 'Set-Cookie: sid=deleted; Path=/; Max-Age=0', 'Cookie: session=<your-session-id>', 'Cookie: sid=${SESSION_ID_1}; a=b',
+      'cookie: session=/account/home2', 'cookie = token=getToken2()', 'Cookie: author=ops-team-12', 'Cookie: sid=your-session-id-1', 'Cookie: last_auth=2026-12-30T10:00:00Z', 'Set-Cookie: sid=...',
+      '"cookies":[{"name":"theme","value":"dark-mode-2"}]', "cookies.set('theme', 'dark-mode-2')", 'the cookie: a session cookie', 'tail -b 100 app.log'
+    ]);
+  });
+
+  test('router, account-file and server passwords (#188)', function () {
+    masks(withP([
+      'enable password %P', 'enable secret 0 %P', 'sw1(config)#enable secret level 15 5 %P', 'enable password 7 %P', 'username admin privilege 15 secret %P', 'username admin password 7 %P',
+      'username ops password %P encrypted privilege 15', 'snmp-server community %P RO', 'snmp-server host 203.0.113.9 version 2c %P', 'rocommunity %P 203.0.113.0/24',
+      'crypto isakmp key %P address 203.0.113.9', 'radius-server host 203.0.113.9 key %P', 'tacacs-server key 7 %P', ' neighbor 203.0.113.2 password %P', ' ip ospf message-digest-key 1 md5 %P',
+      '  key-string %P', ' pre-shared-key ascii-text "%P";', ' wpa-psk ascii 0 %P', 'line vty 0 4\n password %P\n login', ' key 7 %P', 'local-user admin password irreversible-cipher %P',
+      'snmp-server user ops grp v3 auth sha %P', 'encrypted-password "%P";', 'ops * %P *', 'ops pptpd "%P" 203.0.113.7',
+      'echo "deploy:%P" | chpasswd', "echo 'deploy:%P' | sudo chpasswd", 'chpasswd <<< "deploy:%P"', 'echo %P | passwd --stdin deploy',
+      'sqlplus app/%P@//db.example.com:1521/XE', 'sqlplus -S app/%P@XE @run.sql', 'sqlplus app/%P', 'expdp app/%P@XE directory=d dumpfile=a.dmp', 'impdp userid=app/%P@XE', 'rman target sys/%P@XE',
+      '------b\r\nContent-Disposition: form-data; name="password"\r\n\r\n%P\r\n------b--', 'form-data; name="api_key"\nContent-Type: text/plain\n\n%P\n',
+      '--data-raw $\'form-data; name="password"\\r\\n\\r\\n%P\\r\\n--b\''
+    ]));
+    var b64 = 'VDNzdE9ubHktNDI=';
+    masks(['S: 334 UGFzc3dvcmQ6\nC: ' + b64, "reply: b'334 UGFzc3dvcmQ6\\r\\n'\nreply: retcode (334); Msg: b'UGFzc3dvcmQ6'\nsend: '" + b64 + "\\r\\n'", '334 UGFzc3dvcmQ6\r\n' + b64 + '\r\n235 OK', 'AUTH PLAIN ' + b64]
+      .map(function (text) { return [text, b64]; }));
+    var A = 'T3stOnlyAbCdEfGhIjKlMnOpQrStUvWxYz0123456789./abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVW';
+    function hash(parts) { return '$' + parts.join('$'); }
+    var hashes = [
+      hash(['6', 'saltsalt', A.slice(0, 86)]), hash(['6', 'rounds=656000', 'saltsalt', A.slice(0, 86)]), hash(['5', 'saltsalt', A.slice(0, 43)]), hash(['y', 'j9T', A.slice(0, 22), A.slice(0, 43)]),
+      hash(['1', 'saltsalt', A.slice(0, 22)]), hash(['apr1', 'saltsalt', A.slice(0, 22)]), hash(['2b', '12', A.slice(0, 53)]), hash(['2y', '10', A.slice(0, 53)]),
+      hash(['argon2id', 'v=19', 'm=65536,t=3,p=4', A.slice(0, 22), A.slice(0, 43)]), hash(['9', A.slice(0, 14), A.slice(0, 43)]), hash(['P', 'B' + A.slice(0, 30)]),
+      'pbkdf2_sha256$600000$saltsalt$' + A.slice(0, 43) + '='
+    ];
+    hashes.forEach(function (value) {
+      masks(['deploy:' + value + ':19700:0:99999:7:::', 'deploy:' + value, 'the hash is ' + value + ' here', '"' + value + '"', 'enable secret 9 ' + value].map(function (text) { return [text, value]; }));
+      [value.replace(/\$/g, '\\$'), value.replace(/\$/g, '$$$$')].forEach(function (escaped) { masks([['- "traefik.users=ops:' + escaped + '"', escaped]]); });
+    });
+    masks([['secret "$9$T3stOnly-AbCd"; ## SECRET-DATA', '$9$T3stOnly-AbCd']]);
+    var user = Core.createVault().sanitize('snmp-server user ops grp v3 auth sha T3stOnly-Auth1 priv aes 128 T3stOnly-Priv1');
+    assert.equal(user.sanitizedText, 'snmp-server user ops grp v3 auth sha <CLI_PASSWORD_1> priv aes 128 <CLI_PASSWORD_2>');
+    keeps([
+      'no snmp-server community', 'snmp-server community public RO', 'username admin privilege 15', 'username and password required', 'enable password authentication', 'enable password login2 for all users',
+      'sqlplus /nolog', 'sqlplus / as sysdba', 'sqlplus @scripts/run-2', 'sqlplus app/$DB_PASS@XE', 'enable secret $PASS', '  password varchar(255)', '  password String?', 'echo "deploy:$PW" | chpasswd',
+      '0 * 1-5/2x * *', 'form-data; name="title"\n\nRelease-42', 'form-data; name="password"\n\n$PASSWORD', 'AUTH PLAIN authentication', '334 VXNlcm5hbWU6\nb3BzLXVzZXI=', '$1$short$abc', '$2b$10$abcdefghijklmnopqrstuv'
+    ]);
+  });
+
+  test('a line that a tool numbered or prefixed with its file hides what the bare line hides (#191)', function () {
+    var prefixes = [
+      '.env:', '.env:3:', './config/app.env:12:', '/srv/app/.env:', 'config/app.env:12:5:', 'C:\\app\\.env:3:', 'Dockerfile:7:', 'Dockerfile:', 'HEAD~1:config/.env:3:', 'main:.env:', 'My Notes/app.env:3:',
+      '.env-3-', './config/app-2.env-12-', 'Makefile-4-', '3:', '12: ', '3-', '     3\t', '     3→', '  3 | ', '   3 │ ', '3. ', 'web-1  | ', 'shop_db_1 | ', '[pod/web-7d9/app] ', '[INFO] '
+    ];
+    var lines = [
+      'DB_PASSWORD=%P', 'export API_KEY="%P"', 'password: ab#%P', 'DB_PASSWORD=ab#{%P,x', 'ENV DB_PASSWORD=%P', '  "password": "%P",', 'enable secret 5 %P', 'dbPass=%P', '密码：%P'
+    ];
+    prefixes.forEach(function (prefix) {
+      lines.forEach(function (line) {
+        var text = line.replace('%P', P);
+        var vault = Core.createVault();
+        vault.sanitize(text);
+        var secret = Object.keys(vault.tokenToSecret).map(function (token) { return vault.tokenToSecret[token]; });
+        assert.equal(secret.length, 1, text);
+        masks([[prefix + text, secret[0]]]);
+      });
+    });
+    masks(withP([
+      '.pgpass:1:db.example.com:5432:shop:app:%P', '.npmrc:2:_password=%P',
+      'app.yml:3:- name: DB_PASSWORD\napp.yml:4:  value: %P', '     3\t- name: DB_PASSWORD\n     4\t  value: %P', 'app.yml:3:password: |\napp.yml-4-  %P', '3→password: >-\n4→  %P\n5→user: app',
+      '<ENV_SECRET_1> is masked\n.env:3:DB_PASSWORD=%P'
+    ]).filter(function (row) { return row[0].indexOf('<ENV') < 0; }));
+    var second = Core.createVault();
+    second.sanitize('.env:2:API_KEY=' + P);
+    assert.equal(second.sanitize('.env:2:API_KEY=<ENV_SECRET_1>\n.env:3:DB_PASSWORD=x1' + P).sanitizedText, '.env:2:API_KEY=<ENV_SECRET_1>\n.env:3:DB_PASSWORD=<ENV_SECRET_2>');
+    keeps([
+      'src/a.ts:9:password: string', 'src/a.ts:9:  password: string;', 'a.py:4:token=get_token()', 'src/a.ts:password: string', 'src/a.ts-9-const token = req.headers.token', '.env:3:DB_PASSWORD=$DB_PASSWORD', '.env.example:3:DB_PASSWORD=changeme',
+      'https://example.com:8080:token', 'eas secret:create', 'docs/a.md:3:The token: see the docs', '12: max_tokens: 4096', '1. password: string', 'web-1  | token count: 12', '12:30:45 token refreshed', 'a.go:3:\tToken string `json:"token"`'
+    ]);
+  });
+
+  test('a password after a bold, HTML or spaced label, and one alone below its label (#192)', function () {
+    masks(withP([
+      '## Staging\n**URL:** https://staging.example.com\n**User:** admin\n**Password:** %P', '**Password**: %P', '**Password: %P**', '- **Password** - %P', '**Password:** `%P`', '**Password: `%P`**', '**Password: "%P"**', '*Password:* %P', '__Password:__ %P',
+      '<b>Password:</b> %P', '<strong>Password</strong>: %P<br>', '<li>Password: %P</li>', '<td>Password</td><td>%P</td>', '<dt>Password</dt>\n<dd>%P</dd>', '**密码：** %P', '**密码**：%P', '**密码是** %P',
+      '***Password:*** %P', '- `password`: `%P`', '**`DB_PASSWORD`:** `%P`', '**Admin password (temporary):** %P', '**Password for staging:** %P', '**Password** is %P', '**Password:** "%P"', '**Password:** %P (change it)', '**Password:** %P, then log in', '**Password:** %P\\\n**User:** a',
+      '**🔑 API Key:** %P', 'API Key: %P', '- Access Key: `%P`', 'The API key is %P', '**Auth token:** %P', '(**Password:** %P)',
+      'Password:\n%P', '**Password:**\n\n%P', '**Password:**\n```text\n%P\n```', '密码：\n%P', '2: **Password:** %P'
+    ]));
+    masks([
+      ['**API Key:** k7mq2vr9tlpz4wn', 'k7mq2vr9tlpz4wn'], ['**Password:** 48151623', '48151623'], ['**密码：** 48151623', '48151623'], ['**Password:** hunter2!', 'hunter2!'], ['**Password: hunter2***', 'hunter2*'],
+      ['**Password:** a<b(c)9*', 'a<b(c)9*'], ['**Password:** a"b\'c9$x', 'a"b\'c9$x'], ['**Password:** Winter(2026)', 'Winter(2026)']
+    ]);
+    keeps([
+      '**Password:** required', '**Token:** see the docs', '**Password:** at least 12 characters', '*password = buf2x3y', '*password = buffer2;', '**Token:** OAuth2.0', '**Access key:** Ctrl+Shift+1', '**Password:** <your-password>',
+      '**API key:** [Get one2](https://x.y/z1)', '**API key:** https://x.y/Keys1', '**Password:** ${DB_PASSWORD}', '**Password:** `DB_PASSWORD`', '**PASS**: Test12Login', '**Max tokens:** 128000', '**Token:** 48151623', 'API key: required',
+      'password:\n  type: string', 'Password:\nstep2 is next', 'Private key: /etc/ssl/key2.pem', '<label>Password: <input></label>', '<p>Token: {token.id2}</p>', '<b>TOKEN</b>=<i>&lt;TOKEN_1&gt;</i>', '**Password:** ab1**', '**Password:** v2-login page', '<td>Web Token</td><td><code>eyJ[A-Za-z0-9]+</code></td>'
+    ]);
+  });
+
+  test('a secret typed into a signing, encryption or cookie call, also in a byte wrapper (#193)', function () {
+    masks(withP([
+      "jwt.sign({ id: user.id }, '%P', { expiresIn: '1h' })", "jwt.verify(token, '%P', cb)", "crypto.createHmac('sha256', '%P')", "app.use(cookieParser('%P'))", 'jwt.encode(payload, "%P", algorithm="HS256")',
+      "jwt.decode(token, '%P', algorithms=['HS256'])", 'hmac.new(b"%P", msg, hashlib.sha256)', "JWT::encode($p, '%P', 'HS256')", 'Keys.hmacShaKeyFor("%P".getBytes())', '.signWith(SignatureAlgorithm.HS256, "%P")',
+      'token.SignedString([]byte("%P"))', 'new SymmetricSecurityKey(Encoding.UTF8.GetBytes("%P"))',
+      "JWT::decode($t, new Key('%P', 'HS256'))", 'JWT.encode payload, "%P", "HS256"', 'jwtVerify(token, new TextEncoder().encode("%P"))', 'new SignJWT(p).sign(new TextEncoder().encode("%P"))', 'hmac.New(sha256.New, []byte("%P"))',
+      'hmac.new("%P".encode("utf-8"), msg)', 'hmac.new(bytes("%P", "utf-8"), msg)', 'Keys.hmacShaKeyFor("%P".getBytes(StandardCharsets.UTF_8))', '.signWith(Keys.hmacShaKeyFor("%P".getBytes()), alg)', "hash_hmac('sha256', $data, '%P')",
+      'OpenSSL::HMAC.hexdigest("SHA256", "%P", data)', "CryptoJS.AES.encrypt(JSON.stringify({ a: 1 }), '%P')", 'Algorithm.HMAC256("%P")', 'new SecretKeySpec("%P".getBytes(), "AES")', "createCipheriv('aes-256-cbc', Buffer.from('%P', 'utf8'), iv)",
+      'jwtSecret := []byte("%P")', "const secret = new TextEncoder().encode('%P')", 'JWT_SECRET = bytes("%P", "utf-8")', 'var secretKey = Encoding.UTF8.GetBytes("%P");', 'var jwtKey = []byte("%P")'
+    ]));
+    // a payload or a callback longer than the other calls may be
+    ["jwt.verify(token, '%P', function (err) {\n%F})", "jwt.sign({\n%F}, '%P')"].forEach(function (text) {
+      var long = text.replace('%F', '  name: user.name,\n'.repeat(text.indexOf('%F') > 20 ? 200 : 40));
+      assert.equal(Core.createVault().sanitize(long.replace('%P', P)).sanitizedText, long.replace('%P', '<ENV_SECRET_1>'));
+    });
+    keeps([
+      'jwt.sign(payload, process.env.JWT_SECRET)', 'jwt.sign(payload, privateKey)', "createHmac('sha256', key)", 'jwt.decode(token)', 'new TextEncoder().encode("Release2026pwX")', "const data = Buffer.from('Release2026pwX')", 'hmac.new(key, msg, hashlib.sha256)',
+      "createHmac('sha256', getKey('hmac-key2'))", '.signWith(key, SignatureAlgorithm.HS256)', 'JWT.encode payload, secret, "HS256"', 'createHmac(algorithm, secret).update("Release2026pwX")', 'secretKey = Buffer.from(process.env.SECRET_KEY2, "base64url")',
+      'new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config["Jwt:Key"]))', 'jwt.sign(payload, `${secret2222}`)', 'jwt.verify(token, Buffer.from('
+    ]);
+  });
+
+  test('a secret inside an object or a YAML block named after it (#194)', function () {
+    masks(withP([
+      '{\n  "db_password": {\n    "sensitive": true,\n    "type": "string",\n    "value": "%P"\n  },\n  "url": {\n    "type": "string",\n    "value": "Release-2026b"\n  }\n}',
+      '{"db_password":{"sensitive":true,"type":"string","value":"%P"},"url":{"value":"Release-2026b"}}', '"adminPassword": {"value": "%P"}', '"adminPassword": {\n  "value": "%P"\n}', '"api_key":\n{\n  "value": "%P"\n}',
+      '"DbPassword": {"Type": "String", "NoEcho": true, "AllowedPattern": "[a-z]{3}", "Default": "%P"}', 'db_password = {\n  type = "string"\n  sensitive = true\n  value = "%P"\n}', '"dbPass": {"value": "%P"}', "apiToken: { type: String, defaultValue: '%P' }",
+      'Parameters:\n  DbPassword:\n    Type: String\n    Default: %P\n  Name:\n    Default: Release-2026b\n', '  DbPassword:\r\n    Type: String\r\n\r\n    Default: "%P"\r\n', 'dbPass:\n  value: %P',
+      'inputs:\n  password:\n    description: x\n    required: true\n    default: %P # test\n  region:\n    default: us-east-1b\n', "password: # the db\n\n  # note\n  default: '%P'"
+    ]));
+    masks([['"password": {"value": "mauve horse battery staple"}', 'mauve horse battery staple']]);
+    keeps([
+      '"password": {"type": "string", "default": ""}', 'password:\n  type: string', 'password:\n  type: string\nother:\n  default: Release-2026b', '"token": {"value": null}', '"token": {"value": "${{ secrets.TOKEN }}"}', 'token:\n  default: ${{ github.token }}',
+      '"password": {"label": {"value": "Release-2026b"}}', 'password:\n  schema:\n    default: Release-2026b', '"password": {"value": "password"}', '"password": {"value": "Enter your password"}', 'password:\n  default: Your password here',
+      '"password": {"type": "string"}, "value": "Release-2026b"', 'password:\n  value: *anchor1x', 'password:\n  value: |\n', 'password:\n  value: !Ref DbPassword1', 'password: { value: form.password1 }', 'password:\n  type: a\rb\n'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191, #192, #193, #194)', function () {
+    ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
+      'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
+      "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
+      'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(',
+      'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/',
+      'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t',
+      'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n',
+      '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:',
+      '**Password:** ', '**password** for a b ', '*', '_', '<b>', '`', 'API Key ', 'API key: a', 'password:\n', 'a password: \n', '密码：\n', '**密码',
+      'jwt.sign(', 'jwt.sign(a,', 'signWith("', 'hmac.new([]byte(', 'secret = []byte(', 'JWT.encode a, ', 'secret:', '[]byte([]byte(', 'password:{', '"password":{"', 'password={value=', 'password={a=b\n', 'password:\n a: b\n', ' password:\n  value: a #\n']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {
-        var started = Date.now();
+        var started = cpuMs();
         Core.createVault().sanitize(text);
         Core.createVault().findKeyBlocks([text]);
-        assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 20)) + ' took ' + (Date.now() - started) + ' ms');
+        assert.ok(cpuMs() - started < 2000, JSON.stringify(text.slice(0, 20)) + ' took ' + Math.round(cpuMs() - started) + ' ms');
       });
   });
 });

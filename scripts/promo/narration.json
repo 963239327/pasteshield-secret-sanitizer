@@ -37,5 +37,26 @@
       "restore": "satisfied",
       "end": "warm, sincere and unhurried, with a smile on the last line"
     }
+  },
+  "captions": {
+    "zh": {
+      "short-9x16": {
+        "hook": ["等等，等等", "别粘贴！", "你的 API 密钥在里面"],
+        "paste": ["好……装上这个扩展再试一次", "一粘贴，你看：密钥变成了占位符", "AI 能看到的只有这些"],
+        "reply": ["那 AI 回复的时候呢？", "你的真实密钥又回来了", "但只显示在你自己的屏幕上"],
+        "end": ["它叫 PasteShield", "免费，支持 Chrome、Edge 和 VS Code"]
+      },
+      "demo-16x9": {
+        "hook": ["你肯定也这么干过", "程序出错了，你复制整个文件，粘贴进 ChatGPT", "结果……API 密钥也跟着发出去了"],
+        "env": ["你看这个文件", "里面有 OpenAI 密钥、GitHub 令牌，还有数据库密码", "往聊天框里一粘贴，这三样就都离开你的电脑了"],
+        "paste": ["那就打开 PasteShield，再来一次", "一粘贴，它们就变成了占位符", "就这么简单", "AI 能看到的只有这些"],
+        "reply": ["然后像平常一样发送", "最妙的是：AI 的回复里，你的真实密钥又回来了", "但只显示在你自己的屏幕上", "复制代码时，真实的值也会一起复制"],
+        "typed": ["要是密钥是手打进去的呢？", "按一次回车，先打码", "再按一次，才发送"],
+        "sites": ["ChatGPT、Claude、Gemini、Copilot、Perplexity 等网站都能用"],
+        "editor": ["对了，如果你常用 VS Code 或 Cursor，也有快捷键", "复制出来的代码，密钥已经打好码了"],
+        "restore": ["拿到答案后，再按一个快捷键，真实的值就换回来了"],
+        "end": ["全部都在你自己的电脑上运行", "不用注册，不上传云端，也没有追踪", "PasteShield 免费，支持 Chrome、Edge 和 VS Code", "下次粘贴之前，先试试它吧"]
+      }
+    }
   }
 }

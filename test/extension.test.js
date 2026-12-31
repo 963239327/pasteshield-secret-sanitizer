@@ -1111,7 +1111,8 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
 
   var root = folder('scan', {
     '.env': 'DB_PASSWORD=' + 'TestOnlyPass!9' + '\n',
-    'big.txt': 'z'.repeat(256 * 1024 + 1),
+    'big.txt': 'z'.repeat(1024 * 1024 + 1),
+    'big.bin': 'z'.repeat(1024 * 1024) + '\u0000',
     'blob.bin': '\u0000'
   });
   var maxSeen = [];
@@ -1120,7 +1121,7 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
     config: { auditMaxFiles: 7 },
     findFiles: function (pattern, exclude, max) {
       maxSeen.push(max);
-      return ['.env', 'big.txt', 'blob.bin', 'gone.txt'].map(function (f) { return uri(path.join(root, f)); });
+      return ['.env', 'big.txt', 'big.bin', 'blob.bin', 'gone.txt', 'n6', 'n7', 'n8'].map(function (f) { return uri(path.join(root, f)); });
     }
   }, { key: KEYS.PRO });
 
@@ -1130,9 +1131,10 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
 
   app.vscode.answers.pick.push(function (items) { return items[1]; });
   await app.vscode.run('pasteshield.scanSecretLeaks');
-  assert.deepEqual(maxSeen, [7]);
+  assert.deepEqual(maxSeen, [8]);
   assert.match(app.vscode.shown.documents[0].content, /\.env/);
-  assert.match(app.vscode.shown.info.pop(), /Scanned 1 target\(s\), found 1 potential/);
+  assert.match(app.vscode.shown.info.pop(), /Scanned 1 target\(s\), found 1 potential.*Not read: 5 \(everything after the first 7 files \(pasteshield\.auditMaxFiles\), big\.txt: over 1 MB, gone\.txt: cannot be read, n6: cannot be read, n7: cannot be read\)\./);
+  assert.match(app.vscode.shown.documents[0].content, /\*\*Not Read:\*\* 5 \(/);
 
   var diff = [
     'diff --git a/.env b/.env',
@@ -1262,10 +1264,10 @@ test('secret leak scan for Free users: a preview with counts and files, the full
   await app.vscode.run('pasteshield.scanSecretLeaks');
   assert.deepEqual(app.vscode.shown.external, []);
 
-  names = ['clean.txt'];
+  names = ['clean.txt', 'gone.txt'];
   app.vscode.answers.pick.push(workspace);
   await app.vscode.run('pasteshield.scanSecretLeaks');
-  assert.match(app.vscode.shown.info.pop(), /No secrets found by the built-in detectors in 1 target\(s\)\. PasteShield Pro also checks/);
+  assert.match(app.vscode.shown.info.pop(), /No secrets found by the built-in detectors in 1 target\(s\)\. PasteShield Pro also checks.*Not read: 1 \(gone\.txt: cannot be read\)/);
 
   app.vscode.answers.pick.push(function (items) { return items[0]; });
   await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {

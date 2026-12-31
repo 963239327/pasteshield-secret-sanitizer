@@ -80,6 +80,23 @@ test.describe('Claude Code events', function () {
     });
   });
 
+  test('grep output and a pasted grep line hide the password (#191)', function () {
+    return withAgentDir(function () {
+      var P = 'Tr0ub4dor-Horse88';
+      var bash = hook.handleHookEvent(claude('PostToolUse', {
+        tool_name: 'Bash', tool_input: { command: 'grep -n DB_ .env' }, tool_response: { stdout: '3:DB_PASSWORD=' + P + '\n4:DB_HOST=db', stderr: '', interrupted: false }
+      }), {}).hookSpecificOutput;
+      assert.equal(bash.updatedToolOutput.stdout, '3:DB_PASSWORD=<ENV_SECRET_1>\n4:DB_HOST=db');
+      var grep = hook.handleHookEvent(claude('PostToolUse', {
+        tool_name: 'Grep', tool_input: { pattern: 'DB_' }, tool_response: { mode: 'content', numFiles: 0, content: 'config/.env:3:DB_PASSWORD=' + P, numLines: 1 }
+      }), {}).hookSpecificOutput;
+      assert.equal(grep.updatedToolOutput.content, 'config/.env:3:DB_PASSWORD=<ENV_SECRET_1>');
+      var prompt = hook.handleHookEvent(claude('UserPromptSubmit', { prompt: 'why does this fail?\n.env:3:DB_PASSWORD=' + P }), {});
+      assert.equal(prompt.decision, 'block');
+      assert.equal(prompt.reason.indexOf(P), -1);
+    });
+  });
+
   test('edits and writes get the real values back; unknown placeholders are named, not invented', function () {
     return withAgentDir(function () {
       readEnvOutput();
@@ -506,6 +523,30 @@ test.describe('OpenAI Codex CLI events (#93)', function () {
     });
     assert.equal(hook.codexEntries('x', { restoreShell: true }).PreToolUse.matcher, 'apply_patch|Bash');
   });
+});
+
+test('a command that prints one bare password is masked for every agent whose hooks see output (#181)', async function () {
+  var input = { command: 'security find-generic-password -s app -w' };
+  await withAgentDir(function () {
+    var run = { stdout: 'letmein\n', stderr: 'keychain unlocked', interrupted: false };
+    var out = hook.handleHookEvent(claude('PostToolUse', { tool_name: 'Bash', tool_input: input, tool_response: run }), {});
+    assert.deepEqual(out.hookSpecificOutput.updatedToolOutput, Object.assign({}, run, { stdout: '<ENV_SECRET_1>\n' }));
+    out = hook.handleHookEvent({ sessionId: 's', toolName: 'bash', toolArgs: JSON.stringify(input), toolResult: { textResultForLlm: 'letmein\n<exited with exit code 0>' } }, { host: 'copilot', event: 'postToolUse' });
+    assert.equal(out.modifiedResult.textResultForLlm, '<ENV_SECRET_1>\n<exited with exit code 0>');
+    out = hook.handleHookEvent({ session_id: 'g', hook_event_name: 'AfterTool', tool_name: 'run_shell_command', tool_input: input, tool_response: { llmContent: 'Output: letmein' } }, { host: 'gemini' });
+    assert.match(JSON.stringify(out), /Output: <ENV_SECRET_1>/);
+    assert.doesNotMatch(JSON.stringify(out), /letmein/);
+    out = hook.handleHookEvent({ session_id: 'c', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: input, tool_response: 'letmein' }, { host: 'codex' });
+    assert.match(JSON.stringify(out), /<ENV_SECRET_1>/);
+    assert.doesNotMatch(JSON.stringify(out), /letmein/);
+  });
+  var hooks = require('../bin/pasteshield-opencode').createHooks(Core, { fs: fs, path: path, agentDir: tmp('opencode-bare'), restoreShell: false });
+  var result = { output: 'letmein' };
+  await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'o', args: input }, result);
+  assert.match(result.output, /^<ENV_SECRET_1>\n/);
+  var part = { type: 'tool', state: { input: input, output: 'letmein' } };
+  await hooks['experimental.chat.messages.transform']({}, { messages: [{ info: { sessionID: 'o' }, parts: [part, { type: 'tool', state: { output: 'ok' } }] }] });
+  assert.equal(part.state.output, '<ENV_SECRET_1>');
 });
 
 test.describe('OpenCode plugin (#94)', function () {

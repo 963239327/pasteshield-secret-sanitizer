@@ -135,7 +135,7 @@ function execGitDiff(cwd) {
   return new Promise(function (resolve) {
     cp.exec(
       'git --no-pager diff HEAD',
-      { cwd: cwd, maxBuffer: 4 * 1024 * 1024 },
+      { cwd: cwd, maxBuffer: 256 * 1024 * 1024 },
       function (err, stdout) {
         if (!err && typeof stdout === 'string') {
           resolve(stdout);
@@ -143,7 +143,7 @@ function execGitDiff(cwd) {
         }
         cp.exec(
           'git --no-pager diff',
-          { cwd: cwd, maxBuffer: 4 * 1024 * 1024 },
+          { cwd: cwd, maxBuffer: 256 * 1024 * 1024 },
           function (_err2, stdout2) {
             resolve(typeof stdout2 === 'string' ? stdout2 : '');
           }
@@ -1008,7 +1008,8 @@ function activate(context) {
 
   // 6. [Pro] Scan Workspace / Git Diff for Secret Leaks
   // Free users get a preview (how many secrets, in which files); the line-by-line report is Pro (experiment #1).
-  async function showScanPreview(targets) {
+  async function showScanPreview(targets, notRead) {
+    var left = notRead.length ? ' Not read: ' + PasteShieldCore.describeNotRead(notRead) + '.' : '';
     var previewVault = PasteShieldCore.createVault();
     var options = getSanitizerOptions(vault);
     var total = 0;
@@ -1023,14 +1024,14 @@ function activate(context) {
     if (total === 0) {
       vscode.window.showInformationMessage(
         'PasteShield: No secrets found by the built-in detectors in ' + targets.length +
-          ' target(s). PasteShield Pro also checks your company domains and custom regex rules.'
+          ' target(s). PasteShield Pro also checks your company domains and custom regex rules.' + left
       );
       return;
     }
     var pick = await vscode.window.showWarningMessage(
       'PasteShield found ' + total + ' potential secret(s) in ' + hits.length + ' of ' + targets.length + ' target(s): ' +
         hits.slice(0, 3).join('; ') + (hits.length > 3 ? '; +' + (hits.length - 3) + ' more' : '') +
-        '. PasteShield Pro opens the full masked report with every file, line and severity.',
+        '. PasteShield Pro opens the full masked report with every file, line and severity.' + left,
       'Full Report — Pro ($9)',
       'Activate License Key'
     );
@@ -1066,6 +1067,7 @@ function activate(context) {
     if (!scanChoice) return;
 
     var targets = [];
+    var notRead = [];
     var rootFs = wsFolder.uri.fsPath;
 
     if (scanChoice.id === 'gitDiff') {
@@ -1080,28 +1082,38 @@ function activate(context) {
       var uris = await vscode.workspace.findFiles(
         '**/*',
         '{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/out/**,**/*.png,**/*.jpg,**/*.jpeg,**/*.gif,**/*.pdf,**/*.zip,**/*.vsix,**/*.woff*}',
-        maxFiles
+        maxFiles + 1
       );
+      if (uris.length > maxFiles) {
+        uris = uris.slice(0, maxFiles);
+        notRead.push('everything after the first ' + maxFiles + ' files (pasteshield.auditMaxFiles)');
+      }
       for (var i = 0; i < uris.length; i++) {
+        var relPath = path.relative(rootFs, uris[i].fsPath);
         try {
           var data = await vscode.workspace.fs.readFile(uris[i]);
-          if (data.byteLength > 256 * 1024) continue;
+          if (data.byteLength > 1024 * 1024) {
+            if (data.indexOf(0) === -1) notRead.push(relPath + ': over 1 MB');
+            continue;
+          }
           var txt = Buffer.from(data).toString('utf8');
           if (isLikelyBinary(txt)) continue;
           targets.push({
-            path: path.relative(rootFs, uris[i].fsPath),
+            path: relPath,
             content: txt
           });
-        } catch (_e) {}
+        } catch (_e) {
+          notRead.push(relPath + ': cannot be read');
+        }
       }
     }
 
     if (!(await ensurePro())) {
-      await showScanPreview(targets);
+      await showScanPreview(targets, notRead);
       return;
     }
 
-    var report = vault.buildSecretAuditReport(targets, getSanitizerOptions(vault));
+    var report = vault.buildSecretAuditReport(targets, Object.assign(getSanitizerOptions(vault), { notRead: notRead }));
     var reportDoc = await vscode.workspace.openTextDocument({
       language: 'markdown',
       content: report.markdown
@@ -1109,7 +1121,7 @@ function activate(context) {
     await vscode.window.showTextDocument(reportDoc, { preview: false });
     vscode.window.showInformationMessage(
       'PasteShield Pro Audit Complete: Scanned ' + report.scannedCount + ' target(s), found ' +
-        report.findingsCount + ' potential secret exposure(s).'
+        report.findingsCount + ' potential secret exposure(s).' + (notRead.length ? ' Not read: ' + PasteShieldCore.describeNotRead(notRead) + '.' : '')
     );
   });
 
