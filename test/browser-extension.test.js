@@ -920,6 +920,18 @@ test('options: shows stored settings and saves each change', async function () {
   await fresh.win.happyDOM.close();
 });
 
+test('options: a custom pattern that is not a valid expression is named until it is corrected (#207)', async function () {
+  var o = await startOptions({ customPatterns: ['TICKET::('] });
+  assert.equal(o.$('patterns-note').textContent, 'Not applied, please correct: 1 (TICKET: Unterminated group).');
+  o.$('customPatterns').value = 'TICKET::T-\\d+';
+  await o.ui.save();
+  assert.equal(o.$('patterns-note').textContent, '');
+  o.$('customPatterns').value = 'STAFF::[';
+  await o.ui.save();
+  assert.match(o.$('patterns-note').textContent, /STAFF/);
+  await o.win.happyDOM.close();
+});
+
 test('options: names to mask past the free ones offer Pro until a checked licence covers them (#129)', async function () {
   await h.withFetch(gumroad.createFakeGumroad().fetch, async function () {
     var o = await startOptions({ namesToMask: ['Acme Corp', 'Jane Doe'] });

@@ -61,10 +61,22 @@ function loadWorkspacePolicy() {
     var policyPath = path.join(wsFolder.uri.fsPath, '.pasteshield.json');
     if (!fs.existsSync(policyPath)) return null;
     var parsed = PasteShieldCore.parsePolicyConfig(fs.readFileSync(policyPath, 'utf8'));
-    return parsed && parsed.valid ? parsed : null;
+    return parsed;
   } catch (_e) {
-    return null;
+    return { valid: false, problems: ['cannot be read'], companyDomains: [], customPatterns: [] };
   }
+}
+
+var lastRulesWarning = '';
+
+/** Warns once per set of broken rules; a corrected and broken again rule warns again. */
+function warnRulesNotApplied(options, isPro) {
+  var broken = PasteShieldCore.rulesNotApplied(options, isPro);
+  var text = broken.length
+    ? 'PasteShield: Rules not applied: ' + PasteShieldCore.describeNotRead(broken) + '. What they should mask is not masked.'
+    : '';
+  if (text && text !== lastRulesWarning) vscode.window.showWarningMessage(text);
+  lastRulesWarning = text;
 }
 
 function getSanitizerOptions(vault) {
@@ -82,7 +94,7 @@ function getSanitizerOptions(vault) {
       }
     }
   }
-  return {
+  var options = {
     redactEmails: policy && typeof policy.redactEmails === 'boolean' ? policy.redactEmails : cfg.get('redactEmails', true),
     redactInternalIps: policy && typeof policy.redactInternalIps === 'boolean' ? policy.redactInternalIps : cfg.get('redactInternalIps', true),
     entropyDetection: policy && typeof policy.entropy === 'boolean' ? policy.entropy : cfg.get('entropyDetection', true),
@@ -90,8 +102,11 @@ function getSanitizerOptions(vault) {
     redactPhones: policy && typeof policy.redactPhones === 'boolean' ? policy.redactPhones : cfg.get('redactPhones', false),
     customPatterns: customPatterns,
     companyDomains: companyDomains,
+    policyProblems: policy ? policy.problems.map(function (problem) { return '.pasteshield.json: ' + problem; }) : [],
     licenseKey: vault.licenseStatus && vault.licenseStatus.valid ? vault.licenseStatus.key : ''
   };
+  warnRulesNotApplied(options, vault.isPro(options.licenseKey));
+  return options;
 }
 
 /** Reads text files for a scan or a pack. Files it leaves out are named in `notRead`; binary files are not. */
@@ -1016,6 +1031,7 @@ function activate(context) {
     var left = leftOut('Not read', notRead);
     var previewVault = PasteShieldCore.createVault();
     var options = getSanitizerOptions(vault);
+    left += leftOut('Rules not applied', options.policyProblems);
     var total = 0;
     var hits = [];
     for (var t = 0; t < targets.length; t++) {

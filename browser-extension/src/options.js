@@ -217,10 +217,17 @@
       });
     }
 
+    /** Names each custom pattern that is not a valid expression: it masks nothing (#207). */
+    function updatePatternsNote(patterns) {
+      var broken = core.rulesNotApplied({ customPatterns: patterns }, true);
+      $('patterns-note').textContent = broken.length ? 'Not applied, please correct: ' + core.describeNotRead(broken) + '.' : '';
+    }
+
     function render(s) {
       for (var i = 0; i < FLAGS.length; i++) $(FLAGS[i]).checked = s[FLAGS[i]];
       $('companyDomains').value = s.companyDomains.join('\n');
       $('customPatterns').value = s.customPatterns.join('\n');
+      updatePatternsNote(s.customPatterns);
       $('namesToMask').value = s.namesToMask.join('\n');
       keyInput.value = s.licenseKey;
     }
@@ -256,6 +263,7 @@
     function save() {
       var out = collect();
       if (out.namesToMask) current.namesToMask = out.namesToMask;
+      if (out.customPatterns) updatePatternsNote(out.customPatterns);
       return ext.storage.local.set(out).then(function () {
         saved.textContent = 'Saved.';
         return updateNamesNote();

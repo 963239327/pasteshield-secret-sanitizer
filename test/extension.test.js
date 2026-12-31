@@ -819,6 +819,26 @@ test('workspace policy: merged into the settings; missing, broken or unreadable 
   }
 });
 
+test('a broken policy or rule is named once, and again after it was corrected (#207)', async function () {
+  var dir = folder('typo-policy', { '.pasteshield.json': '{ nope' });
+  var app = await start({ workspaceFolders: [{ uri: uri(dir) }], editor: fv.createEditor('mail dev@example-corp.io') }, { key: KEYS.PRO });
+  function named() {
+    return app.vscode.shown.warning.filter(function (m) { return m.includes('Rules not applied'); });
+  }
+  async function copyWith(policy) {
+    if (policy) fs.writeFileSync(path.join(dir, '.pasteshield.json'), policy);
+    await app.vscode.run('pasteshield.copySanitizedSelection');
+  }
+  await copyWith();
+  await copyWith();
+  assert.deepEqual(named(), ['PasteShield: Rules not applied: 1 (.pasteshield.json: not valid JSON). What they should mask is not masked.']);
+  await copyWith('{"customPatterns": ["TICKET::("]}');
+  assert.match(named()[1], /1 \(TICKET: Unterminated group\)/);
+  await copyWith('{}');
+  await copyWith('{ nope');
+  assert.equal(named().length, 3);
+});
+
 test('entropy detection (#24): on by default, off with the setting, and the workspace policy wins', async function () {
   var line = require('./helpers/entropy-corpus').SECRETS[4].line;
   var on = await start({ editor: fv.createEditor(line) });

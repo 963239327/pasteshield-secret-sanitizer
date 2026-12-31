@@ -250,6 +250,9 @@ async function handleToolCall(params) {
   var args = (params && params.arguments) || {};
   await ensureMcpLicense(args.licenseKey);
 
+  var broken = PasteShieldCore.rulesNotApplied({ customPatterns: args.customPatterns }, sessionVault.isPro());
+  var brokenNote = broken.length ? { rulesNotApplied: broken } : {};
+
   if (name === 'sanitize_snippet') {
     var res = sessionVault.sanitize(String(args.text || ''), {
       redactEmails: args.redactEmails !== false,
@@ -267,7 +270,7 @@ async function handleToolCall(params) {
       activeVaultPlaceholders: sessionVault.size(),
       categoriesDetected: res.countsByCategory
     };
-    return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
+    return { content: [{ type: 'text', text: JSON.stringify(Object.assign(payload, brokenNote), null, 2) }] };
   }
 
   if (name === 'restore_snippet') {
@@ -325,14 +328,14 @@ async function handleToolCall(params) {
     return {
       content: [{
         type: 'text',
-        text: JSON.stringify({
+        text: JSON.stringify(Object.assign({
           scannedFiles: files.length,
           skipped: walk.skipped,
           notRead: walk.notRead.length > 50 ? walk.notRead.slice(0, 50).concat('+' + (walk.notRead.length - 50) + ' more') : walk.notRead,
           findingsCount: findings.length,
           proActive: auditVault.isPro(),
           findings: findings.slice(0, 100)
-        }, null, 2)
+        }, brokenNote), null, 2)
       }]
     };
   }

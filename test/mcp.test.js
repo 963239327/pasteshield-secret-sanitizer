@@ -484,6 +484,12 @@ test.describe('audit_workspace_secrets', function () {
         ]);
         assert.equal(replies[1].proActive, true, 'the session license carries over to later audits');
         assert.deepEqual(replies[1].findings.map(function (f) { return f.category; }), ['OPENAI_KEY']);
+        assert.equal('rulesNotApplied' in replies[0], false);
+        io.call(3, 'audit_workspace_secrets', { targetPath: path.join(dir, 'app'), customPatterns: ['T::('] });
+        io.call(4, 'sanitize_snippet', { text: 'x', customPatterns: ['T::('] });
+        (await io.replies(4)).slice(2).map(toolPayload).forEach(function (reply) {
+          assert.deepEqual(reply.rulesNotApplied, ['T: Unterminated group'], 'a broken rule is named (#207)');
+        });
       });
     });
   });

@@ -2064,8 +2064,15 @@
     }).join('');
   }
 
-  function compileCustomRules(options) {
+  /** The engine's own reason ("Unterminated group"), without the expression it repeats. */
+  function notApplied(label, error) {
+    return label + ': ' + error.message.split(': ').pop();
+  }
+
+  /** The rules that compile. Each one that does not is named in `broken`, when given. */
+  function compileCustomRules(options, broken) {
     var compiled = [];
+    broken = broken || [];
     var customPatterns = (options && Array.isArray(options.customPatterns)) ? options.customPatterns : [];
     var companyDomains = (options && Array.isArray(options.companyDomains)) ? options.companyDomains : [];
 
@@ -2094,7 +2101,9 @@
           var patStr = strItem.slice(sepIdx + 2);
           try {
             compiled.push({ category: label, regex: new RegExp(patStr, 'g') });
-          } catch (_e2) {}
+          } catch (e2) {
+            broken.push(notApplied(label, e2));
+          }
         } else {
           var cleanDomain = strItem.replace(/^\*\./, '');
           try {
@@ -2105,8 +2114,12 @@
           /* node:coverage ignore next */ // an escaped literal always compiles, so this catch never runs
           } catch (_e3) {}
         }
-      } else if (typeof item === 'object' && item.pattern) {
+      } else {
         var catName = sanitizeCategoryName(item.name || item.category || 'CUSTOM_RULE', 'CUSTOM_RULE');
+        if (!item.pattern) {
+          broken.push(catName + ': no pattern');
+          continue;
+        }
         var rawFlags = String(item.flags || 'g').replace(/[^gimsuy]/g, '');
         if (rawFlags.indexOf('g') === -1) rawFlags += 'g';
         try {
@@ -2114,10 +2127,22 @@
             category: catName,
             regex: new RegExp(String(item.pattern), rawFlags)
           });
-        } catch (_e4) {}
+        } catch (e4) {
+          broken.push(notApplied(catName, e4));
+        }
       }
     }
     return compiled;
+  }
+
+  /**
+   * What the user asked for and PasteShield cannot use: problems in the policy file (`options.policyProblems`) and,
+   * with Pro, custom rules that do not compile. Every surface shows these, so a typo never turns a rule off in silence.
+   */
+  function rulesNotApplied(options, isPro) {
+    var broken = Array.isArray(options.policyProblems) ? options.policyProblems.slice() : [];
+    if (isPro) compileCustomRules(options, broken);
+    return broken;
   }
 
   /**
@@ -2805,6 +2830,7 @@
 
     var items = Array.isArray(targets) ? targets : [];
     var notRead = Array.isArray(options.notRead) ? options.notRead : [];
+    var broken = rulesNotApplied(options, true);
     var findings = [];
     // Use an isolated scratch vault so line-by-line scanning still assigns clean deterministic tokens
     // while also syncing into this session vault if desired.
@@ -2859,7 +2885,13 @@
     ];
     if (notRead.length) reportLines.splice(-1, 0, '- **Not Read:** ' + describeNotRead(notRead));
 
-    if (findings.length === 0 && notRead.length) {
+    if (broken.length) reportLines.splice(-1, 0, '- **Rules Not Applied:** ' + describeNotRead(broken));
+
+    if (findings.length === 0 && broken.length) {
+      reportLines.push('## Status: INCOMPLETE ⚠️');
+      reportLines.push('');
+      reportLines.push('No secrets were detected, but not every rule was applied. Correct the rules named above, then scan again.');
+    } else if (findings.length === 0 && notRead.length) {
       reportLines.push('## Status: INCOMPLETE ⚠️');
       reportLines.push('');
       reportLines.push('No secrets were detected in what was read, but part of the scope was not read. Scan those files by name, or one folder at a time.');
@@ -2891,6 +2923,7 @@
       findingsCount: findings.length,
       findings: findings,
       notRead: notRead,
+      rulesNotApplied: broken,
       markdown: reportLines.join('\n') + '\n'
     };
   };
@@ -2949,13 +2982,13 @@
     var obj = rawPolicy;
     if (typeof rawPolicy === 'string') {
       try {
-        obj = JSON.parse(rawPolicy);
+        obj = JSON.parse(rawPolicy.replace(/^\uFEFF/, '')); // Windows editors start the file with a byte order mark
       } catch (_e) {
-        return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
+        return { valid: false, problems: ['not valid JSON'], companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
       }
     }
     if (!obj || typeof obj !== 'object') {
-      return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
+      return { valid: false, problems: ['not a JSON object'], companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
     }
     var domains = Array.isArray(obj.companyDomains)
       ? obj.companyDomains.map(function (d) { return String(d || '').trim(); }).filter(Boolean)
@@ -2963,6 +2996,9 @@
     var patterns = Array.isArray(obj.customPatterns) ? obj.customPatterns.slice() : [];
     return {
       valid: true,
+      problems: ['companyDomains', 'customPatterns'].filter(function (key) {
+        return obj[key] != null && !Array.isArray(obj[key]);
+      }).map(function (key) { return key + ' is not a list'; }),
       teamName: obj.teamName ? String(obj.teamName) : '',
       redactEmails: typeof obj.redactEmails === 'boolean' ? obj.redactEmails : undefined,
       redactInternalIps: typeof obj.redactInternalIps === 'boolean' ? obj.redactInternalIps : undefined,
@@ -3094,6 +3130,7 @@
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
     describeNotRead: describeNotRead,
+    rulesNotApplied: rulesNotApplied,
     parsePolicyConfig: parsePolicyConfig,
     parseUnifiedDiff: parseUnifiedDiff,
     diffToScanTargets: diffToScanTargets,

@@ -259,6 +259,43 @@ test.describe('team policy', function () {
     var o2 = args(['scan', '--policy', path.join(dir, 'broken.json')]);
     assert.equal(cli.applyRepoPolicy(o2), null);
     assert.deepEqual(o2.companyDomains, []);
+    assert.deepEqual(o2.policyProblems, [path.join(dir, 'broken.json') + ': not valid JSON']);
+    var o3 = args(['scan', '--policy', 'missing.json']);
+    assert.equal(cli.applyRepoPolicy(o3), null);
+    assert.deepEqual(o3.policyProblems, ['missing.json: not found']);
+  });
+
+  test('a broken policy or rule never passes as clean, and sanitize and pack say so (#207)', async function () {
+    var dir = h.writeTree(tmp('broken-rules'), { 'note.txt': 'ticket FINOPS-1234' });
+    var note = path.join(dir, 'note.txt');
+    fs.writeFileSync(path.join(dir, '.pasteshield.json'), '{"customPatterns": ["TICKET::FINOPS-1"],}');
+    function run(fn, argv) {
+      return withCwd(dir, function () {
+        return h.captureOutput(function () {
+          var o = args(argv);
+          cli.applyRepoPolicy(o);
+          return fn(o);
+        });
+      });
+    }
+    var free = await run(cli.runScan, ['scan', note]);
+    assert.equal(free.result, 1);
+    assert.match(free.stdout, /Rules not applied: 1 \(\.pasteshield\.json: not valid JSON\)\n/);
+    assert.match(free.stdout, /Status: INCOMPLETE/);
+    var json = await run(cli.runScan, ['scan', note, '--json']);
+    assert.deepEqual(JSON.parse(json.stdout).rulesNotApplied, ['.pasteshield.json: not valid JSON']);
+    var quiet = await run(cli.runSanitize, ['sanitize', note, '-q']);
+    assert.match(quiet.stderr, /Rules not applied: 1 \(\.pasteshield\.json: not valid JSON\)/);
+
+    fs.writeFileSync(path.join(dir, '.pasteshield.json'), '{"customPatterns": ["TICKET::FINOPS-("]}');
+    await h.withFetch(gumroadFake.createFakeGumroad().fetch, async function () {
+      var pro = await run(cli.runScan, ['scan', note, '--license', KEYS.PRO]);
+      assert.equal(pro.result, 1);
+      assert.match(pro.stdout, /Rules Not Applied:\*\* 1 \(TICKET: Unterminated group\)/);
+      assert.match(pro.stdout, /INCOMPLETE/);
+      var pack = await run(cli.runPack, ['pack', note, '--license', KEYS.PRO]);
+      assert.match(pack.stderr, /Rules not applied: 1 \(TICKET: Unterminated group\)/);
+    });
   });
 
   test('init-policy writes a starter policy once and installs the pre-commit hook in a git checkout', async function () {
@@ -791,12 +828,13 @@ test.describe('scan', function () {
         placeholder: '<EMAIL_1>',
         maskedPreview: 'de••••••••io'
       }],
-      notRead: []
+      notRead: [],
+      rulesNotApplied: []
     });
     var clean = h.writeTree(tmp('scan-clean'), { 'a.txt': 'nothing' });
     var res = await h.captureOutput(function () { return cli.runScan(args(['scan', clean, '--json'])); });
     assert.equal(res.result, 0);
-    assert.deepEqual(JSON.parse(res.stdout), { scannedCount: 1, findingsCount: 0, findings: [], notRead: [] });
+    assert.deepEqual(JSON.parse(res.stdout), { scannedCount: 1, findingsCount: 0, findings: [], notRead: [], rulesNotApplied: [] });
   });
 
   test('--git-diff scans only the lines added since HEAD', async function () {

@@ -194,7 +194,7 @@ pbpaste | node bin/pasteshield-cli.js restore --vault .pasteshield-vault.json | 
 node bin/pasteshield-cli.js scan --git-diff
 ```
 
-In a folder, `scan` reads files up to 5 MB, 2,000 at most; a file you name is read whatever its size. Anything it could not read is listed as `Not read`, and the status is then `INCOMPLETE` instead of `CLEAN` (exit code 1 when nothing could be read, 2 when secrets were found).
+In a folder, `scan` reads files up to 5 MB, 2,000 at most; a file you name is read whatever its size. Anything it could not read is listed as `Not read`, and the status is then `INCOMPLETE` instead of `CLEAN` (exit code 1 when nothing could be read, 2 when secrets were found). A policy file that is not valid JSON, or a custom rule that is not a valid expression, is listed as `Rules not applied`; a scan without findings then ends with `INCOMPLETE` and exit code 1.
 
 Use `sanitizer-core.js` directly as a zero-dependency CommonJS or browser module:
 ```js

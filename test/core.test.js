@@ -1402,9 +1402,11 @@ test.describe('parsePolicyConfig', function () {
       redactPhones: true,
       blockPreCommitOnSecret: false,
       companyDomains: ['corp.example', 'acme.internal'],
-      customPatterns: policy.customPatterns
+      customPatterns: policy.customPatterns,
+      problems: []
     };
     assert.deepEqual(Core.parsePolicyConfig(JSON.stringify(policy)), expected);
+    assert.deepEqual(Core.parsePolicyConfig('\uFEFF' + JSON.stringify(policy)), expected, 'a byte order mark is not an error');
     var fromObject = Core.parsePolicyConfig(policy);
     assert.deepEqual(fromObject, expected);
     assert.notEqual(fromObject.customPatterns, policy.customPatterns, 'patterns are copied');
@@ -1421,15 +1423,28 @@ test.describe('parsePolicyConfig', function () {
       redactPhones: undefined,
       blockPreCommitOnSecret: true,
       companyDomains: [],
-      customPatterns: []
+      customPatterns: [],
+      problems: ['companyDomains is not a list', 'customPatterns is not a list']
     });
   });
 
   test('marks unparsable or non-object policies invalid', function () {
     var invalid = { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
-    ['{not json', 'null', '42', null, 7].forEach(function (raw) {
-      assert.deepEqual(Core.parsePolicyConfig(raw), invalid, String(raw));
+    [['{not json', 'not valid JSON'], ['null', 'not a JSON object'], ['42', 'not a JSON object'], [null, 'not a JSON object'], [7, 'not a JSON object']].forEach(function (c) {
+      assert.deepEqual(Core.parsePolicyConfig(c[0]), Object.assign({ problems: [c[1]] }, invalid), String(c[0]));
     });
+  });
+
+  test('rulesNotApplied names what cannot be used, and custom rules only with Pro (#207)', function () {
+    var options = {
+      policyProblems: ['p.json: not valid JSON'],
+      customPatterns: ['TICKET::T-(', 'OK::T-\\d', { name: 'STAFF', pattern: '[' }, { name: 'EMPTY' }]
+    };
+    assert.deepEqual(Core.rulesNotApplied(options, false), ['p.json: not valid JSON']);
+    assert.deepEqual(Core.rulesNotApplied(options, true), [
+      'p.json: not valid JSON', 'TICKET: Unterminated group', 'STAFF: Unterminated character class', 'EMPTY: no pattern'
+    ]);
+    assert.deepEqual(Core.rulesNotApplied({}, true), []);
   });
 });
 
