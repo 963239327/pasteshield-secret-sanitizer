@@ -2308,10 +2308,36 @@ test.describe('leaks by shape of the name or value', function () {
     });
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182)', function () {
+  test('a password given by position in a call (#185)', function () {
+    masks(withP([
+      'requests.get(url, auth=("svc_user", "%P"))', "session.auth = ('svc_user', '%P')", 'HTTPBasicAuth("svc", "%P")', 'server.login("ops_user", "%P")',
+      'ftp.login(user, r"%P")', 'cx_Oracle.connect("app", "%P", "db/XE")', 'requests.get(\n  url,\n  auth=(\n    "svc_user",\n    "%P",\n  ),\n)',
+      'DriverManager.getConnection(url, "app", "%P");', 'ds.getConnection("app", "%P");', 'new UsernamePasswordAuthenticationToken("app", "%P")',
+      'new PasswordAuthentication("app", "%P".toCharArray())', 'new NetworkCredential("app", @"%P", "CORP")',
+      'new mysqli("db.internal", "app", "%P", "shop");', "new PDO('mysql:host=db;dbname=shop', 'app', '%P');", "'auth' => ['app', '%P'],",
+      'req.SetBasicAuth("app", "%P")', 'smtp.PlainAuth("", "app", "%P", host)', 'client.get(u).basic_auth("app", Some("%P"))',
+      'sql.Open("mysql", "app:%P@tcp(db:3306)/shop")', 'DSN=app:%P@unix(/run/mysqld.sock)/shop',
+      'new Sequelize("shop", "app", "%P", { dialect: "mysql" })', 'redis.auth("%P")',
+      "await page.fill('#password', '%P');", "page.locator('#password').fill('%P')", "page.getByLabel('Password').first().fill('%P')",
+      "cy.get('#user').type('ops'); cy.get('#password').clear().type('%P{enter}')", "cy.get('#password')\n  .type('%P')",
+      'driver.find_element(By.ID, "password").send_keys("%P")', 'driver.findElement(By.id("password")).sendKeys("%P");', 'passwordInput.sendKeys("%P")',
+      'user.type(screen.getByLabelText("Password"), "%P")'
+    ]));
+    keeps([
+      'login("user", password)', 'login("user", os.environ["PW"])', 't("title", "Sign in to continue")', 'login()', 'login("user", "wrong user or password")',
+      'login("user", "/home/ops2")', 'login("user", f"{prefix2}")', 'HTTPBasicAuth("app", f"{user}:{pw}")', 'new PDO($dsn, "app", "$DB_PASS")', 'new PDO($dsn, "app", "changeme")',
+      'HTTPBasicAuth("app", "<ENV_SECRET_7>")', 'auth: ["repo:read", "repo:status2"]', 'auth = ("one-value-1")', 'oauth = ("client-1", "secret-name-1")',
+      'fmt.Sprintf("%s:%s@tcp(%s)/shop", u, p, h)', '"app:$DB_PASS@tcp(db)/shop"', 'root:@tcp(db)/shop', 'listen@tcp(db)',
+      "page.fill('#email', 'ops-team-1')", "cy.get('#name').type('ops-team-1')", "type('ops-team-1')", "cy.get('#password').type('{selectall}')",
+      'setValue("password", "required|min:8")', 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
-      "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n']
+      "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
+      'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

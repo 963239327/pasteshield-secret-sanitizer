@@ -1061,9 +1061,92 @@
     return columns;
   }
 
+  // Calls that take a password by position (#185): the call's name and the index of that argument. STRICT_CALLS are also
+  // ordinary function names, so their value must look like a password.
+  var PASSWORD_ARGUMENT = {
+    HTTPBasicAuth: 1, HTTPDigestAuth: 1, HTTPProxyAuth: 1, BasicAuth: 1, DigestAuth: 1, HttpBasicAuthenticator: 1, SetBasicAuth: 1, setBasicAuth: 1,
+    basic_auth: 1, basicAuth: 1, 'url.UserPassword': 1, 'cx_Oracle.connect': 1, 'oracledb.connect': 1, oci_connect: 1, oci_pconnect: 1,
+    UsernamePasswordAuthenticationToken: 1, UsernamePasswordCredentials: 1, PasswordAuthentication: 1, 'Credentials.basic': 1,
+    NetworkCredential: 1, simple_bind_s: 1, PlainAuth: 2, mysqli: 2, PDO: 2, Sequelize: 2, mysql_connect: 2, mysqli_connect: 2, real_connect: 2,
+    'pymysql.connect': 2, 'MySQLdb.connect': 2, 'ibm_db.connect': 2, odbc_connect: 2, ftp_login: 2, ldap_bind: 2, ssh2_auth_password: 2,
+    createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3
+  };
+  var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2 };
+  var PASSWORD_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(PASSWORD_ARGUMENT).concat(Object.keys(STRICT_CALLS)).join('|').replace(/\./g, '\\.') + ')[ \\t]?\\(', 'g');
+  // `auth=("user", "…")`, PHP `'auth' => ['user', '…']`
+  var AUTH_PAIR_RE = /(?<![A-Za-z])(?:auth|creds|credentials)["']?[ \t]*(?:=>?|:)[ \t]*[([]/gi;
+  // Browser tests that type into a password field: `fill('#password', "…")`, `get('#password').type("…")`
+  var TYPING_CALL_RE = /(?<![\w$])(?:fill|type|typeText|pressSequentially|send_keys|sendKeys|setValue|fillField|val)[ \t]?\(/g;
+  var FIELD_BEFORE_RE = /(?:\(([^()]{0,120})\){1,3}|([\w$]{1,80}))(?:\s{0,40}(?:\.|->)\w{1,30}\(\)){0,3}\s{0,40}(?:\??\.|->)$/;
+  var PASSWORD_FIELD_RE = /passw|passphrase|passcode|pwd|密码|密碼|(?:(?<![A-Za-z])pass|Pass)(?![a-z])/i;
+  var STRING_LITERAL_RE = /^((?:Some\()?[bBrRuUfF@$]{0,2}(["'`]))((?:(?!\2)[^\\\r\n]|\\.)*)\2(?:\.\w{1,20}\(\))?\)?$/;
+  var ARGUMENTS_LIMIT = 400;
+
+  /** The arguments of a call whose bracket opened just before `at`, as { start, text }; [] when it does not close nearby. */
+  function callArguments(text, at) {
+    var args = [];
+    var depth = 0;
+    var quote = '';
+    var from = at;
+    var limit = Math.min(text.length, at + ARGUMENTS_LIMIT);
+    for (var i = at; i < limit; i++) {
+      var ch = text.charAt(i);
+      if (quote) {
+        if (ch === '\\') i++;
+        else if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === '\'' || ch === '`') quote = ch;
+      else if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if ((ch === ',' && !depth) || ((ch === ')' || ch === ']' || ch === '}') && --depth < 0)) {
+        var raw = text.slice(from, i);
+        args.push({ start: from + raw.search(/\S|$/), text: raw.trim() });
+        if (depth < 0) return args;
+        from = i + 1;
+      }
+    }
+    return [];
+  }
+
+  /** Passwords given by position: call arguments, `auth` pairs, typed text and Go DSNs (#185). */
+  function positionalSecrets(text) {
+    var hits = [];
+    var add = function (arg, strict) {
+      var literal = arg && STRING_LITERAL_RE.exec(arg.text);
+      if (!literal) return;
+      var value = literal[3].replace(/(?:\{(?:enter|esc|selectall|backspace|del)\}|\\[nrt])+$/i, '');
+      if (isSkippableEnvValue(value) || isVariableReference(value) || hasExistingPlaceholder(value) || VALIDATION_RULE_RE.test(value)) return;
+      if (/[f$]/i.test(literal[1].slice(0, -1)) && !/[A-Za-z0-9]/.test(value.replace(/\{[^{}]*\}/g, ''))) return;
+      if (strict && (/[\s\/]|^\w+:/.test(value) || !isProsePassword(value))) return;
+      hits.push({ start: arg.start + literal[1].length, end: arg.start + literal[1].length + value.length });
+    };
+    var m;
+    PASSWORD_CALL_RE.lastIndex = AUTH_PAIR_RE.lastIndex = TYPING_CALL_RE.lastIndex = 0;
+    while ((m = PASSWORD_CALL_RE.exec(text))) {
+      var args = callArguments(text, PASSWORD_CALL_RE.lastIndex);
+      var strict = Object.prototype.hasOwnProperty.call(STRICT_CALLS, m[1]);
+      // `redis.auth("…")` and `dataSource.getConnection(user, "…")` give the password last
+      add(strict ? args[Math.min(STRICT_CALLS[m[1]], args.length - 1)] : args[PASSWORD_ARGUMENT[m[1]]], strict);
+    }
+    while ((m = AUTH_PAIR_RE.exec(text))) {
+      var pair = callArguments(text, AUTH_PAIR_RE.lastIndex);
+      if (pair.length === 2 || pair.length === 3) add(pair[1], /\[$/.test(m[0]));
+    }
+    while ((m = TYPING_CALL_RE.exec(text))) {
+      var typed = callArguments(text, TYPING_CALL_RE.lastIndex);
+      var before = typed.length > 1 ? null : FIELD_BEFORE_RE.exec(text.slice(Math.max(0, m.index - 260), m.index));
+      if (PASSWORD_FIELD_RE.test(typed.length > 1 ? typed[0].text : before ? before[1] || before[2] : '')) add(typed[typed.length > 1 ? 1 : 0]);
+    }
+    // go-sql-driver: `app:…@tcp(db:3306)/shop`
+    var dsn = /@(?:tcp[46]?|unix)\(/g;
+    while ((m = dsn.exec(text))) {
+      var login = /(?:^|[\s"'`])(?:\w{1,20}:\/\/)?[^\s"'`:]{0,64}:([^\s"'`]{6,200})$/.exec(text.slice(Math.max(0, m.index - 300), m.index));
+      if (login && isCliPassword(login[1]) && !isSkippableEnvValue(login[1])) hits.push({ start: m.index - login[1].length, end: m.index });
+    }
+    return hits;
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text)).sort(function (a, b) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;
