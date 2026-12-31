@@ -2387,6 +2387,7 @@ test.describe('leaks by shape of the name or value', function () {
       ['{"kind": "Secret", "metadata": {"name": "db"}, "data": {"root": "' + B64 + '"}}', B64],
       ['{\n  "items": [{\n    "data": {\n      "root": "' + B64 + '"\n    },\n    "kind": "Secret",\n    "type": "Opaque"\n  }, {"kind": "ConfigMap", "data": {"root": "plain-setting"}}]\n}', B64],
       ['{"kind": "Secret", "data": {"root": "' + B64 + '"', B64],
+      ['{"kind": "Secret", "data": {"root": "' + B64 + '", "cut": "o', B64],
       ['kubectl.kubernetes.io/last-applied-configuration: |\n  {"data":{"root":"' + B64 + '"},"kind":"Secret","type":"Opaque"}', B64],
       ['"last": "' + JSON.stringify({ data: { root: B64 }, kind: 'Secret' }).replace(/"/g, '\\"') + '"', B64],
       [secret + 'type: kubernetes.io/dockerconfigjson\ndata:\n  .dockerconfigjson: ' + DOCKER, DOCKER],
@@ -2464,6 +2465,8 @@ test.describe('leaks by shape of the name or value', function () {
       '[password] => \n[user] => admin', '[password] => Array', '["password"]=>\n  string(0) ""', '["password"]=>\n  NULL', '<key>UsesPassword</key>\n<true/>', '<key>UsesPassword</key>\n<string>none</string>',
       "['password', 'email']", "('token', 'required')", '["password", "confirmPassword"]', 'password\tvarchar(255)', 'password\tVARCHAR(255)\tNOT NULL', 'user_name\tWinter2026pwX', 'password_changed_at\t2026-12-31T10:00:00Z',
       '<add value="Winter2026pwX" key="Theme" />', '<td>password</td><td>required</td>', 'x = [[Winter2026pwX]]', '%22user%22%3A%22Winter2026pwX%22',
+      // weak evidence: a digit, a letter, and a symbol or both cases are needed
+      '[password] => 1234567890#', '[password] => Winter-Horse', '[password] => winter-2026-x', '[password] => WINTER2026',
       'NAME       VALUE\ntheme      Winter2026pwX\nDB_PASSWORD\nDB_PASSWORD   (unset)', 'type Login struct {\n  Password   OAuth2Secret\n}', 'NAME   VALUE\na   b\n\nPassword   OAuth2Secret'
     ]);
   });
