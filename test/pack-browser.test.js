@@ -67,6 +67,8 @@ test('pack-browser: builds both targets clean and byte-identical', async functio
     assert.match(m.description, /\bPII\b/);
     assert.ok(m.description.length <= 132, m.description);
   }
+  // #197: rivals rank for "redact"; AMO's cap leaves no room for it
+  assert.match(chromium.name, /\bRedact\b/);
   assert.ok(chromium.name.length <= 75);
   assert.equal(fs.readFileSync(path.join(again.results[0].dir, 'sanitizer-core.js'), 'utf8'),
     fs.readFileSync(path.join(ROOT, 'sanitizer-core.js'), 'utf8'), 'the shared engine ships unchanged');
