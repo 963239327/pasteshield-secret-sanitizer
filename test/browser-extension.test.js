@@ -28,6 +28,11 @@ var OPTIONS_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension
 var POPUP_HTML = fs.readFileSync(path.join(__dirname, '..', 'browser-extension', 'src', 'popup.html'), 'utf8')
   .replace(/<script[^>]*><\/script>/g, '');
 var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+// Reading a 5 MB file takes longer than a fixed wait on a loaded machine
+var noticeSays = async function (t, pattern) {
+  var end = Date.now() + 10000;
+  while (!(t.cs.notice && !t.cs.notice.panel.hidden && pattern.test(t.cs.notice.status.textContent)) && Date.now() < end) await wait(20);
+};
 
 /** A WebExtension namespace with in-memory storage. `opts.firefox` adds browser_specific_settings;
  * `opts.managed` is an administrator's policy (#109), `opts.managedFails` a browser that rejects reading it.
@@ -1717,7 +1722,7 @@ test('content: a text file over 5 MB is held back until "Attach unchecked", by d
   var big = new t.win.File(['GITHUB_TOKEN=' + F.GITHUB_PAT + '\n' + 'k'.repeat(5 * 1024 * 1024)], 'big.log', { type: '' });
   var env = new t.win.File([ENV_TEXT], '.env', { type: '' });
   assert.equal(drop(t.win, zone, transfer(t.win, [env, big])).defaultPrevented, true);
-  await wait(80);
+  await noticeSays(t, /^PasteShield held back big\.log:/);
   assert.equal(got.length, 0, 'the page gets nothing yet');
   assert.equal(t.cs.notice.status.textContent, 'PasteShield held back big.log: text files over 5 MB are too large to check for ' +
     'secrets. Attach unchecked sends it as it is, or attach a smaller part; the other files go with 1 secret masked.');
@@ -1735,7 +1740,7 @@ test('content: a text file over 5 MB is held back until "Attach unchecked", by d
   up.dispatchEvent(new t.win.Event('input', { bubbles: true }));
   up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
   assert.equal(up.files.length, 0, 'nor can the page find it in the input');
-  await wait(80);
+  await noticeSays(t, /^PasteShield held back big\.log:/);
   assert.deepEqual(heard, []);
   assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log: .* sends it as it is, or attach a smaller part\.$/);
   t.cs.notice.original.click();
@@ -1749,7 +1754,7 @@ test('content: a text file over 5 MB is held back until "Attach unchecked", by d
   });
   var json = new t.win.File(['k'.repeat(5 * 1024 * 1024 + 1)], 'b.json', { type: 'application/json' });
   assert.equal(pasteFile(t.win, ed, [big, json]).defaultPrevented, true);
-  await wait(80);
+  await noticeSays(t, /^PasteShield held back big\.log, b\.json:/);
   assert.equal(pasted.length, 0);
   assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log, b\.json: .* sends them as they are, or attach/);
   t.cs.notice.original.click();
@@ -1763,7 +1768,7 @@ test('content: a text file over 5 MB is held back until "Attach unchecked", by d
   got.length = 0;
   t.doc.getElementById('zone').addEventListener('drop', function (ev) { got.push(ev); });
   drop(t.win, t.doc.getElementById('zone'), transfer(t.win, [big]));
-  await wait(80);
+  await noticeSays(t, /^PasteShield held back big\.log/);
   assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log/);
   assert.equal(t.cs.notice.original.hidden, true);
   assert.equal(got.length, 0);
@@ -1906,7 +1911,7 @@ test('content: in Firefox a pasted file goes in through the page\'s view of the 
   t.cs.notice.dismiss.click();
   var big = new win.File(['k'.repeat(5 * 1024 * 1024 + 1)], 'big.log', { type: '' });
   box.dispatchEvent(new Native('paste', { clipboardData: transfer(win, [big]), bubbles: true, cancelable: true }));
-  await wait(80);
+  await noticeSays(t, /^PasteShield held back big\.log/);
   assert.match(t.cs.notice.status.textContent, /^PasteShield held back big\.log/);
   t.cs.notice.original.click();
   await wait(80);

@@ -83,9 +83,11 @@ Chrome rejects lists of site or brand names as keyword spam (Yellow Argon), so t
 The Chrome and Edge name carries exactly one brand, ChatGPT, as the search phrase (#107); the pack audit fails on a second
 brand in the name or summary. Firefox keeps `PasteShield: Mask API Keys & PII in AI Chats` (AMO caps names at 45 characters). Both names and the
 summary say "PII": PII searches are where rivals get their users (#130); the summary names only types masked by default.
+The Chrome and Edge name and the first sentence below also say "redact", the word rivals rank for (#197); in the Firefox name it
+would not fit. Use it as a normal verb, never in a keyword list.
 
 <!-- chrome-description -->
-Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs, private keys and PII such as email addresses and card numbers with placeholders such as <OPENAI_KEY_1> before the site sees them.
+Paste code, logs or a .env file into an AI chat and PasteShield redacts API keys, access tokens, passwords, database URLs, private keys and PII such as email addresses and card numbers: the site gets placeholders such as <OPENAI_KEY_1> instead.
 
 How it works
 • Works in the most popular AI chat sites.
