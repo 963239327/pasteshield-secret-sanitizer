@@ -1266,16 +1266,17 @@ test.describe('buildSecretAuditReport (Pro)', function () {
 
   test('lists masked findings per file and line, never the raw secret', async function () {
     var vault = await proVault();
-    var tooLongToScan = 'x'.repeat(4000) + ' ' + F.EMAIL;
+    var longLine = 'x'.repeat(4000) + ' ' + F.GITHUB_PAT;
     var report = vault.buildSecretAuditReport([
-      { path: 'deploy.yaml', content: 'name: app\n\nDATABASE_URL=' + F.DB_URI + '\n' + tooLongToScan },
+      { path: 'deploy.yaml', content: 'name: app\n\nDATABASE_URL=' + F.DB_URI + '\n' + longLine },
       { content: 'mail ' + F.EMAIL },
       null
     ]);
     assert.equal(report.allowed, true);
     assert.equal(report.scannedCount, 3);
-    assert.equal(report.findingsCount, 2);
-    assert.deepEqual(report.findings, [
+    assert.equal(report.findingsCount, 3);
+    assert.deepEqual([report.findings[1].line, report.findings[1].category], [4, 'GITHUB_TOKEN'], 'long lines too (#190)');
+    assert.deepEqual([report.findings[0], report.findings[2]], [
       { path: 'deploy.yaml', line: 3, category: 'DB_URI', severity: 'CRITICAL', placeholder: '<DB_URI_1>', maskedPreview: 'post••••••••pp' },
       { path: 'unknown', line: 1, category: 'EMAIL', severity: 'MEDIUM', placeholder: '<EMAIL_1>', maskedPreview: 'de••••••••io' }
     ]);
@@ -1299,6 +1300,9 @@ test.describe('buildSecretAuditReport (Pro)', function () {
     assert.equal(report.findingsCount, 0);
     assert.ok(report.markdown.includes('## Status: CLEAN ✅'));
     assert.equal(vault.buildSecretAuditReport('not a list').scannedCount, 0);
+    var partial = vault.buildSecretAuditReport([{ path: 'readme.md', content: 'nothing here' }], { notRead: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }).markdown;
+    assert.match(partial, /\*\*Not Read:\*\* 7 \(a, b, c, d, e, \+2 more\)[^]*Status: INCOMPLETE/, 'a scan that left files out is not CLEAN (#190)');
+    assert.doesNotMatch(partial, /CLEAN/);
   });
 
   test('in diff mode only added lines are scanned', async function () {
@@ -2192,11 +2196,12 @@ test.describe('leaks by shape of the name or value', function () {
   });
 
   test('a line-by-line scan adds a value named on another line to what the line shows itself (#171)', function () {
-    var lines = ['- name: DB_PASSWORD', '  value: ' + P + ' # ' + F.EMAIL, 'x'.repeat(4001)];
+    var lines = ['- name: DB_PASSWORD', '  value: ' + P + ' # ' + F.EMAIL, 'x'.repeat(4001) + ' ' + F.EMAIL, ''];
     var vault = Core.createVault();
     var blocks = vault.findKeyBlocks(lines);
     assert.deepEqual(vault.scanLine(lines[1], 1, blocks, {}), { totalRedactions: 2, placeholdersUsed: ['<EMAIL_1>', '<ENV_SECRET_1>'] });
-    assert.equal(vault.scanLine(lines[2], 2, blocks, {}), null);
+    assert.deepEqual(vault.scanLine(lines[2], 2, blocks, {}).placeholdersUsed, ['<EMAIL_1>'], 'a line of any length (#190)');
+    assert.equal(vault.scanLine(lines[3], 3, blocks, {}), null);
   });
 
   test('an unquoted value keeps its #, commas, quotes and brackets (#172)', function () {

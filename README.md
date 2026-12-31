@@ -148,7 +148,7 @@ Run PasteShield as a **zero-dependency local stdio MCP Server** (`sanitize_snipp
 ```
 `restore_snippet` takes `text` and an `outputPath` and writes the restored code to that file inside the workspace root (the server's working directory, or `PASTESHIELD_WORKSPACE_ROOT`; in the Copilot CLI plugin, the session's folder). Its result only reports the file and the placeholder count: real secret values never go back to the model, and paths outside the root are refused.
 
-`audit_workspace_secrets` lists where secrets sit in the workspace, including gitignored and never-committed files such as `.env` that commit and push scanners (GitHub secret scanning, session-end hooks) never see, with masked previews only, so the agent knows which files hold secrets without reading them. It reads only inside the same root: `targetPath` (relative or absolute) must lie under it, symlinks that lead outside are skipped, and unreadable files or folders are counted in `skipped` instead of failing the audit.
+`audit_workspace_secrets` lists where secrets sit in the workspace, including gitignored and never-committed files such as `.env` that commit and push scanners (GitHub secret scanning, session-end hooks) never see, with masked previews only, so the agent knows which files hold secrets without reading them. It reads only inside the same root: `targetPath` (relative or absolute) must lie under it, symlinks that lead outside are skipped, and unreadable files or folders are counted in `skipped` instead of failing the audit. In a folder it reads files up to 2 MB, 1,000 at most, and lists what that leaves out in `notRead`; a file named as `targetPath` is read whatever its size.
 
 Also installable in 1 click from the [**Official Visual Studio Marketplace**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) and [**Verified Open VSX Registry (Cursor / Windsurf / VSCodium)**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer).
 
@@ -192,6 +192,8 @@ pbpaste | node bin/pasteshield-cli.js restore --vault .pasteshield-vault.json | 
 # Scan workspace or uncommitted `git diff` for accidental secret leaks:
 node bin/pasteshield-cli.js scan --git-diff
 ```
+
+In a folder, `scan` reads files up to 5 MB, 2,000 at most; a file you name is read whatever its size. Anything it could not read is listed as `Not read`, and the status is then `INCOMPLETE` instead of `CLEAN` (exit code 1 when nothing could be read, 2 when secrets were found).
 
 Use `sanitizer-core.js` directly as a zero-dependency CommonJS or browser module:
 ```js

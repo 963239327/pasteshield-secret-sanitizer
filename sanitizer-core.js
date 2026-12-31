@@ -2354,7 +2354,7 @@
   /** One line of a line-by-line scan, with what findKeyBlocks saw in the whole text; null when it has nothing to scan. */
   SessionVault.prototype.scanLine = function (line, index, blocks, options) {
     if (blocks.starts[index]) return { totalRedactions: 1, placeholdersUsed: blocks.starts[index] };
-    if (blocks.covered[index] || !line || line.length > 4000) return null;
+    if (blocks.covered[index] || !line) return null;
     var result = this.sanitize(line, options);
     var self = this;
     var tokens = result.placeholdersUsed.slice();
@@ -2364,6 +2364,11 @@
     });
     return { totalRedactions: result.totalRedactions + tokens.length - result.placeholdersUsed.length, placeholdersUsed: tokens };
   };
+
+  /** What a scan left out, for people to read: `3 (a.log: over 5 MB, …)` (#190). */
+  function describeNotRead(notRead) {
+    return notRead.length + ' (' + notRead.slice(0, 5).join(', ') + (notRead.length > 5 ? ', +' + (notRead.length - 5) + ' more' : '') + ')';
+  }
 
   SessionVault.prototype.buildSecretAuditReport = function (targets, options) {
     options = options || {};
@@ -2377,6 +2382,7 @@
     }
 
     var items = Array.isArray(targets) ? targets : [];
+    var notRead = Array.isArray(options.notRead) ? options.notRead : [];
     var findings = [];
     // Use an isolated scratch vault so line-by-line scanning still assigns clean deterministic tokens
     // while also syncing into this session vault if desired.
@@ -2429,8 +2435,13 @@
       '- **Processing Mode:** 100% Offline Local Scan (Raw values masked below)',
       ''
     ];
+    if (notRead.length) reportLines.splice(-1, 0, '- **Not Read:** ' + describeNotRead(notRead));
 
-    if (findings.length === 0) {
+    if (findings.length === 0 && notRead.length) {
+      reportLines.push('## Status: INCOMPLETE ⚠️');
+      reportLines.push('');
+      reportLines.push('No secrets were detected in what was read, but part of the scope was not read. Scan those files by name, or one folder at a time.');
+    } else if (findings.length === 0) {
       reportLines.push('## Status: CLEAN ✅');
       reportLines.push('');
       reportLines.push('No hardcoded API keys, cloud credentials, JWTs, database URIs, private keys, or custom sensitive patterns were detected in the scanned scope.');
@@ -2457,6 +2468,7 @@
       scannedCount: items.length,
       findingsCount: findings.length,
       findings: findings,
+      notRead: notRead,
       markdown: reportLines.join('\n') + '\n'
     };
   };
@@ -2659,6 +2671,7 @@
     normalizeLicenseKey: normalizeLicenseKey,
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
+    describeNotRead: describeNotRead,
     parsePolicyConfig: parsePolicyConfig,
     parseUnifiedDiff: parseUnifiedDiff,
     diffToScanTargets: diffToScanTargets,

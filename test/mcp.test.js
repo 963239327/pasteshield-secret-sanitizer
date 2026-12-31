@@ -424,7 +424,7 @@ test.describe('audit_workspace_secrets', function () {
       '.git/config': 'url = ' + F.DB_URI,
       'logo.png': 'PNG\u0000' + F.AWS_ACCESS_KEY
     });
-    fs.writeFileSync(path.join(dir, 'big.log'), 'x'.repeat(512 * 1024) + F.AWS_ACCESS_KEY);
+    fs.writeFileSync(path.join(dir, 'big.log'), 'x'.repeat(2 * 1024 * 1024) + F.AWS_ACCESS_KEY);
     return dir;
   }
 
@@ -568,12 +568,27 @@ test.describe('audit_workspace_secrets', function () {
     });
   });
 
-  test('stops after 200 files', async function () {
+  test('names what it left out: big files in a folder and everything past the file limit (#190)', async function () {
     var dir = fs.mkdtempSync(path.join(SCRATCH, 'many-'));
-    for (var i = 0; i < 205; i++) fs.writeFileSync(path.join(dir, 'f' + i + '.txt'), 'x');
+    for (var i = 0; i < 1005; i++) fs.writeFileSync(path.join(dir, 'f' + i + '.txt'), 'x');
+    var logs = path.join(dir, 'a-logs');
+    fs.mkdirSync(logs);
+    for (var j = 0; j < 52; j++) {
+      fs.writeFileSync(path.join(logs, j + '.log'), '');
+      fs.truncateSync(path.join(logs, j + '.log'), 2 * 1024 * 1024 + 1);
+    }
+    fs.writeFileSync(path.join(dir, 'a-big.env'), '#'.repeat(2 * 1024 * 1024) + '\nDB_PASSWORD=' + 'Tr0ub4dor-Horse88' + '\n');
     await session(async function (io) {
       io.call(1, 'audit_workspace_secrets', { targetPath: dir });
-      assert.equal(toolPayload((await io.replies(1))[0]).scannedFiles, 200);
+      io.call(2, 'audit_workspace_secrets', { targetPath: logs });
+      io.call(3, 'audit_workspace_secrets', { targetPath: path.join(dir, 'a-big.env') });
+      var replies = (await io.replies(3)).map(toolPayload);
+      assert.equal(replies[0].scannedFiles, 1000);
+      assert.equal(replies[0].notRead[0], 'a-big.env: over 2 MB');
+      assert.equal(replies[0].notRead.pop(), '+4 more');
+      assert.equal(replies[1].notRead.length, 51);
+      assert.equal(replies[1].notRead.pop(), '+2 more');
+      assert.deepEqual([replies[2].findingsCount, replies[2].notRead], [1, []], 'a named file is read whatever its size');
     });
   });
 });
