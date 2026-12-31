@@ -2323,7 +2323,7 @@ test.describe('leaks by shape of the name or value', function () {
       'new mysqli("db.internal", "app", "%P", "shop");', "new PDO('mysql:host=db;dbname=shop', 'app', '%P');", "'auth' => ['app', '%P'],",
       'req.SetBasicAuth("app", "%P")', 'smtp.PlainAuth("", "app", "%P", host)', 'client.get(u).basic_auth("app", Some("%P"))',
       'sql.Open("mysql", "app:%P@tcp(db:3306)/shop")', 'DSN=app:%P@unix(/run/mysqld.sock)/shop',
-      'new Sequelize("shop", "app", "%P", { dialect: "mysql" })', 'redis.auth("%P")',
+      'new Sequelize("shop", "app", "%P", { dialect: "mysql" })', 'login("o\\"ps", "%P")', 'redis.auth("%P")',
       "await page.fill('#password', '%P');", "page.locator('#password').fill('%P')", "page.getByLabel('Password').first().fill('%P')",
       "cy.get('#user').type('ops'); cy.get('#password').clear().type('%P{enter}')", "cy.get('#password')\n  .type('%P')",
       'driver.find_element(By.ID, "password").send_keys("%P")', 'driver.findElement(By.id("password")).sendKeys("%P");', 'passwordInput.sendKeys("%P")',
@@ -2342,7 +2342,7 @@ test.describe('leaks by shape of the name or value', function () {
   test('a login written as a pair of user name and password (#186)', function () {
     masks(withP([
       'Staging login: admin / %P', 'creds: admin:%P', 'The credentials are admin / %P', 'user/pass: admin/%P', 'username/password: administrator / %P', 'Username and password: ops, %P',
-      'Credentials for staging: ops_user / %P.', '**Login:** `ops` / `%P`', '"creds": "ops:%P"', 'Login details:\n  ops / %P\n', 'log in to it: login with ops / %P', 'login: ops | %P',
+      'Credentials for staging: ops_user / %P.', '**Login:** `ops` / `%P`', '"creds": "ops:%P"', 'Login details:\n  ops / %P\n', 'log in to it: login with ops / %P', 'login: ops | %P', 'login: alice, %P',
       '账号密码：admin / %P', '账号/密码：administrator / %P', '用户名密码 ops123 / %P', '登录信息 admin/%P', '测试账号：ops:%P', '帳號密碼：admin，%P', '账号密码是 ops2024 %P。', '账号密码：admin123/%P'
     ]).concat([['login: admin/admin2024', 'admin2024'], ['creds: ops:summer-24', 'summer-24'], ['登录 root/qwe123', 'qwe123'], ['login: alice/Ab1#efgh', 'Ab1#efgh']]));
     var mail = Core.createVault().sanitize('login: ops@example-corp.io / ' + P);
@@ -2350,7 +2350,7 @@ test.describe('leaks by shape of the name or value', function () {
     keeps([
       'login: yes / no', 'credentials: read/write', 'login: /auth/callback', 'login: auth/oauth2', 'login: POST /api/v1/login', 'login: https://example.com/a1B2c3d4', 'login: 10:20:30pm',
       'credentials: arn:aws:iam::role/Ops-1', 'credentials:\n  username: ops-team-1', 'login: user / $DB_PASS', 'login: admin / <password>', 'login: works, see step-2 below',
-      'login: ok then step-24 follows', 'user/pass: see wiki-page-2', 'creds: a/b2/c3/d4.json', '登录 ios/android', '账号信息：见 wiki/page-2', 'login: page:login_v2'
+      'login: ok then step-24 follows', 'login: ok step-24', 'user/pass: see wiki-page-2', 'creds: a/b2/c3/d4.json', '登录 ios/android', '账号信息：见 wiki/page-2', 'login: page:login_v2'
     ]);
   });
 
@@ -2376,7 +2376,7 @@ test.describe('leaks by shape of the name or value', function () {
     var two = Core.createVault().sanitize('Cookie: sid=' + hex + '; theme=dark; auth_token=T3stOnly-42-AbCd');
     assert.equal(two.sanitizedText, 'Cookie: sid=<ENV_SECRET_1>; theme=dark; auth_token=<ENV_SECRET_2>');
     keeps([
-      'Cookie: theme=dark; lang=en; _ga=GA1.1.1234567890.1700000000', 'Set-Cookie: sid=deleted; Path=/; Max-Age=0', 'Cookie: session=<your-session-id>', 'Cookie: sid=${SESSION_ID_1}; a=b',
+      'Cookie: theme=dark; lang=en; _ga=GA1.1.1234567890.1700000000', 'Cookie: auth=disabled; a=b', 'Set-Cookie: sid=deleted; Path=/; Max-Age=0', 'Cookie: session=<your-session-id>', 'Cookie: sid=${SESSION_ID_1}; a=b',
       'cookie: session=/account/home2', 'cookie = token=getToken2()', 'Cookie: author=ops-team-12', 'Cookie: sid=your-session-id-1', 'Cookie: last_auth=2026-12-30T10:00:00Z', 'Set-Cookie: sid=...',
       '"cookies":[{"name":"theme","value":"dark-mode-2"}]', "cookies.set('theme', 'dark-mode-2')", 'the cookie: a session cookie', 'tail -b 100 app.log'
     ]);

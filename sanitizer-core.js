@@ -1166,8 +1166,9 @@
         if (ch === '\\') i++;
         else if (ch === quote) quote = '';
       } else if (ch === '"' || ch === '\'' || ch === '`') quote = ch;
-      else if (ch === '(' || ch === '[' || ch === '{') depth++;
-      else if ((ch === ',' && !depth) || ((ch === ')' || ch === ']' || ch === '}') && --depth < 0)) {
+      else if (ch === '(' || ch === '[' || ch === '{') {
+        if (++depth > 20) return []; // keeps `login(login(…` linear
+      } else if ((ch === ',' && !depth) || ((ch === ')' || ch === ']' || ch === '}') && --depth < 0)) {
         var raw = text.slice(from, i);
         args.push({ start: from + raw.search(/\S|$/), text: raw.trim() });
         if (depth < 0) return args;
