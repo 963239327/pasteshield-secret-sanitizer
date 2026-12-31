@@ -2505,6 +2505,7 @@ test.describe('leaks by shape of the name or value', function () {
       'Parameters:\n  DbPassword:\n    Type: String\n    Default: %P\n  Name:\n    Default: Release-2026b\n', '  DbPassword:\r\n    Type: String\r\n\r\n    Default: "%P"\r\n', 'dbPass:\n  value: %P',
       'inputs:\n  password:\n    description: x\n    required: true\n    default: %P # test\n  region:\n    default: us-east-1b\n', "password: # the db\n\n  # note\n  default: '%P'"
     ]));
+    masks([['"password": {"value": "mauve horse battery staple"}', 'mauve horse battery staple']]);
     keeps([
       '"password": {"type": "string", "default": ""}', 'password:\n  type: string', 'password:\n  type: string\nother:\n  default: Release-2026b', '"token": {"value": null}', '"token": {"value": "${{ secrets.TOKEN }}"}', 'token:\n  default: ${{ github.token }}',
       '"password": {"label": {"value": "Release-2026b"}}', 'password:\n  schema:\n    default: Release-2026b', '"password": {"value": "password"}', '"password": {"value": "Enter your password"}', 'password:\n  default: Your password here',
