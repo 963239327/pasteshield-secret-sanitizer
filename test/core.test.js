@@ -2340,7 +2340,7 @@ test.describe('leaks by shape of the name or value', function () {
       'HTTPBasicAuth("app", "<ENV_SECRET_7>")', 'HTTPBasicAuth("app", "%DB_PASS%")', 'auth: ["repo:read", "repo:status2"]', 'auth = ("one-value-1")', 'oauth = ("client-1", "secret-name-1")',
       'fmt.Sprintf("%s:%s@tcp(%s)/shop", u, p, h)', '"app:$DB_PASS@tcp(db)/shop"', 'root:@tcp(db)/shop', 'listen@tcp(db)',
       "page.fill('#email', 'ops-team-1')", "cy.get('#name').type('ops-team-1')", "type('ops-team-1')", "cy.get('#password').type('{selectall}')",
-      "page.getByLabel('Password').fill('required|min:8')", 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
+      "page.getByLabel('Password').fill('required|min:8')", 'Fix the login (`ticket-161`) first', 'login("' + 'a'.repeat(500) + '", "Tr0ub4dor-Horse88")'
     ]);
   });
 

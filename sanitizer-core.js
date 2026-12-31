@@ -1195,6 +1195,8 @@
     while ((m = PASSWORD_CALL_RE.exec(text))) {
       var args = callArguments(text, PASSWORD_CALL_RE.lastIndex);
       var strict = Object.prototype.hasOwnProperty.call(STRICT_CALLS, m[1]);
+      // Markdown prose: login (`ticket-161`)
+      if (strict && args.length === 1 && /[ \t]\($/.test(m[0]) && args[0].text.charAt(0) === '`') continue;
       // `redis.auth("…")` and `dataSource.getConnection(user, "…")` give the password last
       add(strict ? args[Math.min(STRICT_CALLS[m[1]], args.length - 1)] : args[PASSWORD_ARGUMENT[m[1]]], strict);
     }
