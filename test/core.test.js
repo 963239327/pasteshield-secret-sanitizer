@@ -2466,7 +2466,7 @@ test.describe('leaks by shape of the name or value', function () {
     ]));
     masks([
       ['**API Key:** k7mq2vr9tlpz4wn', 'k7mq2vr9tlpz4wn'], ['**Password:** 48151623', '48151623'], ['**密码：** 48151623', '48151623'], ['**Password:** hunter2!', 'hunter2!'], ['**Password: hunter2***', 'hunter2*'],
-      ['**Password:** a<b(c)9*', 'a<b(c)9*'], ['**Password:** a"b\'c9$x', 'a"b\'c9$x']
+      ['**Password:** a<b(c)9*', 'a<b(c)9*'], ['**Password:** a"b\'c9$x', 'a"b\'c9$x'], ['**Password:** Winter(2026)', 'Winter(2026)']
     ]);
     keeps([
       '**Password:** required', '**Token:** see the docs', '**Password:** at least 12 characters', '*password = buf2x3y', '*password = buffer2;', '**Token:** OAuth2.0', '**Access key:** Ctrl+Shift+1', '**Password:** <your-password>',
@@ -2475,7 +2475,29 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191, #192)', function () {
+  test('a secret typed into a signing, encryption or cookie call, also in a byte wrapper (#193)', function () {
+    masks(withP([
+      "jwt.sign({ id: user.id }, '%P', { expiresIn: '1h' })", "jwt.verify(token, '%P', cb)", "crypto.createHmac('sha256', '%P')", "app.use(cookieParser('%P'))", 'jwt.encode(payload, "%P", algorithm="HS256")',
+      "jwt.decode(token, '%P', algorithms=['HS256'])", 'hmac.new(b"%P", msg, hashlib.sha256)', "JWT::encode($p, '%P', 'HS256')", 'Keys.hmacShaKeyFor("%P".getBytes())', '.signWith(SignatureAlgorithm.HS256, "%P")',
+      'token.SignedString([]byte("%P"))', 'new SymmetricSecurityKey(Encoding.UTF8.GetBytes("%P"))',
+      "JWT::decode($t, new Key('%P', 'HS256'))", 'JWT.encode payload, "%P", "HS256"', 'jwtVerify(token, new TextEncoder().encode("%P"))', 'new SignJWT(p).sign(new TextEncoder().encode("%P"))', 'hmac.New(sha256.New, []byte("%P"))',
+      'hmac.new("%P".encode("utf-8"), msg)', 'hmac.new(bytes("%P", "utf-8"), msg)', 'Keys.hmacShaKeyFor("%P".getBytes(StandardCharsets.UTF_8))', '.signWith(Keys.hmacShaKeyFor("%P".getBytes()), alg)', "hash_hmac('sha256', $data, '%P')",
+      'OpenSSL::HMAC.hexdigest("SHA256", "%P", data)', "CryptoJS.AES.encrypt(JSON.stringify({ a: 1 }), '%P')", 'Algorithm.HMAC256("%P")', 'new SecretKeySpec("%P".getBytes(), "AES")', "createCipheriv('aes-256-cbc', Buffer.from('%P', 'utf8'), iv)",
+      'jwtSecret := []byte("%P")', "const secret = new TextEncoder().encode('%P')", 'JWT_SECRET = bytes("%P", "utf-8")', 'var secretKey = Encoding.UTF8.GetBytes("%P");', 'var jwtKey = []byte("%P")'
+    ]));
+    // a payload or a callback longer than the other calls may be
+    ["jwt.verify(token, '%P', function (err) {\n%F})", "jwt.sign({\n%F}, '%P')"].forEach(function (text) {
+      var long = text.replace('%F', '  name: user.name,\n'.repeat(text.indexOf('%F') > 20 ? 200 : 40));
+      assert.equal(Core.createVault().sanitize(long.replace('%P', P)).sanitizedText, long.replace('%P', '<ENV_SECRET_1>'));
+    });
+    keeps([
+      'jwt.sign(payload, process.env.JWT_SECRET)', 'jwt.sign(payload, privateKey)', "createHmac('sha256', key)", 'jwt.decode(token)', 'new TextEncoder().encode("Release2026pwX")', "const data = Buffer.from('Release2026pwX')", 'hmac.new(key, msg, hashlib.sha256)',
+      "createHmac('sha256', getKey('hmac-key2'))", '.signWith(key, SignatureAlgorithm.HS256)', 'JWT.encode payload, secret, "HS256"', 'createHmac(algorithm, secret).update("Release2026pwX")', 'secretKey = Buffer.from(process.env.SECRET_KEY2, "base64url")',
+      'new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config["Jwt:Key"]))', 'jwt.sign(payload, `${secret2222}`)', 'jwt.verify(token, Buffer.from('
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191, #192, #193)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
@@ -2484,7 +2506,8 @@ test.describe('leaks by shape of the name or value', function () {
       'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t',
       'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n',
       '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:',
-      '**Password:** ', '**password** for a b ', '*', '_', '<b>', '`', 'API Key ', 'API key: a', 'password:\n', 'a password: \n', '密码：\n', '**密码']
+      '**Password:** ', '**password** for a b ', '*', '_', '<b>', '`', 'API Key ', 'API key: a', 'password:\n', 'a password: \n', '密码：\n', '**密码',
+      'jwt.sign(', 'jwt.sign(a,', 'signWith("', 'hmac.new([]byte(', 'secret = []byte(', 'JWT.encode a, ', 'secret:', '[]byte([]byte(']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

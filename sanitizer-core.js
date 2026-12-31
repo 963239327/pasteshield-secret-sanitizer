@@ -1144,6 +1144,24 @@
   };
   var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2 };
   var PASSWORD_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(PASSWORD_ARGUMENT).concat(Object.keys(STRICT_CALLS)).join('|').replace(/\./g, '\\.') + ')[ \\t]?\\(', 'g');
+  // Calls that sign, encrypt or check with a secret (#193), and the index of that argument; `signWith` takes it in either
+  // place. The secret may stand in a byte wrapper, which is looked through only here.
+  var SIGNING_ARGUMENT = {
+    'jwt.sign': 1, 'jwt.verify': 1, 'jwt.encode': 1, 'jwt.decode': 1, 'JWT.sign': 1, 'JWT.verify': 1, 'JWT.encode': 1, 'JWT.decode': 1, 'JWT::encode': 1, 'JWT::decode': 1,
+    'jsonwebtoken.sign': 1, 'jsonwebtoken.verify': 1, jwtVerify: 1, createHmac: 1, createCipheriv: 1, createDecipheriv: 1, 'hmac.New': 1, 'OpenSSL::HMAC.hexdigest': 1, 'OpenSSL::HMAC.digest': 1,
+    'CryptoJS.HmacSHA1': 1, 'CryptoJS.HmacSHA256': 1, 'CryptoJS.HmacSHA512': 1, 'CryptoJS.AES.encrypt': 1, 'CryptoJS.AES.decrypt': 1, hash_hmac: 2,
+    cookieParser: 0, 'hmac.new': 0, hmacShaKeyFor: 0, SignedString: 0, SymmetricSecurityKey: 0, SecretKeySpec: 0, setSigningKey: 0, HMACSHA256: 0, HMACSHA512: 0, Fernet: 0,
+    'Algorithm.HMAC256': 0, 'Algorithm.HMAC384': 0, 'Algorithm.HMAC512': 0, URLSafeSerializer: 0, URLSafeTimedSerializer: 0, signWith: -1
+  };
+  // Ruby may leave the brackets out: `JWT.encode payload, "…", "HS256"`
+  var SIGNING_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(SIGNING_ARGUMENT).join('|').replace(/\./g, '\\.') + ')(?:[ \\t]?\\(|(?<=JWT\\.(?:en|de)code)[ \\t]+(?=[\\w@{]))', 'g');
+  var BYTES_WRAPPER = '(?:\\[\\]byte|(?:new[ \\t]+)?TextEncoder\\(\\)\\.encode|(?:[\\w.:\\]\\[]{0,40}\\.)?GetBytes|Buffer\\.from|bytes(?:\\.fromhex)?|base64\\.b64decode|new[ \\t]+[\\w\\\\]{0,30}Key)\\(';
+  var BYTES_WRAPPER_RE = new RegExp('^(?:new[ \\t]+)?' + BYTES_WRAPPER);
+  var BYTES_SUFFIX_RE = /(["'`])\.(?:getBytes|encode)\([^()]{0,60}\)$/;
+  var SIGNING_LIMIT = 1500; // a payload may stand before the secret
+  // jose's `.sign(new TextEncoder().encode("…"))` and a named secret in a wrapper: `jwtKey := []byte("…")`
+  var WRAPPED_SECRET_RE = new RegExp('(?:\\.sign\\(\\s{0,20}(?=new[ \\t]+TextEncoder\\()|(?<![\\w.-])(?=[\\w.-]{1,100}[ \\t]*(?::[ \\t]*[\\w<>\\[\\]]{1,30}[ \\t]*)?:?=)[\\w.-]{0,100}?(?:' + SECRET_NAME_ENDINGS +
+    ')[ \\t]*(?::[ \\t]*[\\w<>\\[\\]]{1,30}[ \\t]*)?:?=[ \\t]*)(?=(?:new[ \\t]+)?' + BYTES_WRAPPER + ')', 'gi');
   // `auth=("user", "…")`, PHP `'auth' => ['user', '…']`
   var AUTH_PAIR_RE = /(?<![A-Za-z])(?:auth|creds|credentials)["']?[ \t]*(?:=>?|:)[ \t]*[([]/gi;
   // Browser tests that type into a password field: `fill('#password', "…")`, `get('#password').type("…")`
@@ -1153,13 +1171,16 @@
   var STRING_LITERAL_RE = /^((?:Some\()?[bBrRuUfF@$]{0,2}(["'`]))((?:(?!\2)[^\\\r\n]|\\.)*)\2(?:\.\w{1,20}\(\))?\)?$/;
   var ARGUMENTS_LIMIT = 400;
 
-  /** The arguments of a call whose bracket opened just before `at`, as { start, text }; [] when it does not close nearby. */
-  function callArguments(text, at) {
+  /**
+   * The arguments of a call whose bracket opened just before `at`, as { start, text }; [] when it does not close nearby.
+   * With a `reach`, that many characters are read and the arguments that ended within them count.
+   */
+  function callArguments(text, at, reach) {
     var args = [];
     var depth = 0;
     var quote = '';
     var from = at;
-    var limit = Math.min(text.length, at + ARGUMENTS_LIMIT);
+    var limit = Math.min(text.length, at + (reach || ARGUMENTS_LIMIT));
     for (var i = at; i < limit; i++) {
       var ch = text.charAt(i);
       if (quote) {
@@ -1167,7 +1188,7 @@
         else if (ch === quote) quote = '';
       } else if (ch === '"' || ch === '\'' || ch === '`') quote = ch;
       else if (ch === '(' || ch === '[' || ch === '{') {
-        if (++depth > 20) return []; // keeps `login(login(…` linear
+        if (++depth > 20) break; // keeps `login(login(…` linear
       } else if ((ch === ',' && !depth) || ((ch === ')' || ch === ']' || ch === '}') && --depth < 0)) {
         var raw = text.slice(from, i);
         args.push({ start: from + raw.search(/\S|$/), text: raw.trim() });
@@ -1175,7 +1196,7 @@
         from = i + 1;
       }
     }
-    return [];
+    return reach ? args : [];
   }
 
   /** Passwords given by position: call arguments, `auth` pairs, typed text and Go DSNs (#185). */
@@ -1199,6 +1220,25 @@
       if (strict && args.length === 1 && /[ \t]\($/.test(m[0]) && args[0].text.charAt(0) === '`') continue;
       // `redis.auth("…")` and `dataSource.getConnection(user, "…")` give the password last
       add(strict ? args[Math.min(STRICT_CALLS[m[1]], args.length - 1)] : args[PASSWORD_ARGUMENT[m[1]]], strict);
+    }
+    var unwrapped = function (arg) {
+      for (var layers = 0; arg && layers < 3; layers++) {
+        var wrapper = BYTES_WRAPPER_RE.exec(arg.text);
+        if (!wrapper) break;
+        arg = callArguments(text, arg.start + wrapper[0].length)[0];
+      }
+      return arg && { start: arg.start, text: arg.text.replace(BYTES_SUFFIX_RE, '$1') };
+    };
+    SIGNING_CALL_RE.lastIndex = WRAPPED_SECRET_RE.lastIndex = 0;
+    while ((m = SIGNING_CALL_RE.exec(text))) {
+      var index = SIGNING_ARGUMENT[m[1]];
+      var signing = callArguments(text, SIGNING_CALL_RE.lastIndex, SIGNING_LIMIT);
+      if (index < 0) signing.slice(0, 2).forEach(function (arg) { add(unwrapped(arg)); });
+      else add(unwrapped(signing[index]));
+    }
+    while ((m = WRAPPED_SECRET_RE.exec(text))) {
+      var wrapped = WRAPPED_SECRET_RE.lastIndex;
+      add(unwrapped({ start: wrapped, text: text.substr(wrapped, 100) }));
     }
     while ((m = AUTH_PAIR_RE.exec(text))) {
       var pair = callArguments(text, AUTH_PAIR_RE.lastIndex);
@@ -1313,7 +1353,7 @@
     new RegExp('(?<![\\w*`])((?:[*_`]{1,3}|<(?:b|strong|em|i|u|code|span|li|p|td|th|dt|div)(?:\\s[^<>]{0,120})?>){1,3})[^\\r\\n:：=*<>`]{0,60}?(' + LABEL_WORDS + '|密码|密碼|口令)' + LABEL_TAIL +
       '(' + LABEL_MARKS + '{0,3})(?:[ \\t]*(?:[:：=]|[-\u2013\u2014](?=[ \\t])|是|为|為|(?:is|was)(?=[ \\t:]):?)|</(?:td|th|dt)>\\s{0,60}<(?:td|dd)(?:\\s[^<>]{0,120})?>)[ \\t]*(' + LABEL_MARKS + '{0,3})' + LABEL_VALUE, 'gi'),
     // no marks: a name with a blank in it, which the assignment rules do not read
-    new RegExp('(?<![\\w$.-])()((?:' + LABEL_WORDS.split('|').filter(function (word) { return /\[ /.test(word); }).join('|') + ')(?<=[ ]\\w{1,10}))' + LABEL_TAIL +
+    new RegExp('(?<![\\w$.-])()(' + LABEL_WORDS.split('|').filter(function (word) { return /\[ /.test(word); }).join('|').replace(/\[ [^\]]+\]\?/g, ' ') + ')' + LABEL_TAIL +
       '()[ \\t]*(?:[:：=]|(?:is|was)(?=[ \\t:]):?)()' + LABEL_VALUE, 'gi'),
     // no marks, the value on the next line
     new RegExp('(?<=(?:^|\\n)[ \\t]{0,20}(?:[A-Za-z][\\w\'-]{0,20} ){0,4})()(' + LABEL_WORDS + '|密码|密碼|口令)()[ \\t]*[:：]()(?=[ \\t]*\\r?\\n)' + LABEL_VALUE, 'gi')
