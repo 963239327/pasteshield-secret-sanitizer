@@ -1544,12 +1544,14 @@ test('provider tokens with a fixed prefix are redacted in bare, quoted, header a
       token,
       'client = Client("' + token + '")',
       'curl -H "token: ' + token + '" https://x.example/',
-      'https://api.example.com/v1?id=' + token + '&page=2'
+      'https://api.example.com/v1?id=' + token + '&page=2',
+      'Can you check why this token fails? ' + token + '.'
     ].join('\n');
     var vault = Core.createVault();
     var res = vault.sanitize(text);
     assert.equal(res.sanitizedText.indexOf(token), -1, name + ' leaked: ' + res.sanitizedText);
-    assert.equal(res.totalRedactions, 4, name);
+    assert.equal(res.totalRedactions, 5, name);
+    assert.equal(res.placeholdersUsed.length, 1, name + ' is masked whole everywhere');
     assert.equal(vault.restore(res.sanitizedText).restoredText, text, name);
   });
   var telegramUrl = 'https://api.telegram.org/bot' + F.PROVIDER_TOKENS.telegram + '/getMe';
@@ -1947,7 +1949,11 @@ test('look-alikes of provider tokens stay untouched (#18)', function () {
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
     'from huggingface_hub import hf_hub_download; key-value store; glpat-short; r8_tiny',
     'TASK' + '0123456789abcdef0123456789abcdef',
-    'time 12:34:56, port 8080:AAA, Mr.Smith.Jones'
+    'time 12:34:56, port 8080:AAA, Mr.Smith.Jones',
+    // the short prefixes of #184 inside ordinary names
+    're_compile_pattern, re_validate_every_registered_component, fc-list, fc-cache-refresh-all-the-fonts-of-this-user, pul-request, sk_buff_head_init',
+    'sk.eyJ, EAAA, EAACH, ops_dashboard, hvs.listen, ya29.short, 1//0, 1//08, glc_context_create_with_shared_resource_handle, patch1234567890.abc',
+    'nvapi-get-physical-gpu-from-display-handle-by-name-index, tvly-search-results-with-raw-content-only, 1/2/3:45, q=8Q~short, rubygems_version_requirement'
   ].join('\n');
   var res = Core.createVault().sanitize(text, { redactEmails: false });
   assert.equal(res.sanitizedText, text);

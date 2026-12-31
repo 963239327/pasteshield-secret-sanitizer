@@ -63,6 +63,7 @@
 
   // Provider tokens with a fixed, documented prefix (#18). Bounded so they never match inside a longer word;
   // Telegram bot tokens may follow "bot" in an API URL, so they only need a non-digit before them.
+  var MIXED = '(?=[\\w-]*[\\dA-Z])'; // a digit or a capital, so snake_case and kebab-case names stay
   var PROVIDER_TOKEN_RE = new RegExp([
     'https?://[0-9a-f]{32}(?::[0-9a-f]{32})?@[A-Za-z0-9.-]+/\\d+', // Sentry DSN (its key@host looks like an email)
     'gl(?:pat|dt|rt|ptt)-[A-Za-z0-9_-]{20,}', // GitLab personal, deploy, runner, pipeline trigger
@@ -83,7 +84,48 @@
     'key-[0-9a-f]{32}', // Mailgun
     'ATATT[A-Za-z0-9_=-]{100,}', // Atlassian API token
     'dapi[a-f0-9]{32}(?:-\\d)?', // Databricks
-    'PMAK-[a-f0-9]{24}-[a-f0-9]{34}' // Postman
+    'PMAK-[a-f0-9]{24}-[a-f0-9]{34}', // Postman
+    // Cloud and infrastructure (#184). Where the prefix is short, the exact length or MIXED keeps identifiers out.
+    'GOCSPX-[A-Za-z0-9_-]{20,}', // Google OAuth client secret
+    'ya29\\.[A-Za-z0-9._-]{19,}[A-Za-z0-9_-]|1//0[A-Za-z0-9_-]{30,}', // Google access and refresh tokens
+    'hv[sbr]\\.' + MIXED + '[A-Za-z0-9_-]{20,}', // HashiCorp Vault service, batch, recovery
+    '[A-Za-z0-9]{14}\\.atlasv1\\.[A-Za-z0-9_-]{50,}', // Terraform Cloud
+    'pul-[a-f0-9]{40}', // Pulumi
+    'dckr_[po]at_[A-Za-z0-9_-]{20,}', // Docker Hub
+    'fo1_' + MIXED + '[A-Za-z0-9_-]{35,}|fm(?:1[ar]|2)_[A-Za-z0-9+/=_-]{60,}', // Fly.io
+    'HRKU-[A-Za-z0-9_-]{30,}', // Heroku
+    'nf[pcoub]_[A-Za-z0-9]{36,}', // Netlify
+    '[A-Za-z0-9_~.-]{3}\\dQ~[A-Za-z0-9_~.-]{30,33}[A-Za-z0-9_~-]', // Azure (Entra) client secret
+    'ABSK[A-Za-z0-9+/]{80,}={0,2}|bedrock-api-key-[A-Za-z0-9+/]{80,}={0,2}', // Amazon Bedrock
+    'pscale_(?:pw|tkn|oauth)_[A-Za-z0-9_.=-]{30,}[A-Za-z0-9_=-]', // PlanetScale
+    'vercel_blob_rw_[A-Za-z0-9_]{30,}', // Vercel Blob
+    // CI, packages, monitoring
+    'bkua_[A-Za-z0-9]{32,}', // Buildkite
+    'CCI(?:PAT|PRJ)_[A-Za-z0-9_]{40,}', // CircleCI
+    'rubygems_[a-f0-9]{48}', // RubyGems
+    'snyk_[us]at\\.[A-Za-z0-9_.-]{40,}[A-Za-z0-9_-]', // Snyk
+    'glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_' + MIXED + '[A-Za-z0-9+/]{32,}={0,3}', // Grafana service account, Cloud
+    'NRAK-[A-Z0-9]{27}', // New Relic
+    'dt0[a-z]\\d{2}\\.[A-Za-z0-9]{24}\\.[A-Za-z0-9]{64}', // Dynatrace
+    'phx_' + MIXED + '[A-Za-z0-9]{32,}', // PostHog personal key (phc_ is public)
+    // AI
+    'nvapi-' + MIXED + '[A-Za-z0-9_-]{40,}', // NVIDIA
+    'tvly-' + MIXED + '[A-Za-z0-9_-]{28,}', // Tavily
+    'lsv2_(?:pt|sk)_[A-Za-z0-9_]{32,}', // LangSmith
+    'fc-[a-f0-9]{32}', // Firecrawl
+    'sk_[a-f0-9]{48}', // ElevenLabs
+    // Apps, payments, keys
+    '(?:xapp|xoxe)-\\d-[A-Za-z0-9-]{40,}', // Slack app-level and refresh tokens
+    'sq0(?:atp|csp)-[A-Za-z0-9_-]{22,}|EAAA' + MIXED + '[A-Za-z0-9_-]{60}', // Square
+    'EAA[A-Z]' + MIXED + '[A-Za-z0-9]{90,}', // Facebook
+    'pat[A-Za-z0-9]{14}\\.[a-f0-9]{64}', // Airtable
+    '[0-2]/\\d{10,20}(?:/\\d{10,20})?:[a-f0-9]{32}', // Asana
+    'figd_' + MIXED + '[A-Za-z0-9_-]{36,}', // Figma
+    'CFPAT-[A-Za-z0-9_-]{40,}', // Contentful
+    're_' + MIXED + '[A-Za-z0-9]{8,9}_[A-Za-z0-9]{20,30}', // Resend
+    'sk\\.eyJ[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{20,}', // Mapbox secret token (pk. is public)
+    'ops_eyJ[A-Za-z0-9_-]{60,}={0,2}', // 1Password service account
+    'AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{58,}' // age
   ].map(function (src) {
     return '(?<![A-Za-z0-9_-])(?:' + src + ')(?![A-Za-z0-9_-])';
   }).concat('(?<!\\d)\\d{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])').join('|'), 'g'); // + Telegram bot token
