@@ -19,7 +19,7 @@ var TEAM_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_so
 var ALL_ACCESS_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/craftleaf-all-access?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_v120';
 var GLOBAL_VAULT_STORED_KEY = 'pasteshield.vaultStoredInKeychain';
 var GLOBAL_PERSIST_OFFER_KEY = 'pasteshield.persistVaultOffer';
-var PLACEHOLDER_DETECT_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
+var PLACEHOLDER_DETECT_RE = new RegExp(PasteShieldCore.RESTORABLE_SOURCE);
 var GLOBAL_RESTORE_COUNT_KEY = 'pasteshield.successfulRestores';
 var GLOBAL_RATING_ASK_AT_KEY = 'pasteshield.ratingAskAt';
 var RATING_FIRST_ASK = 3;
@@ -207,14 +207,14 @@ var CHAT_FOOTER_MARK = '---\nPasteShield: ';
 
 /**
  * Restores placeholders in a streamed reply. A tail that may be the start of a placeholder split across
- * chunks (`<OPENAI_K` … `EY_1>`) is held back until the next chunk or the end.
+ * chunks (`<OPENAI_K` … `EY_1>`, also `%3COPENAI_K` or `&lt;OPENAI_K`) is held back until the next chunk or the end.
  */
 function createStreamRestorer(vault) {
   var pending = '';
   return {
     push: function (chunk) {
       pending += chunk;
-      var hold = /<[A-Z0-9_]{0,50}$/.exec(pending);
+      var hold = /[<&%\\][\w\\;&%<]{0,70}$/.exec(pending);
       var cut = hold ? hold.index : pending.length;
       var ready = pending.slice(0, cut);
       pending = pending.slice(cut);

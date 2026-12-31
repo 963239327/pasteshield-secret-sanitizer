@@ -13,7 +13,8 @@
   var COPY_EVENT = 'pasteshield:copy';
   var DONE_EVENT = 'pasteshield:copied';
   var PATHS_EVENT = 'pasteshield:paths';
-  var HAS_PLACEHOLDER_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
+  // sanitizer-core.js RESTORABLE_SOURCE, which this page script cannot load
+  var HAS_PLACEHOLDER_RE = /\\<[A-Z](?:[A-Z0-9]|\\?_){1,40}\\?_[1-9]\d*\\>|<[A-Z](?:[A-Z0-9]|\\?_){1,40}\\?_[1-9]\d*>|&lt;[A-Z](?:[A-Z0-9]|\\?_){1,40}\\?_[1-9]\d*&gt;|%3[Cc][A-Z](?:[A-Z0-9]|\\?_){1,40}\\?_[1-9]\d*%3[Ee]|\\u003[Cc][A-Z](?:[A-Z0-9]|\\?_){1,40}\\?_[1-9]\d*\\u003[Ee]/;
   var WAIT_MS = 3000;
 
   function parse(detail) {

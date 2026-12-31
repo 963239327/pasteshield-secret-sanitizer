@@ -989,6 +989,51 @@ test.describe('restore', function () {
     assert.deepEqual(res.unresolvedPlaceholders, ['<EMAIL_9>']);
   });
 
+  test('an escaped placeholder gives its value back escaped the same way (#212)', function () {
+    function restored(value, text) {
+      var vault = Core.createVault();
+      vault.tokenToSecret['<ENV_SECRET_1>'] = value;
+      var res = vault.restore(text);
+      assert.equal(res.restoredCount, 1, text);
+      assert.deepEqual(res.unresolvedPlaceholders, []);
+      return res.restoredText;
+    }
+    var PW = 'W1&n<t"e\'r>@%2é\ud83d\ude00#-_.~';
+    ['<add value="%3CENV_SECRET_1%3E" />', '%3cENV_SECRET_1%3e', '%3CENV\\_SECRET\\_1%3E'].forEach(function (text) {
+      assert.equal(decodeURIComponent(/(?:%|\w)[^" ]{20,}/.exec(restored(PW, text))[0]), PW, text);
+    });
+    assert.equal(new URL(restored(PW, 'https://u:%3CENV_SECRET_1%3E@h.example/?q=%3CENV%5FX')).hostname, 'h.example');
+    assert.equal(restored(PW, '<add key="DbPassword" value="&lt;ENV_SECRET_1&gt;" />'),
+      '<add key="DbPassword" value="W1&amp;n&lt;t&quot;e&#39;r&gt;@%2é\ud83d\ude00#-_.~" />');
+    ['\\u003cENV_SECRET_1\\u003e', '\\u003CENV_SECRET_1\\u003E'].forEach(function (text) {
+      assert.equal(JSON.parse('"' + restored(PW + '\\', text) + '"'), PW + '\\');
+    });
+    ['<ENV\\_SECRET\\_1>', '<ENV_SECRET\\_1>', '\\<ENV\\_SECRET\\_1\\>'].forEach(function (text) { assert.equal(restored(PW, text), PW, text); });
+    // copied out of XML or a URL: escaped already
+    [['x&amp;y9', 'x&amp;y9'], ['x&#38;y&lt;', 'x&#38;y&lt;'], ['x&amp;y&z', 'x&amp;amp;y&amp;z'], ['x&amp;y"z', 'x&amp;amp;y&quot;z'], ['x&y', 'x&amp;y']].forEach(function (c) {
+      assert.equal(restored(c[0], '&lt;ENV_SECRET_1&gt;'), c[1]);
+    });
+    [['p%40ss', 'p%40ss'], ['p%4', 'p%254'], ['p%40s@', 'p%2540s%40'], ['p\ud83d@', 'p\ud83d%40']].forEach(function (c) {
+      assert.equal(restored(c[0], '%3CENV_SECRET_1%3E'), c[1]);
+    });
+  });
+
+  test('escaped text that is no placeholder of the vault stays; an unknown placeholder is named (#212)', function () {
+    var vault = Core.createVault();
+    vault.tokenToSecret['<ENV_SECRET_1>'] = 'Winter2026pwX';
+    ['&lt;div&gt;', '%3Cscript%3E', '&lt;NOT_A_TOKEN&gt;', '<ENV_SECRET_1&gt;', '&lt;ENV_SECRET_1>', '%3CENV_SECRET_1&gt;', '\\u003cp\\u003e'].forEach(function (text) {
+      assert.deepEqual(vault.restore(text), { restoredText: text, changed: false, restoredCount: 0, unresolvedPlaceholders: [] });
+    });
+    var unknown = '&lt;ENV_SECRET_9&gt; %3CENV_SECRET_9%3E <EMAIL\\_4> \\u003CDB_URI_2\\u003E';
+    assert.deepEqual(vault.restore(unknown), { restoredText: unknown, changed: false, restoredCount: 0, unresolvedPlaceholders: ['<ENV_SECRET_9>', '<EMAIL_4>', '<DB_URI_2>'] });
+  });
+
+  test('an escaped placeholder is not masked as a secret of its own (#212)', function () {
+    ['password="&lt;ENV_SECRET_1&gt;"', '<add key="DbPassword" value="&lt;ENV_SECRET_1&gt;" />', 'postgres://u:%3CENV_SECRET_1%3E@h/db', 'DB_PASSWORD=<ENV\\_SECRET\\_1>'].forEach(function (text) {
+      assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
+    });
+  });
+
   test('returns an empty result for empty or missing input and leaves text without placeholders unchanged', function () {
     var vault = Core.createVault();
     [undefined, null, ''].forEach(function (input) {

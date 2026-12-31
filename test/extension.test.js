@@ -885,7 +885,7 @@ test.describe('@pasteshield chat participant (#25)', function () {
     var dir = folder('chat-refs', { '.env': 'OPENAI_KEY=' + F.OPENAI_KEY + '\n', 'notes.txt': 'conn ' + F.DB_URI + '\nignored tail' });
     var app = await start({ chatApi: true });
     var handler = app.vscode.chatParticipants['pasteshield.chat'];
-    var model = fv.createChatModel(['Your key <OPENAI_K', 'EY_1> is fine; ', 'see <DB_URI_1>', ' and 1 < 2 <']);
+    var model = fv.createChatModel(['Your key <OPENAI_K', 'EY_1> is fine; ', 'see <DB_URI_1>', ' or &l', 't;OPENAI_KEY', '_1&g', 't; or %', '3COPENAI_KEY_1%3', 'E or <OPENAI\\', '_KEY\\_1>', ' and 1 < 2 <']);
     var stream = fv.createChatStream();
     var result = await handler({
       prompt: 'why does ' + F.OPENAI_KEY + ' fail? #file:.env',
@@ -907,13 +907,13 @@ test.describe('@pasteshield chat participant (#25)', function () {
       + 'File .env:\n```\nOPENAI_KEY=<OPENAI_KEY_1>\n\n```\n\n'
       + 'File notes.txt:\n```\nconn <DB_URI_1>\n```\n\n'
       + 'Attached text:\n```\nalso <DB_URI_1>\n```');
-    assert.equal(stream.text, 'Your key ' + F.OPENAI_KEY + ' is fine; see ' + F.DB_URI + ' and 1 < 2 <'
+    assert.equal(stream.text, 'Your key ' + F.OPENAI_KEY + ' is fine; see ' + F.DB_URI + (' or ' + F.OPENAI_KEY).repeat(3) + ' and 1 < 2 <'
       + FOOTER + '4 secret(s) kept out of this request.');
     assert.match(app.vscode.window.statusBar.text, /2/);
     assert.equal(stream.buttons.length, 1);
     var button = stream.buttons[0];
     await app.vscode.commands.executeCommand(button.command, button.arguments[0]);
-    assert.equal(app.vscode.clipboard.text, 'Your key <OPENAI_KEY_1> is fine; see <DB_URI_1> and 1 < 2 <');
+    assert.equal(app.vscode.clipboard.text, 'Your key <OPENAI_KEY_1> is fine; see <DB_URI_1> or &lt;OPENAI_KEY_1&gt; or %3COPENAI_KEY_1%3E or <OPENAI\\_KEY\\_1> and 1 < 2 <');
     assert.deepEqual(app.vscode.shown.info.slice(-1), ['PasteShield: Copied the reply with placeholders, safe to share.']);
   });
 

@@ -116,6 +116,10 @@ test.describe('Claude Code events', function () {
       assert.equal(mixed.updatedInput.content, OPENAI + ' <OPENAI_KEY_1>');
       assert.match(mixed.additionalContext, /no saved value for <OPENAI_KEY_1>/);
 
+      var escaped = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Write', tool_input: { content: '&lt;OPENAI_KEY_2&gt; %3COPENAI_KEY_2%3E &lt;DB_URI_9&gt;' } }), {}).hookSpecificOutput;
+      assert.equal(escaped.updatedInput.content, OPENAI + ' ' + OPENAI + ' &lt;DB_URI_9&gt;', '#212');
+      assert.match(escaped.additionalContext, /no saved value for <DB_URI_9>/);
+
       var onlyUnknown = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Edit', tool_input: { old_string: 'a', new_string: '<DB_URI_9>' } }), {}).hookSpecificOutput;
       assert.equal(onlyUnknown.updatedInput, undefined);
       assert.match(onlyUnknown.additionalContext, /<DB_URI_9>/);

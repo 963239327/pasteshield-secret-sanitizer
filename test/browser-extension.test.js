@@ -1389,6 +1389,13 @@ test('content: copying or cutting a selection with this tab\'s placeholders copi
   assert.equal(t.cs.notice.status.textContent, 'Copied with 1 real value (PasteShield, this device only).');
   assert.equal(t.cs.notice.original.hidden, true);
 
+  reply.textContent = 'v="&lt;OPENAI_KEY_1&gt;" u=%3COPENAI_KEY_1%3E <OPENAI\\_KEY\\_1>';
+  assert.equal(t.cs.reveal(reply), 3, 'escaped placeholders show their value too (#212)');
+  selectContents(t.win, reply);
+  assert.equal(copyEvent(t.win, reply).data.getData('text/plain'), 'v="' + F.OPENAI_KEY + '" u=' + F.OPENAI_KEY + ' ' + F.OPENAI_KEY);
+  reply.textContent = 'Use <OPENAI_KEY_1>, not <UNKNOWN_KEY_2>.';
+  selectContents(t.win, reply);
+
   var fake = copyEvent(t.win, reply, 'copy', false);
   assert.equal(fake.event.defaultPrevented, false, 'a script-made copy event gets nothing');
   assert.equal(fake.data.getData('text/plain'), '');
@@ -1433,6 +1440,10 @@ test('page world: the chat\'s Copy button gets real values written by the conten
   assert.equal(await w.page.writeText('KEY=<OPENAI_KEY_1> <UNKNOWN_KEY_2>'), undefined);
   assert.deepEqual(w.calls.content, ['KEY=' + F.OPENAI_KEY + ' <UNKNOWN_KEY_2>'], 'the content script wrote the real value');
   assert.equal(w.calls.page.length, 2, 'the page\'s own write is skipped');
+  for (var form of ['&lt;OPENAI_KEY_1&gt;', '%3COPENAI_KEY_1%3E', '%3cOPENAI_KEY_1%3e', '<OPENAI\\_KEY\\_1>', '\\<OPENAI_KEY_1\\>', '\\u003cOPENAI_KEY_1\\u003e']) {
+    await w.page.writeText(form);
+    assert.equal(w.calls.content.pop(), F.OPENAI_KEY, form + ' (#212)');
+  }
   assert.equal(done1.join('').indexOf(F.OPENAI_KEY), -1, 'the page only learns ok');
   assert.deepEqual(JSON.parse(done1[0]), { id: '2', ok: true });
   await wait(60);

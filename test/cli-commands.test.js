@@ -728,6 +728,14 @@ test.describe('restore', function () {
     assert.equal(fromFile.stdout, 'const k = "' + F.OPENAI_KEY + '"; // <EMAIL_4>\n');
     assert.equal(fromFile.stderr, '[PasteShield] Restored 1 placeholder(s) (1 unresolved: <EMAIL_4>)\n');
 
+    vault.tokenToSecret['<ENV_SECRET_1>'] = 'W1&n@2';
+    cli.saveVaultToFile(vault, vaultFile);
+    var escaped = await h.withStdin('value="&lt;ENV_SECRET_1&gt;" u:%3CENV_SECRET_1%3E@h <ENV\\_SECRET\\_1> &lt;EMAIL_4&gt;', function () {
+      return h.captureOutput(function () { return cli.runRestore(args(['restore', '--vault', vaultFile])); });
+    });
+    assert.equal(escaped.stdout, 'value="W1&amp;n@2" u:W1%26n%402@h W1&n@2 &lt;EMAIL_4&gt;', '#212');
+    assert.equal(escaped.stderr, '[PasteShield] Restored 3 placeholder(s) (1 unresolved: <EMAIL_4>)\n');
+
     var fromStdin = await h.withStdin('<OPENAI_KEY_1>', function () {
       return h.captureOutput(function () { return cli.runRestore(args(['restore', '--vault', vaultFile])); });
     });

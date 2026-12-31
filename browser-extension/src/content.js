@@ -20,7 +20,6 @@
 (function (root) {
   'use strict';
 
-  var PLACEHOLDER_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/g;
   var OVERLAY_TAG = 'pasteshield-overlay';
   var NOTICE_TAG = 'pasteshield-notice';
   var OWN_SELECTOR = OVERLAY_TAG + ',' + NOTICE_TAG;
@@ -136,6 +135,7 @@
    */
   function start(env) {
     var core = env.core;
+    var placeholderRe = new RegExp(core.RESTORABLE_SOURCE, 'g');
     var Settings = env.settings;
     var doc = env.document;
     var win = env.window;
@@ -864,7 +864,7 @@
       }
       var count = 0;
       var at = 0;
-      joined.replace(PLACEHOLDER_RE, function (token, offset) {
+      joined.replace(placeholderRe, function (token, offset) {
         if (!knownToken(token)) return token;
         var range = doc.createRange();
         while (starts[at] + texts[at].nodeValue.length <= offset) at += 1;

@@ -18,7 +18,11 @@
   var ALLOWED_PREFIXES = ['SHIELDPRO', 'STUDIOALL'];
   var verifiedVaultMap = typeof WeakMap === 'function' ? new WeakMap() : null;
   var PLACEHOLDER_EXACT_RE = /^<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>$/;
-  var PLACEHOLDER_ANY_RE = /<([A-Z][A-Z0-9_]{1,40})_([1-9]\d*)>/g;
+  // The placeholder as restore reads it: plain, and as XML, a URL, JSON and Markdown source write it (#212).
+  // browser-extension/src/page-clipboard.js has a copy: it runs in the page, without this file.
+  var RESTORABLE_SOURCE = ['\\\\<@\\\\>', '<@>', '&lt;@&gt;', '%3[Cc]@%3[Ee]', '\\\\u003[Cc]@\\\\u003[Ee]'].join('|')
+    .replace(/@/g, '[A-Z](?:[A-Z0-9]|\\\\?_){1,40}\\\\?_[1-9]\\d*');
+  var RESTORABLE_RE = new RegExp(RESTORABLE_SOURCE);
 
   var IGNORED_ENV_VALUES = {
     'true': true,
@@ -287,8 +291,7 @@
   function hasExistingPlaceholder(str) {
     /* node:coverage ignore next */ // callers only pass non-empty matches
     if (!str) return false;
-    PLACEHOLDER_ANY_RE.lastIndex = 0;
-    return PLACEHOLDER_ANY_RE.test(str);
+    return RESTORABLE_RE.test(str);
   }
 
   // A value that starts with '$' and is made only of references (#174): `$NAME`, `${…}`, `$(…)`, `$env:NAME`, `$obj->prop`,
@@ -2604,7 +2607,7 @@
     text = text.replace(
       /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
       function (full, prefix, password) {
-        if (isVariableReference(password)) return full;
+        if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('URL_PASSWORD', password);
       }
     );
@@ -2887,9 +2890,24 @@
     return result();
   };
 
+  /** The value written the way its placeholder was; one copied out of XML or a URL is escaped already and stays as it is. */
+  function encodeLike(token, value) {
+    if (token.charAt(0) === '&') {
+      if (/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/i.test(value) && !/[<>"']|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(value)) return value;
+      return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    if (token.charAt(0) === '%') {
+      if (/^(?:[\w.~-]|%[\da-f]{2})*$/i.test(value)) return value;
+      // a lone surrogate has no URL form and would throw
+      return value.replace(/[\ud800-\udbff][\udc00-\udfff]|[^\w.~\ud800-\udfff-]/g, function (c) { return encodeURIComponent(c); });
+    }
+    return token.charAt(1) === 'u' ? JSON.stringify(value).slice(1, -1) : value;
+  }
+
   /**
    * Restores PasteShield placeholders (<OPENAI_KEY_1>, <DB_URI_1>, etc.) back to
-   * their exact original values stored in this SessionVault.
+   * their exact original values stored in this SessionVault. An escaped placeholder
+   * (`&lt;OPENAI_KEY_1&gt;`, `%3COPENAI_KEY_1%3E`) gets its value escaped the same way.
    */
   SessionVault.prototype.restore = function (textWithPlaceholders) {
     var input = String(textWithPlaceholders == null ? '' : textWithPlaceholders);
@@ -2905,15 +2923,16 @@
     var restoredCount = 0;
     var unresolved = [];
 
-    var output = input.replace(/<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/g, function (token) {
+    var output = input.replace(new RegExp(RESTORABLE_SOURCE, 'g'), function (written) {
+      var token = '<' + /[A-Z][A-Z0-9_\\]+\d/.exec(written.replace(/^(?:%|\\u00)3C/, ''))[0].replace(/\\/g, '') + '>';
       if (Object.prototype.hasOwnProperty.call(self.tokenToSecret, token)) {
         restoredCount += 1;
-        return self.tokenToSecret[token];
+        return encodeLike(written, self.tokenToSecret[token]);
       }
       if (unresolved.indexOf(token) === -1) {
         unresolved.push(token);
       }
-      return token;
+      return written;
     });
 
     return {
@@ -3356,6 +3375,7 @@
     ALLOWED_PREFIXES: ALLOWED_PREFIXES,
     CATEGORY_SEVERITY: CATEGORY_SEVERITY,
     FREE_NAMES_TO_MASK: FREE_NAMES_TO_MASK,
+    RESTORABLE_SOURCE: RESTORABLE_SOURCE,
     normalizeLicenseKey: normalizeLicenseKey,
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
