@@ -14,6 +14,8 @@
 // In both languages the install steps start with `ext install <our id>` and search by that id, as a same-named
 // extension ranks above ours for "PasteShield" (#167), and the copy has no package size or detector count (#168).
 // It promises no absolute safety, and the sample it opens with is made up, comes out masked and restores (#177).
+// In each language the plan cards, demo badges and buttons show no text of the other one: no plan name or bullet sits
+// outside a data-lang pair, and every badge and button has Chinese text in Chinese (#195).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -150,6 +152,27 @@ const checkCopy = (lang, { steps, text }) => {
   const promise = /never leak|zero[- ]leak|\b0 secrets\b|safe prompt|\bsafely\b|告别[^。]{0,12}误粘|可安全发给/i.exec(text);
   if (promise) failures.push(`${lang}: the copy promises that no secret can leak: "${promise[0]}"`);
 };
+const untranslated = (lang) => {
+  const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const short = (el) => el.textContent.trim().replace(/\s+/g, ' ').slice(0, 60);
+  const out = [];
+  const plans = [...document.querySelectorAll('.price-card h3, .price-card li')];
+  if (!plans.length) out.push('no plan names or bullets found');
+  for (const el of plans) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (t.textContent.trim() && !t.parentElement.closest('[data-lang]')) { out.push(`plan text outside a data-lang pair: "${short(el)}"`); break; }
+    }
+    const shown = [...el.querySelectorAll('[data-lang]')].filter(visible).map((x) => x.dataset.lang);
+    if (shown.length !== 1 || shown[0] !== lang) out.push(`plan text shows [${shown}]: "${short(el)}"`);
+  }
+  for (const el of document.querySelectorAll('.vault-counter, .step-badge, .price-tag span, button')) {
+    if (!visible(el) || el.id === 'langToggleBtn') continue;
+    const han = /\p{Script=Han}/u.test(el.innerText);
+    if (/\p{L}/u.test(el.innerText) && han !== (lang === 'zh')) out.push(`label in the wrong language: "${el.innerText.trim()}"`);
+  }
+  return out;
+};
 const checkSample = async (page, where) => {
   const v = await page.evaluate(() => Object.fromEntries(['rawInputArea', 'sanitizedOutputArea', 'restoreTestArea'].map((id) => [id, document.getElementById(id).value])));
   const secrets = [...v.rawInputArea.matchAll(/^[A-Z_]+(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z_]*=(\S{8,})$/gm)].map((m) => m[1]);
@@ -186,6 +209,7 @@ try {
         }), lang));
       }
       const m = await page.evaluate(measure, width);
+      for (const u of await page.evaluate(untranslated, lang)) failures.push(`${width}×${height} ${lang}: ${u}`);
       const where = `${width}×${height} ${lang}`;
       await restoreDemo(page).catch((e) => failures.push(`${where}: cannot run the playground (${e.message.split('\n')[0]})`));
       checkPlaygroundEnd(where, await page.evaluate(playgroundEnd, MARKETPLACE));
