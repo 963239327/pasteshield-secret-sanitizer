@@ -2210,6 +2210,7 @@ test.describe('leaks by shape of the name or value', function () {
       'Passwort: %P', 'Kennwort: %P', 'Contraseña: %P', 'Contrasen\u0303a: %P', 'Mot de passe : %P', 'Mot de passe\u00a0: %P', 'Senha: %P', 'パスワード：%P', 'パスワードは %P', '비밀번호: %P', 'Пароль: %P',
       '**密钥：** %P', '**Passwort:** %P', '**Contraseña**: %P', '**Пароль:** `%P`', '"密钥": "%P"', 'Das Passwort ist %P', 'Пароль:\n%P', '| 用户 | 密钥 |\n|---|---|\n| a | %P |', '| User | Passwort |\n|---|---|\n| a | %P |'
     ]));
+    masks([['令牌：aB3$xY7z', 'aB3$xY7z']]);
     keeps([
       '密钥：请联系管理员', '令牌：已过期', '密钥长度：256', '令牌：JWT/RS256', '密钥：RSA-2048', '密钥：AES-256-GCM', '密钥：${API_KEY}', 'Token：required', 'Passwort: erforderlich', 'Contraseña: obligatoria', 'Mot de passe : obligatoire',
       'Mot de passe oublié ?', 'Senha: mínimo 8 caracteres', 'Пароль: обязательно', '비밀번호: 필수', 'パスワード：必須'
@@ -2223,11 +2224,11 @@ test.describe('leaks by shape of the name or value', function () {
       'docker login -u a --password \\\n  %P', 'docker login -u a --password \\\r\n  %P reg.example.com', 'curl -u \\\n admin:%P https://example.com', 'mysqldump --password `\n  %P'
     ]));
     var key = 'k7Qm2vR9tLpZ4wNx8cBd3sHf';
-    masks([['Client secret\n' + key, key]]);
+    masks([['Client secret\n' + key, key], ['API Key\n' + key.slice(0, 16), key.slice(0, 16)]]);
     var joined = Core.createVault().sanitize('password = (\n  "Tr0ub4dor"\n  "-Horse88"\n)');
     assert.equal(joined.sanitizedText, 'password = (\n  "<ENV_SECRET_1>"\n  "<ENV_SECRET_2>"\n)');
     keeps([
-      'Password\nForgot your password?', '### Password\nMust be at least 12 characters', 'const password =\n  getPassword();', 'Password\nConfirm password', 'API Key\nOAuth2Client', 'Password\nOAuth2Client', 'Token\nv1.2.3-beta4',
+      'Password\nForgot your password?', '### Password\nMust be at least 12 characters', 'const password =\n  getPassword();', 'Password\nConfirm password', 'API Key\nOAuth2Client', 'Password\nOAuth2Client', 'API Key\nHttp2Server', 'Password\nHttp2Server', 'Token\nv1.2.3-beta4',
       'const password =\n  "Password is required";', 'password:\n  "min_length": 12', 'docker login --password \\\n  $PASS'
     ]);
   });
@@ -2254,6 +2255,10 @@ test.describe('leaks by shape of the name or value', function () {
     hides(head + '\nthe rest of the log', K + '\nthe rest of the log');
     hides(head + '...\nnext', K + '...\nnext');
     hides(head + '\n' + rows[5].slice(0, 20), K);
+    hides(head + '\n' + rows[5].slice(0, 16) + '... [cut]', K + '... [cut]');
+    hides(head + '\nQxZ=', K);
+    ['ok', 'Finished', 'finished2go'].forEach(function (word) { hides(head + '\n' + word, K + '\n' + word); });
+    hides([begin, rows[0].slice(0, 32), rows[1].slice(0, 32)].join('\n'), K);
     hides('first line\n' + tail + '\nlast line', 'first line\n' + K + '\nlast line');
     hides('cut: ' + rows[4].slice(20) + '\n' + tail, 'cut: ' + K);
     hides(prefixed(head, '     #→'), '     1→' + K);
