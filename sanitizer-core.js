@@ -1300,6 +1300,59 @@
     return hits;
   }
 
+  // A label as people write it in notes, wikis, chats and AI replies (#192): `**Password:** …`, `*API Key* - …`,
+  // `<b>Password:</b> …`, `**密码：** …`, `API Key: …`, and a label whose value stands alone on the next line. The names are
+  // the usual ones with a blank allowed inside. LABELS_RE's groups: opening marks, name, marks before and after the
+  // separator, line break, quote, quoted value, bare value.
+  var LABEL_WORDS = SECRET_NAME_ENDINGS.replace(/\[_-\]\?/g, '[ _-]?').replace(/\[_\.-\]\?/g, '[ _.-]?');
+  var LABEL_TAIL = 's?(?:[ \\t]*\\([^()\\r\\n]{0,40}\\))?(?:[ \\t]+(?:for|of|on)(?:[ \\t]+[\\w.-]{1,30}){1,3}?)?';
+  var LABEL_MARKS = '(?:[*_`]{1,3}|</?(?:b|strong|em|i|u|code|span)(?:\\s[^<>]{0,120})?>)';
+  var LABEL_VALUE = '[ \\t]*(\\r?\\n(?:[ \\t]*\\r?\\n)?[ \\t]*(?:```\\w{0,12}\\r?\\n[ \\t]*)?)?(?:(["\'`])([^\\s"\'`]{6,200})\\6|((?:[^\\s"\'`<]|<(?!/|br\\b|[A-Z_]+\\d))(?:[^\\s`<]|<(?!/|br\\b|[A-Z_]+\\d)){5,199}))';
+  var LABELS_RES = [
+    // marks or an element open right before the label
+    new RegExp('(?<![\\w*`])((?:[*_`]{1,3}|<(?:b|strong|em|i|u|code|span|li|p|td|th|dt|div)(?:\\s[^<>]{0,120})?>){1,3})[^\\r\\n:：=*<>`]{0,60}?(' + LABEL_WORDS + '|密码|密碼|口令)' + LABEL_TAIL +
+      '(' + LABEL_MARKS + '{0,3})(?:[ \\t]*(?:[:：=]|[-\u2013\u2014](?=[ \\t])|是|为|為|(?:is|was)(?=[ \\t:]):?)|</(?:td|th|dt)>\\s{0,60}<(?:td|dd)(?:\\s[^<>]{0,120})?>)[ \\t]*(' + LABEL_MARKS + '{0,3})' + LABEL_VALUE, 'gi'),
+    // no marks: a name with a blank in it, which the assignment rules do not read
+    new RegExp('(?<![\\w$.-])()((?:' + LABEL_WORDS.split('|').filter(function (word) { return /\[ /.test(word); }).join('|') + ')(?<=[ ]\\w{1,10}))' + LABEL_TAIL +
+      '()[ \\t]*(?:[:：=]|(?:is|was)(?=[ \\t:]):?)()' + LABEL_VALUE, 'gi'),
+    // no marks, the value on the next line
+    new RegExp('(?<=(?:^|\\n)[ \\t]{0,20}(?:[A-Za-z][\\w\'-]{0,20} ){0,4})()(' + LABEL_WORDS + '|密码|密碼|口令)()[ \\t]*[:：]()(?=[ \\t]*\\r?\\n)' + LABEL_VALUE, 'gi')
+  ];
+  var LABEL_ALONE_RE = /^["'`]?(?:[*_]{1,3}|<\/?\w{1,10}>){0,3}[ \t\\|]*(?:$|[\r\n(])/;
+  var NOT_LABEL_VALUE_RE = /^(?:[{(]|&(?:lt|nbsp|#\w+);|\w+:\/\/|(?:oauth|ctrl|cmd|alt|shift|option)(?![a-z]))|\]\(|\][+*{]/i;
+
+  /** The values of labels, as { start, end } offsets in `text` (#192). */
+  function labelledSecrets(text) {
+    var hits = [];
+    LABELS_RES.forEach(function (re) {
+      text.replace(re, function (full, open, word, before, after, nextLine, quote, quoted, bare, offset) {
+        var value = quoted || bare;
+        var start = offset + full.length - value.length - (quote ? 1 : 0);
+        var closed = before + after || /</.test(open);
+        if (!quote) {
+          // `**Password: …**`: the closing marks are not part of the value
+          if (open && !closed) {
+            var marks = /[*_`]*$/.exec(open)[0].length;
+            var tail = /[*_]*$/.exec(value)[0].length;
+            closed = tail >= marks;
+            value = value.slice(0, value.length - Math.min(tail, marks));
+          }
+          value = value.replace(/[,;]+$|\\$|\)[.,;]*$/, function (run) { return /\(/.test(value) && run.charAt(0) === ')' ? run : ''; });
+        }
+        var end = start + value.length;
+        // `*password = buf2` is C, not emphasis
+        if ((open && !closed && !(quote && text.charAt(end + 1) === '*')) || NOT_LABEL_VALUE_RE.test(value) || value.length < 6 || word === 'PASS') return full;
+        var alone = LABEL_ALONE_RE.test(text.substr(end, 60));
+        var strong = value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+        var password = /^p|密|口令/i.test(word) && !/key$/i.test(word);
+        if (nextLine ? !(alone && strong) : !strong && !(alone && (password || (value.length >= 8 && /\d/.test(value))))) return full;
+        if (isProsePassword(value) || (password && /^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) hits.push({ start: start, end: end });
+        return full;
+      });
+    });
+    return hits;
+  }
+
   // What a tool puts before a line it shows (#191): `path:12:` and `path:` (grep, rg, git grep, with a revision or a
   // column), `path-12-` (their context lines), `12:`, `12\t`, `12→`, `12 |` and `12. ` (viewers), `web-1  | ` (Docker
   // Compose), `[pod/web/app] ` (kubectl) and `[INFO] `. Nothing after the prefix is taken, so YAML keeps its indentation.
@@ -1343,7 +1396,7 @@
 
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text, unprefixed) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text),
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
       unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {

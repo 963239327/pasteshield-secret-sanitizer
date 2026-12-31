@@ -2456,7 +2456,26 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191)', function () {
+  test('a password after a bold, HTML or spaced label, and one alone below its label (#192)', function () {
+    masks(withP([
+      '## Staging\n**URL:** https://staging.example.com\n**User:** admin\n**Password:** %P', '**Password**: %P', '**Password: %P**', '- **Password** - %P', '**Password:** `%P`', '**Password: `%P`**', '*Password:* %P', '__Password:__ %P',
+      '<b>Password:</b> %P', '<strong>Password</strong>: %P<br>', '<li>Password: %P</li>', '<td>Password</td><td>%P</td>', '<dt>Password</dt>\n<dd>%P</dd>', '**密码：** %P', '**密码**：%P', '**密码是** %P',
+      '***Password:*** %P', '- `password`: `%P`', '**`DB_PASSWORD`:** `%P`', '**Admin password (temporary):** %P', '**Password for staging:** %P', '**Password** is %P', '**Password:** "%P"', '**Password:** %P (change it)', '**Password:** %P, then log in', '**Password:** %P\\\n**User:** a',
+      '**🔑 API Key:** %P', 'API Key: %P', '- Access Key: `%P`', 'The API key is %P', '**Auth token:** %P', '(**Password:** %P)',
+      'Password:\n%P', '**Password:**\n\n%P', '**Password:**\n```text\n%P\n```', '密码：\n%P', '2: **Password:** %P'
+    ]));
+    masks([
+      ['**API Key:** k7mq2vr9tlpz4wn', 'k7mq2vr9tlpz4wn'], ['**Password:** 48151623', '48151623'], ['**密码：** 48151623', '48151623'], ['**Password:** hunter2!', 'hunter2!'], ['**Password: hunter2***', 'hunter2*'],
+      ['**Password:** a<b(c)9*', 'a<b(c)9*'], ['**Password:** a"b\'c9$x', 'a"b\'c9$x']
+    ]);
+    keeps([
+      '**Password:** required', '**Token:** see the docs', '**Password:** at least 12 characters', '*password = buf2x3y', '*password = buffer2;', '**Token:** OAuth2.0', '**Access key:** Ctrl+Shift+1', '**Password:** <your-password>',
+      '**API key:** [Get one2](https://x.y/z1)', '**API key:** https://x.y/Keys1', '**Password:** ${DB_PASSWORD}', '**Password:** `DB_PASSWORD`', '**PASS**: Test12Login', '**Max tokens:** 128000', '**Token:** 48151623', 'API key: required',
+      'password:\n  type: string', 'Password:\nstep2 is next', 'Private key: /etc/ssl/key2.pem', '<label>Password: <input></label>', '<p>Token: {token.id2}</p>', '<b>TOKEN</b>=<i>&lt;TOKEN_1&gt;</i>', '**Password:** ab1**', '**Password:** v2-login page', '<td>Web Token</td><td><code>eyJ[A-Za-z0-9]+</code></td>'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191, #192)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
@@ -2464,7 +2483,8 @@ test.describe('leaks by shape of the name or value', function () {
       'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/',
       'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t',
       'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n',
-      '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:']
+      '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:',
+      '**Password:** ', '**password** for a b ', '*', '_', '<b>', '`', 'API Key ', 'API key: a', 'password:\n', 'a password: \n', '密码：\n', '**密码']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {
