@@ -1665,6 +1665,36 @@ test('Redis server, config, sentinel and ACL passwords are redacted and restored
   assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
 });
 
+test('a masked token after "user <word>" is not read as a Redis ACL password (#196)', function () {
+  var token = 'gh' + 'p_' + 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF3hJ6';
+  ['user token ', 'user deploy: ', 'user token: ', 'user token on ', 'ACL SETUSER bob on '].forEach(function (lead) {
+    var vault = Core.createVault();
+    var masked = vault.sanitize(lead + token).sanitizedText;
+    assert.equal(masked, lead + '<GITHUB_TOKEN_1>');
+    assert.equal(vault.restore(masked).restoredText, lead + token);
+  });
+  var pair = 'user alice >Summer2026!Acl ' + token + ':*';
+  assert.equal(Core.createVault().sanitize(pair).sanitizedText, 'user alice ><CLI_PASSWORD_1> <GITHUB_TOKEN_1>:*');
+  var prose = 'user guide <https://example.com/docs>\nuser list <id>';
+  assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
+  assert.equal(Core.createVault().sanitize('user Jane <jane.fake@example.com>').sanitizedText, 'user Jane <<EMAIL_1>>');
+});
+
+test('a Redis ACL password is masked whole, with or without ACL words, also when it holds < or > (#196)', function () {
+  [
+    'user alice >%P', 'user alice <%P', 'user alice on >%P', 'user alice off <%P', 'user alice >%P nopass', 'user alice resetpass >%P',
+    'user alice >%P ~cached:*', 'user alice >%P +get', 'user alice >%P -@all', 'user alice >%P &news.*', 'ACL SETUSER alice >%P'
+  ].forEach(function (line) {
+    ['Summer2026!Acl', 'Sum<mer>2026', 'Sum>mer2026'].forEach(function (password) {
+      var vault = Core.createVault();
+      var masked = vault.sanitize(line.replace('%P', password)).sanitizedText;
+      assert.equal(masked, line.replace('%P', '<CLI_PASSWORD_1>'));
+      assert.equal(vault.restore(masked).restoredText, line.replace('%P', password));
+    });
+  });
+  assert.equal(Core.createVault().sanitize('user alice <Sum2026> on').sanitizedText, 'user alice <<CLI_PASSWORD_1> on');
+});
+
 test('secret constants given as call arguments, compound assignments and Dockerfile ENV are redacted (#154)', function () {
   var secrets = [
     "define( 'DB_PASSWORD', 'Winter2026!WpConf' );", 'define("DB_PASSWORD", "Winter2026!WpDq");',

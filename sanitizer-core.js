@@ -614,6 +614,11 @@
   // Secret stores that take NAME=VALUE pairs (#53): every value is a secret, whatever its name; `vault kv put k=@file`
   // reads a file.
   var SECRET_STORE_SET_RE = /(\b(?:(?:fly|flyctl|doppler|supabase)[ \t]+secrets[ \t]+set|vault[ \t]+kv[ \t]+(?:put|patch))\b)((?:[^\r\n|;&]|\\\r?\n)*)/g;
+  // An operator and a password in a Redis ACL; a placeholder is neither (#196)
+  function aclPassword(notOperator) {
+    var PLACEHOLDER = '<[A-Z][A-Z0-9_]*_\\d+>';
+    return new RegExp('((?:^|[ \\t])(?!' + PLACEHOLDER + (notOperator || '') + ')[<>])((?:(?!' + PLACEHOLDER + ')[^\\s\'"])+)', 'g');
+  }
   // Commands that can hold several secrets (#60): each match is the whole command, then every secret option or pair in
   // it is replaced. openssl enc -k <password> / -K <hex key>; ssh-keygen -P <old> -N <new passphrase>;
   // `rclone config create|update|password <remote> …` `key value` (or key=value) pairs, only secret keys, a JSON token
@@ -625,8 +630,10 @@
       /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g],
     // Redis ACL users (#153): `user <name> on >password` in redis.conf / users.acl and `ACL SETUSER <name> … >password`;
     // '<password' removes one, which still names it
-    [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, /((?:^|[ \t])[<>])([^\s'"<>]+)/g],
-    [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, /((?:^|[ \t])[<>])([^\s'"<>]+)/g]
+    [/(^[ \t]*user[ \t]+[^\s]+)(?=[^\r\n]*[ \t](?:on|off|nopass|resetpass|[~+&-][^\s]+)(?:[ \t]|\r?$))([^\r\n]*)/gm, aclPassword()],
+    [/(\bACL[ \t]+SETUSER[ \t]+[^\s]+)((?:[^\r\n|;&]|\\\r?\n)*)/gi, aclPassword()],
+    // Without an ACL word, `user Jane <jane@…>` is prose; `user alice >password` is still a rule
+    [/(^[ \t]*user[ \t]+[^\s]+)([^\r\n]*)/gm, aclPassword('|<[^\\s<>]+>[.,;:)]*(?:[ \\t\\r]|$)')]
   ];
   // Network device and server configuration (#188). The keywords start the line, after a device prompt at most, so prose
   // and `no snmp-server community` stay. TYPE is Cisco's encryption type, VALUE the password, END the end of the line.
