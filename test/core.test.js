@@ -2458,7 +2458,7 @@ test.describe('leaks by shape of the name or value', function () {
 
   test('a password after a bold, HTML or spaced label, and one alone below its label (#192)', function () {
     masks(withP([
-      '## Staging\n**URL:** https://staging.example.com\n**User:** admin\n**Password:** %P', '**Password**: %P', '**Password: %P**', '- **Password** - %P', '**Password:** `%P`', '**Password: `%P`**', '*Password:* %P', '__Password:__ %P',
+      '## Staging\n**URL:** https://staging.example.com\n**User:** admin\n**Password:** %P', '**Password**: %P', '**Password: %P**', '- **Password** - %P', '**Password:** `%P`', '**Password: `%P`**', '**Password: "%P"**', '*Password:* %P', '__Password:__ %P',
       '<b>Password:</b> %P', '<strong>Password</strong>: %P<br>', '<li>Password: %P</li>', '<td>Password</td><td>%P</td>', '<dt>Password</dt>\n<dd>%P</dd>', '**密码：** %P', '**密码**：%P', '**密码是** %P',
       '***Password:*** %P', '- `password`: `%P`', '**`DB_PASSWORD`:** `%P`', '**Admin password (temporary):** %P', '**Password for staging:** %P', '**Password** is %P', '**Password:** "%P"', '**Password:** %P (change it)', '**Password:** %P, then log in', '**Password:** %P\\\n**User:** a',
       '**🔑 API Key:** %P', 'API Key: %P', '- Access Key: `%P`', 'The API key is %P', '**Auth token:** %P', '(**Password:** %P)',

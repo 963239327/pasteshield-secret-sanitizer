@@ -1225,9 +1225,9 @@
 
   /**
    * The arguments of a call whose bracket opened just before `at`, as { start, text }; [] when it does not close nearby.
-   * With a `reach`, that many characters are read and the arguments that ended within them count.
+   * With a `reach`, that many characters are read and the arguments that ended within them count; `count` ends it sooner.
    */
-  function callArguments(text, at, reach) {
+  function callArguments(text, at, reach, count) {
     var args = [];
     var depth = 0;
     var quote = '';
@@ -1244,7 +1244,7 @@
       } else if ((ch === ',' && !depth) || ((ch === ')' || ch === ']' || ch === '}') && --depth < 0)) {
         var raw = text.slice(from, i);
         args.push({ start: from + raw.search(/\S|$/), text: raw.trim() });
-        if (depth < 0) return args;
+        if (depth < 0 || args.length === count) return args;
         from = i + 1;
       }
     }
@@ -1284,8 +1284,8 @@
     SIGNING_CALL_RE.lastIndex = WRAPPED_SECRET_RE.lastIndex = 0;
     while ((m = SIGNING_CALL_RE.exec(text))) {
       var index = SIGNING_ARGUMENT[m[1]];
-      var signing = callArguments(text, SIGNING_CALL_RE.lastIndex, SIGNING_LIMIT);
-      if (index < 0) signing.slice(0, 2).forEach(function (arg) { add(unwrapped(arg)); });
+      var signing = callArguments(text, SIGNING_CALL_RE.lastIndex, SIGNING_LIMIT, index < 0 ? 2 : index + 1);
+      if (index < 0) signing.forEach(function (arg) { add(unwrapped(arg)); });
       else add(unwrapped(signing[index]));
     }
     while ((m = WRAPPED_SECRET_RE.exec(text))) {
