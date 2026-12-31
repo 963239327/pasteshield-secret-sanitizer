@@ -1970,7 +1970,7 @@ test('content: a large file of unknown type is judged by its first 64 KB: text i
     for (var file of held.concat(gone)) {
       got.length = 0;
       way([nul, file]);
-      await wait(60);
+      for (var i = 0; i < 200 && (t.cs.notice.panel.hidden || !t.cs.notice.status.textContent); i++) await wait(50);
       assert.equal(got.length, 0, file.name + ' waits');
       assert.match(t.cs.notice.status.textContent, new RegExp('^PasteShield held back ' + file.name + ': text files over 5 MB'));
       t.cs.notice.original.click();
@@ -1979,7 +1979,7 @@ test('content: a large file of unknown type is judged by its first 64 KB: text i
     got.length = 0;
     way([nul, latin]);
     assert.equal(got.length, 0, 'the page waits for the check');
-    await wait(60);
+    for (var j = 0; j < 200 && !got.length; j++) await wait(50);
     assert.deepEqual(got, [[nul, latin]], 'binary files go as they are');
     assert.equal(t.cs.notice.panel.hidden, true, 'without a word');
   }
