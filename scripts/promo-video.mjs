@@ -11,7 +11,7 @@
  * captions burned in and as .srt and .vtt, a poster frame, browser.gif, editor.gif, and for the media gate (D-030) full-size
  * frames and a contact sheet of each file. A video goes public only after the owner's yes on a decision issue.
  *
- *   FFMPEG=<ffmpeg with libx264> ~/.cache/oog-wt/heavy.sh --exclusive node scripts/promo-video.mjs --out=<dir>
+ *   FFMPEG=<ffmpeg with libx264> ~/.cache/oog-wt/heavy.sh node scripts/promo-video.mjs --out=<dir>
  *     --code-server=<dir with bin/code-server> --vsix=<released .vsix> [--only=<cut>] [--reuse=page,editor] [--gifs]
  * --reuse keeps the takes of an earlier run in the same --out: with both, only the rendering runs again (--gifs: the GIFs).
  */
