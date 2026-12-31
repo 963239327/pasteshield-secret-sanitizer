@@ -2497,7 +2497,22 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191, #192, #193)', function () {
+  test('a secret inside an object or a YAML block named after it (#194)', function () {
+    masks(withP([
+      '{\n  "db_password": {\n    "sensitive": true,\n    "type": "string",\n    "value": "%P"\n  },\n  "url": {\n    "type": "string",\n    "value": "Release-2026b"\n  }\n}',
+      '{"db_password":{"sensitive":true,"type":"string","value":"%P"},"url":{"value":"Release-2026b"}}', '"adminPassword": {"value": "%P"}', '"adminPassword": {\n  "value": "%P"\n}', '"api_key":\n{\n  "value": "%P"\n}',
+      '"DbPassword": {"Type": "String", "NoEcho": true, "AllowedPattern": "[a-z]{3}", "Default": "%P"}', 'db_password = {\n  type = "string"\n  sensitive = true\n  value = "%P"\n}', '"dbPass": {"value": "%P"}', "apiToken: { type: String, defaultValue: '%P' }",
+      'Parameters:\n  DbPassword:\n    Type: String\n    Default: %P\n  Name:\n    Default: Release-2026b\n', '  DbPassword:\r\n    Type: String\r\n\r\n    Default: "%P"\r\n', 'dbPass:\n  value: %P',
+      'inputs:\n  password:\n    description: x\n    required: true\n    default: %P # test\n  region:\n    default: us-east-1b\n', "password: # the db\n\n  # note\n  default: '%P'"
+    ]));
+    keeps([
+      '"password": {"type": "string", "default": ""}', 'password:\n  type: string', 'password:\n  type: string\nother:\n  default: Release-2026b', '"token": {"value": null}', '"token": {"value": "${{ secrets.TOKEN }}"}', 'token:\n  default: ${{ github.token }}',
+      '"password": {"label": {"value": "Release-2026b"}}', 'password:\n  schema:\n    default: Release-2026b', '"password": {"value": "password"}', '"password": {"value": "Enter your password"}', 'password:\n  default: Your password here',
+      '"password": {"type": "string"}, "value": "Release-2026b"', 'password:\n  value: *anchor1x', 'password:\n  value: |\n', 'password:\n  value: !Ref DbPassword1', 'password: { value: form.password1 }', 'password:\n  type: a\rb\n'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187, #188, #191, #192, #193, #194)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
@@ -2507,7 +2522,7 @@ test.describe('leaks by shape of the name or value', function () {
       'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n',
       '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:',
       '**Password:** ', '**password** for a b ', '*', '_', '<b>', '`', 'API Key ', 'API key: a', 'password:\n', 'a password: \n', '密码：\n', '**密码',
-      'jwt.sign(', 'jwt.sign(a,', 'signWith("', 'hmac.new([]byte(', 'secret = []byte(', 'JWT.encode a, ', 'secret:', '[]byte([]byte(']
+      'jwt.sign(', 'jwt.sign(a,', 'signWith("', 'hmac.new([]byte(', 'secret = []byte(', 'JWT.encode a, ', 'secret:', '[]byte([]byte(', 'password:{', '"password":{"', 'password={value=', 'password={a=b\n', 'password:\n a: b\n', ' password:\n  value: a #\n']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {

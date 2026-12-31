@@ -733,15 +733,17 @@
   // a form's label for a password field, not a password
   var LABEL_RE = /\b(?:your|enter|here|password|secret|token|key|required)\b/i;
 
+  function isNamedValue(value, name) {
+    return !isSkippableEnvValue(value) && value.toLowerCase() !== name.toLowerCase() && !VALIDATION_RULE_RE.test(value) &&
+      !(PROSE_VALUE_RE.test(value) && LABEL_RE.test(value));
+  }
+
   /** The values of secrets named in a neighbouring field: { start, end } offsets in `text` (#171). */
   function pairedSecrets(text) {
     var hits = [];
     if (!/value\b|\bvariable\b/i.test(text)) return hits;
     var add = function (start, value, name) {
-      if (isSkippableEnvValue(value) || value.toLowerCase() === name.toLowerCase() || VALIDATION_RULE_RE.test(value)) return;
-      if (PROSE_VALUE_RE.test(value) && LABEL_RE.test(value)) return;
-      if (isPlainCredentialsValue(name, value)) return;
-      hits.push({ start: start, end: start + value.length });
+      if (isNamedValue(value, name) && !isPlainCredentialsValue(name, value)) hits.push({ start: start, end: start + value.length });
     };
     PAIR_RULES.slice(0, CAMEL_KEY_RE.test(text) ? 2 : 1).forEach(function (rules) {
       var m;
@@ -770,6 +772,56 @@
           return full;
         });
       });
+    });
+    return hits;
+  }
+
+  // A secret's name as the key of an object that holds its value (#194): `terraform output -json`, ARM and CloudFormation
+  // parameters, workflow inputs. The object is in braces, or indented below its name (YAML).
+  function nestedRules(words, i) {
+    var NAME = '(["\']?)((?<![\\w.$-])[\\w.-]{0,100}?(?:' + words + '))';
+    return {
+      braces: new RegExp(NAME + '\\1[ \\t]{0,20}[:=]\\s{0,80}\\{', 'g' + i),
+      indented: new RegExp('^([ \\t]{0,80})' + NAME + '\\2:[ \\t]{0,20}(?:#[^\\r\\n]{0,200})?\\r?\\n', 'gm' + i)
+    };
+  }
+  var NESTED_RULES = [nestedRules(SECRET_NAME_ENDINGS, 'i'), nestedRules(CAMEL_ENDINGS, '')];
+  var NESTED_LIMIT = 2000;
+  // HCL separates its fields by lines, so plain ones may come first in the same piece
+  var NESTED_FIELD_RE = /^((?:[\w-]{1,40}[ \t]*=[ \t]*(?:"[^"\r\n]{0,200}"|[\w.]{1,80})[ \t]*\r?\n\s{0,200}){0,8}(["']?)(?:[Vv]alue|[Dd]efault(?:Value)?)\2\s{0,20}[:=]\s{0,20}(["'`]))((?:(?!\3)[^\\\r\n]|\\.)*)\3/;
+  var YAML_LINE_RE = /([ \t]*)([^\n]*)(?:\n|$)/y;
+  var YAML_FIELD_RE = /^((["']?)(?:[Vv]alue|[Dd]efault(?:Value)?)\2:[ \t]{1,20}(["']?))(.{6,500}?)\3(?:[ \t]{1,20}#.*)?[ \t\r]{0,20}$/;
+
+  /** The values inside an object named after a secret, as { start, end } offsets in `text` (#194). */
+  function nestedSecrets(text) {
+    var hits = [];
+    if (!/value|default/i.test(text)) return hits;
+    var add = function (start, value, name) {
+      if (isNamedValue(value, name)) hits.push({ start: start, end: start + value.length });
+    };
+    NESTED_RULES.slice(0, CAMEL_KEY_RE.test(text) ? 2 : 1).forEach(function (rules) {
+      var m;
+      rules.braces.lastIndex = rules.indented.lastIndex = 0;
+      while ((m = rules.braces.exec(text))) {
+        callArguments(text, rules.braces.lastIndex, NESTED_LIMIT).forEach(function (piece) {
+          var field = NESTED_FIELD_RE.exec(piece.text);
+          if (field) add(piece.start + field[1].length, field[4], m[2]);
+        });
+      }
+      while ((m = rules.indented.exec(text))) {
+        var children = '';
+        YAML_LINE_RE.lastIndex = rules.indented.lastIndex;
+        for (var lines = 0; lines < 12; lines++) {
+          var at = YAML_LINE_RE.lastIndex;
+          var line = YAML_LINE_RE.exec(text);
+          if (/^\r?$|^#/.test(line[2])) continue;
+          if (line[1].length <= m[1].length) break;
+          children = children || line[1];
+          var field = line[1] === children && YAML_FIELD_RE.exec(line[2]);
+          // a tag, an alias, a block or a flow collection is not a plain value
+          if (field && (field[3] || !/^[&*!|>{[]/.test(field[4]))) add(at + line[1].length + field[1].length, field[4], m[3]);
+        }
+      }
     });
     return hits;
   }
@@ -1436,7 +1488,7 @@
 
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text, unprefixed) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
+    return pairedSecrets(text).concat(nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
       unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
