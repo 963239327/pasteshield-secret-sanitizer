@@ -1490,6 +1490,9 @@ test.describe('parsePolicyConfig', function () {
       'p.json: not valid JSON', 'TICKET: Unterminated group', 'STAFF: Unterminated character class', 'EMPTY: no pattern'
     ]);
     assert.deepEqual(Core.rulesNotApplied({}, true), []);
+    var vault = Core.createVault();
+    vault.isPro = function () { return true; };
+    assert.match(vault.buildSecretAuditReport([{ path: 'a', content: F.EMAIL }], options).markdown, /Rules Not Applied:\*\* 4[^]*Status: ACTION REQUIRED/);
   });
 });
 
@@ -2290,6 +2293,22 @@ test.describe('leaks by shape of the name or value', function () {
     keeps([
       'Password\nForgot your password?', '### Password\nMust be at least 12 characters', 'const password =\n  getPassword();', 'Password\nConfirm password', 'API Key\nOAuth2Client', 'Password\nOAuth2Client', 'API Key\nHttp2Server', 'Password\nHttp2Server', 'Token\nv1.2.3-beta4',
       'const password =\n  "Password is required";', 'password:\n  "min_length": 12', 'docker login --password \\\n  $PASS'
+    ]);
+  });
+
+  test('the answer to a prompt with a default, a note or a target before the colon (#208)', function () {
+    masks(withP([
+      'Password [none]: %P', 'Password (again): %P', 'Password for user admin: %P', "Password for 'https://me.example': %P", 'Password for user "admin": %P', '[sudo] password for ana: %P',
+      "Enter passphrase for key '/home/ana/.ssh/id_ed25519': %P", 'New password (min 8 characters) for ana: %P', '密码 (again): %P', '? Password %P', '? Password: %P', '✔ Password · %P'
+    ]));
+    var key = 'k7Qm2vR9tLpZ4wNx8cBd3sHf';
+    masks(['AWS Secret Access Key [None]: %', 'AWS Secret Access Key [****************abcd]: %', 'AWS Session Token [None]: %', '? Enter your API key %', '? What is your API key? %'].map(function (text) {
+      return [text.replace('%', key), key];
+    }).concat([['Password for user admin: Winter2Snow', 'Winter2Snow']])); // a password may look like a name
+    assert.equal(Core.createVault().sanitize('Password for ana@corp.example: Winter2026pwX').sanitizedText, 'Password for <EMAIL_1>: <ENV_SECRET_1>');
+    keeps([
+      'Password [required]: at least 12 characters', 'Password for user admin: incorrect', '? Password [hidden]', '? Password ********', 'AWS Secret Access Key [None]: ',
+      'AWS Secret Access Key [None]:\nDefault region name [None]: us-east-1', '[sudo] password for ana:\nBuild2026Done!', 'Tokens of type: AccessToken2Kind', '? Token name MyToken2026Ab', '? Reset password for user Admin2026X'
     ]);
   });
 

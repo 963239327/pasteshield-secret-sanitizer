@@ -1438,7 +1438,10 @@
   // the usual ones with a blank allowed inside. LABELS_RE's groups: opening marks, name, marks before and after the
   // separator, line break, quote, quoted value, bare value.
   var LABEL_WORDS = SECRET_NAME_ENDINGS.replace(/\[_-\]\?/g, '[ _-]?').replace(/\[_\.-\]\?/g, '[ _.-]?');
-  var LABEL_TAIL = 's?(?:[ \\t]*\\([^()\\r\\n]{0,40}\\))?(?:[ \\t]+(?:for|of|on)(?:[ \\t]+[\\w.-]{1,30}){1,3}?)?';
+  // what a prompt puts between a name and its colon (#208): `(again)`, `[None]`, `for user ana`, `for 'https://…'`
+  var LABEL_NOTE = '[ \\t]*(?:\\([^()\\r\\n]{0,40}\\)|\\[[^\\[\\]\\r\\n]{0,40}\\])';
+  var LABEL_FOR = '[ \\t]+(?:for|of|on)(?:[ \\t]+(?:[\\w.@\\\\/-]{1,60}|<[A-Z_]{1,40}\\d{1,9}>|\'[^\'\\r\\n]{1,120}\'|"[^"\\r\\n]{1,120}")){1,3}?';
+  var LABEL_TAIL = 's?(?:' + LABEL_NOTE + ')?(?:' + LABEL_FOR + ')?';
   var LABEL_MARKS = '(?:[*_`]{1,3}|</?(?:b|strong|em|i|u|code|span)(?:\\s[^<>]{0,120})?>)';
   var LABEL_VALUE = '[ \\t]*(\\r?\\n(?:[ \\t]*\\r?\\n)?[ \\t]*(?:```\\w{0,12}\\r?\\n[ \\t]*)?)?(?:(["\'`])([^\\s"\'`]{6,200})\\6|((?:[^\\s"\'`<]|<(?!/|br\\b|[A-Z_]+\\d))(?:[^\\s`<]|<(?!/|br\\b|[A-Z_]+\\d)){5,199}))';
   var LABELS_RES = [
@@ -1453,13 +1456,21 @@
     // an English name before a full-width colon (#201)
     new RegExp('(?<![\\w$.-])[\\w.-]{0,40}?()(' + LABEL_WORDS + ')' + LABEL_TAIL + '()[ \\t]*[：＝]()' + LABEL_VALUE, 'gi')
   ];
+  // Answered prompts (#208): any name with a note or a target before the colon, and the line Inquirer and its like leave
+  // after Enter: `? Password …`, `✔ API key · …`
+  var PROMPT_RES = [
+    new RegExp('(?<![\\w$.-])()(' + LABEL_WORDS + '|' + LOCAL_NAMES + ')s?(?:' + LABEL_NOTE + '(?:' + LABEL_FOR + ')?|' + LABEL_FOR + ')()[ \\t]*[:：]()' + LABEL_VALUE, 'gi'),
+    new RegExp('()(' + LABEL_WORDS + '|' + LOCAL_NAMES + ')(?<=(?:^|\\n)[ \\t]{0,8}[?\u2714\u2713\u221a][ \\t]{1,3}(?:[A-Za-z][\\w\'-]{0,20} ){0,6}\\2)s?(?:' + LABEL_NOTE + ')?(?:' + LABEL_FOR + '(?=[:?]))?()(?=[ \\t:?])[:?]?(?:[ \\t]*[\u00b7\u2026\u203a])?()' + LABEL_VALUE, 'gi')
+  ];
   var LABEL_ALONE_RE = /^["'`]?(?:[*_]{1,3}|<\/?\w{1,10}>){0,3}[ \t\\|]*(?:$|[\r\n(])/;
+  var NAME_LIKE_RE = /^[A-Za-z]+\d(?:[A-Z][a-z]+)+$/; // `OAuth2Client`
   var NOT_LABEL_VALUE_RE = /^(?:[{(]|&(?:lt|nbsp|#\w+);|\w+:\/\/|(?:oauth|ctrl|cmd|alt|shift|option)(?![a-z]))|\]\(|\][+*{]/i;
 
   /** The values of labels, as { start, end } offsets in `text` (#192). */
   function labelledSecrets(text) {
     var hits = [];
-    LABELS_RES.forEach(function (re) {
+    LABELS_RES.concat(PROMPT_RES).forEach(function (re) {
+      var prompt = PROMPT_RES.indexOf(re) !== -1;
       text.replace(re, function (full, open, word, before, after, nextLine, quote, quoted, bare, offset) {
         var value = quoted || bare;
         var start = offset + full.length - value.length - (quote ? 1 : 0);
@@ -1482,7 +1493,9 @@
         var password = (/^p/i.test(word) || LOCAL_PASSWORD_RE.test(word)) && !/key$/i.test(word);
         // below a label without a colon a key has to look random, and `OAuth2Client` is a name (#202)
         var random = value.length >= 16 && looksLikeRandomSecret(value, true);
-        if (nextLine) strong = random || (strong && (/[:：=]/.test(full.slice(0, full.length - value.length)) || (password && !/^[A-Za-z]+\d(?:[A-Z][a-z]+)+$/.test(value))));
+        // what follows a prompt that hides its answer is the program's output
+        if (prompt && (nextLine || !(random || (strong && (password || !NAME_LIKE_RE.test(value)))))) return full;
+        if (nextLine) strong = random || (strong && (/[:：=]/.test(full.slice(0, full.length - value.length)) || (password && !NAME_LIKE_RE.test(value))));
         if (nextLine ? !(alone && strong) : !strong && !(alone && (password || (value.length >= 8 && /\d/.test(value))))) return full;
         if (isProsePassword(value) || (password && /^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) hits.push({ start: start, end: end });
         return full;

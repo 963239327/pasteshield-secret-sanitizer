@@ -235,9 +235,10 @@ test.describe('Claude Code events', function () {
     return withAgentDir(function () {
       var line = 'INFO request served in 12 ms by worker-7 for tenant acme with status 200 and no secrets at all\n';
       var big = line.repeat(Math.ceil(1048576 / line.length)) + 'GITHUB_TOKEN=' + GITHUB + '\n';
-      var started = Date.now();
+      var started = process.cpuUsage();
       var out = hook.handleHookEvent(claude('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: big, stderr: '' } }), {});
-      assert.ok(Date.now() - started < 5000, 'took ' + (Date.now() - started) + ' ms');
+      var ms = process.cpuUsage(started).user / 1000; // not the clock: other work on the machine slows that
+      assert.ok(ms < 5000, 'took ' + ms + ' ms');
       assert.ok(out.hookSpecificOutput.updatedToolOutput.stdout.endsWith('GITHUB_TOKEN=<GITHUB_TOKEN_1>\n'));
     });
   });
