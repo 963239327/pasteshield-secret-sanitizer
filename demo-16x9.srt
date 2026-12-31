@@ -1,0 +1,103 @@
+1
+00:00:00,553 --> 00:00:01,703
+You know how it goes.
+
+2
+00:00:01,703 --> 00:00:06,263
+Something breaks, you copy the whole file, and you paste it into ChatGPT.
+
+3
+00:00:06,263 --> 00:00:08,853
+And… your API keys just went with it.
+
+4
+00:00:09,334 --> 00:00:10,934
+I mean, look at this one.
+
+5
+00:00:10,934 --> 00:00:15,914
+There's an OpenAI key, a GitHub token, and the password to the database.
+
+6
+00:00:15,914 --> 00:00:19,344
+Paste that into a chat, and all three have left your computer.
+
+7
+00:00:19,987 --> 00:00:22,667
+So let's try that again, with PasteShield on.
+
+8
+00:00:22,667 --> 00:00:26,487
+You paste, and they turn into placeholders.
+
+9
+00:00:26,487 --> 00:00:27,247
+That's it.
+
+10
+00:00:27,247 --> 00:00:28,607
+That's all the AI gets.
+
+11
+00:00:29,567 --> 00:00:31,507
+Then you send it, like you always do.
+
+12
+00:00:31,507 --> 00:00:34,447
+And here's the nice part: when the answer comes back,
+
+13
+00:00:34,447 --> 00:00:35,787
+your real keys are in it.
+
+14
+00:00:35,787 --> 00:00:37,687
+But only on your screen.
+
+15
+00:00:37,687 --> 00:00:39,557
+Copy the code, and they come along.
+
+16
+00:00:41,200 --> 00:00:43,180
+And if you type a key in by hand?
+
+17
+00:00:43,180 --> 00:00:45,340
+Press Enter, and it gets masked.
+
+18
+00:00:45,340 --> 00:00:46,930
+Press it again, and it's sent.
+
+19
+00:00:48,795 --> 00:00:53,715
+It works in ChatGPT, Claude, Gemini, Copilot, Perplexity, and a few more.
+
+20
+00:00:54,857 --> 00:00:58,737
+Oh, and if you live in VS Code or Cursor, there's a shortcut for this.
+
+21
+00:00:58,737 --> 00:01:01,627
+It copies your code with the secrets already masked.
+
+22
+00:01:03,698 --> 00:01:07,268
+And once you have your answer, another one puts the real values back.
+
+23
+00:01:10,085 --> 00:01:12,545
+All of it runs on your own computer.
+
+24
+00:01:12,545 --> 00:01:15,425
+No account, no cloud, no tracking.
+
+25
+00:01:15,425 --> 00:01:18,565
+PasteShield is free, for Chrome, Edge and VS Code.
+
+26
+00:01:18,565 --> 00:01:21,305
+So, try it before your next paste.
