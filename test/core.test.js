@@ -12,6 +12,12 @@ var gumroadFake = require('./helpers/fake-gumroad');
 var Core = require('../sanitizer-core');
 var KEYS = gumroadFake.KEYS;
 
+// CPU time, not wall-clock time: a busy machine must not fail the linear-time checks
+function cpuMs() {
+  var used = process.cpuUsage();
+  return (used.user + used.system) / 1000;
+}
+
 async function proVault(core) {
   var vault = (core || Core).createVault();
   var res = await h.withFetch(gumroadFake.createFakeGumroad().fetch, function () {
@@ -329,9 +335,9 @@ test.describe('sanitize: built-in detectors', function () {
     ].join('\n');
     assert.equal(Core.createVault().sanitize(input).sanitizedText, input);
     ['7z '.repeat(100000), 'zip '.repeat(75000) + ' -P', 'ldapsearch '.repeat(27000) + ' -w'].forEach(function (text) {
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
     });
   });
 
@@ -398,9 +404,9 @@ test.describe('sanitize: built-in detectors', function () {
     ].join('\n');
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
     ['"password '.repeat(60000) + ' send', '"password" ;'.repeat(40000) + ' send'].forEach(function (text) {
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
     });
   });
 
@@ -442,9 +448,9 @@ test.describe('sanitize: built-in detectors', function () {
     var keep = ['f(a,password=password)', 'f(a, password=password)', 'f(a,pwd=get_pwd())', 'login(user,password=self.pw)',
       'cols: id,password_hash,created_at'].join('\n');
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize('password=' + ')'.repeat(300000) + 'x');
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 
   test('redacts openssl -k/-K, ssh-keygen -P/-N and rclone config secret pairs, every one in a command (#60)', function () {
@@ -473,9 +479,9 @@ test.describe('sanitize: built-in detectors', function () {
       "rclone config create gd drive token '{}'"].join('\n');
     assert.equal(Core.createVault().sanitize(keep).sanitizedText, keep);
     ['openssl '.repeat(80000), 'ssh-keygen '.repeat(60000) + ' -N', 'rclone config create '.repeat(30000)].forEach(function (text) {
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
     });
   });
 
@@ -483,9 +489,9 @@ test.describe('sanitize: built-in detectors', function () {
     ['mysql', 'docker login', 'mongo', 'redis-cli', 'smbclient', 'curl', 'gh secret set', 'az keyvault secret set',
       'eas secret:create'].forEach(function (word) {
       var text = (word + ' ').repeat(Math.floor(300000 / (word.length + 1)));
-      var started = Date.now();
+      var started = cpuMs();
       Core.createVault().sanitize(text);
-      assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+      assert.ok(cpuMs() - started < 2000, word + ' took ' + Math.round(cpuMs() - started) + ' ms');
     });
     var k = 'S3cret' + 'Xyz';
     assert.equal(Core.createVault().sanitize('mysql -u root mysql -p' + k + '\ncurl https://curl.se -u me:' + k).sanitizedText,
@@ -1626,9 +1632,9 @@ test('passwords written in prose are redacted and restored; prose and code witho
   ].join('\n');
   assert.equal(Core.createVault().sanitize(prose).sanitizedText, prose);
   ['password is '.repeat(60000), 'use password '.repeat(50000) + 'x'.repeat(300000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1701,9 +1707,9 @@ test('SQL statements that set a password are redacted and restored; hashes, NULL
   ].join('\n');
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['CREATE USER a '.repeat(30000), 'IDENTIFIED BY '.repeat(30000), 'SET PASSWORD FOR '.repeat(30000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1756,9 +1762,9 @@ test('PowerShell and Windows command-line passwords are redacted and restored; v
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['ConvertTo-SecureString '.repeat(30000), 'cmdkey '.repeat(30000), 'psexec '.repeat(30000), 'rabbitmqctl add_user '.repeat(30000),
     ' -Password'.repeat(30000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1805,9 +1811,9 @@ test('secret-named keys with no = or : before a quoted value, Make ?= / := / += 
   ].join('\n');
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['storePassword '.repeat(30000), 'a'.repeat(200000), 'x.'.repeat(100000), ':password, '.repeat(30000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1836,9 +1842,9 @@ test('secrets behind a quoted, symbol or subscript key are redacted and restored
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['["password"]='.repeat(25000), "'password' => ".repeat(20000), '['.repeat(300000), '{ '.repeat(150000), ':password'.repeat(30000), '["' + 'password'.repeat(30000),
     `'password' => "`.repeat(20000), `["password"] = '\\`.repeat(20000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, text.slice(0, 20) + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1868,9 +1874,9 @@ test('secrets in typed declarations and prefixed, quote-holding or escaped strin
   assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
   ['password: string '.repeat(20000), 'password: a[b]'.repeat(20000), 'password = "'.repeat(25000), `password = "\\`.repeat(25000),
     '\\'.repeat(300000), '\\"password'.repeat(30000), '\\"password\\": \\"'.repeat(20000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, text.slice(0, 20) + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, text.slice(0, 20) + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1904,9 +1910,9 @@ test('secrets given as a fallback, a default or after other operators are redact
   });
   ['process.env.API_KEY || ', 'password = a || ', '${DB_PASSWORD:-', 'password => ', '"password" to ', 'password <- ', 'password = (', 'password: a.b(', 'password: ${A:-',
     '${', 'password: str = SecretStr("'].forEach(function (word) {
-    var started = Date.now();
+    var started = cpuMs();
     Core.createVault().sanitize(word.repeat(Math.floor(300000 / word.length)));
-    assert.ok(Date.now() - started < 2000, word + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, word + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1914,17 +1920,17 @@ test('300 KB of padding, or a dotted run of secret words before an operator, san
   var padding = ' '.repeat(300000);
   [padding + 'x', '\t'.repeat(300000) + 'x', 'password' + padding, 'password:' + padding, 'Authorization: ' + padding + 'x', 'password is' + padding + 'x',
     'pwd.'.repeat(75000) + ': x', 'pwd-'.repeat(75000) + '=x', 'password_'.repeat(33000) + ': "'].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
-    assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 16)) + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, JSON.stringify(text.slice(0, 16)) + ' took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
 test('a 300 KB unbroken line sanitizes in linear time and comes back unchanged (#47)', function () {
   ['data:image/png;base64,' + 'iVBORw0KGgo'.repeat(27000), '<password ' + 'x'.repeat(300000)].forEach(function (text) {
-    var started = Date.now();
+    var started = cpuMs();
     assert.equal(Core.createVault().sanitize(text).sanitizedText, text);
-    assert.ok(Date.now() - started < 2000, 'took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'took ' + Math.round(cpuMs() - started) + ' ms');
   });
 });
 
@@ -1934,9 +1940,9 @@ test('long runs of address, URL and key characters sanitize in linear time (#52)
   var svg = '<svg xmlns="http://www.w3.org/2000/svg"><path fill="#123" d="' + path + '"/></svg>';
   var unchanged = ['.i{background:url("data:image/svg+xml,' + encodeURIComponent(svg) + '")}', 'x.'.repeat(150000), 'pwd.'.repeat(75000), '//h/:_auth/'.repeat(27000)];
   unchanged.concat('https://u:pw1234@h"'.repeat(16000)).forEach(function (text, index) {
-    var started = Date.now();
+    var started = cpuMs();
     var result = Core.createVault().sanitize(text);
-    assert.ok(Date.now() - started < 2000, 'input ' + index + ' took ' + (Date.now() - started) + ' ms');
+    assert.ok(cpuMs() - started < 2000, 'input ' + index + ' took ' + Math.round(cpuMs() - started) + ' ms');
     if (index < unchanged.length) assert.equal(result.sanitizedText, text);
     else assert.equal(result.countsByCategory.URL_PASSWORD, 16000);
   });
@@ -2423,10 +2429,10 @@ test.describe('leaks by shape of the name or value', function () {
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {
-        var started = Date.now();
+        var started = cpuMs();
         Core.createVault().sanitize(text);
         Core.createVault().findKeyBlocks([text]);
-        assert.ok(Date.now() - started < 2000, JSON.stringify(text.slice(0, 20)) + ' took ' + (Date.now() - started) + ' ms');
+        assert.ok(cpuMs() - started < 2000, JSON.stringify(text.slice(0, 20)) + ' took ' + Math.round(cpuMs() - started) + ' ms');
       });
   });
 });
