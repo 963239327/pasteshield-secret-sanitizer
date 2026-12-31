@@ -1229,6 +1229,8 @@
   var PASSWORD_FIELD_RE = /passw|passphrase|passcode|pwd|密码|密碼|(?:(?<![A-Za-z])pass|Pass)(?![a-z])/i;
   var STRING_LITERAL_RE = /^((?:Some\()?[bBrRuUfF@$]{0,2}(["'`]))((?:(?!\2)[^\\\r\n]|\\.)*)\2(?:\.\w{1,20}\(\))?\)?$/;
   var ARGUMENTS_LIMIT = 400;
+  // What `callArguments` stops at: outside a string, and inside one by its quote
+  var ARGUMENT_STOPS = { '': /["'`()[\]{},]/g, '"': /["\\]/g, '\'': /['\\]/g, '`': /[`\\]/g };
 
   /**
    * The arguments of a call whose bracket opened just before `at`, as { start, text }; [] when it does not close nearby.
@@ -1239,12 +1241,17 @@
     var depth = 0;
     var quote = '';
     var from = at;
-    var limit = Math.min(text.length, at + (reach || ARGUMENTS_LIMIT));
-    for (var i = at; i < limit; i++) {
-      var ch = text.charAt(i);
+    var near = text.substr(at, reach || ARGUMENTS_LIMIT);
+    for (var next = 0; ; ) {
+      var stops = ARGUMENT_STOPS[quote];
+      stops.lastIndex = next;
+      if (!stops.test(near)) break;
+      next = stops.lastIndex;
+      var ch = near.charAt(next - 1);
+      var i = at + next - 1;
       if (quote) {
-        if (ch === '\\') i++;
-        else if (ch === quote) quote = '';
+        if (ch === '\\') next++;
+        else quote = '';
       } else if (ch === '"' || ch === '\'' || ch === '`') quote = ch;
       else if (ch === '(' || ch === '[' || ch === '{') {
         if (++depth > 20) break; // keeps `login(login(…` linear
