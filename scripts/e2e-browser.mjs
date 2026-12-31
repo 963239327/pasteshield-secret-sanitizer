@@ -749,7 +749,11 @@ const drawnBadly = (root) => {
   }
   return out;
 };
-for (const [locale, lang] of [['en', 'en-US'], ['zh_CN', 'zh-CN'], ['ja', 'ja'], ['de', 'de']]) {
+// Linux takes the interface language from LANGUAGE. macOS takes it only from the system or an argument pair that headless
+// Chromium reads as a second page to open, so there CI is the check.
+const LANGUAGES = process.platform === 'darwin' ? [] : [['en', 'en-US'], ['zh_CN', 'zh-CN'], ['ja', 'ja'], ['de', 'de']];
+if (!LANGUAGES.length) console.log('- languages (#205): not checked on macOS; CI draws all four on Linux');
+for (const [locale, lang] of LANGUAGES) {
   const messages = messagesOf(locale);
   const pieces = locale === 'en' ? [] : Object.keys(english).flatMap((key) => english[key].message.split(/\{\d\}/).map((s) => s.trim())
     .filter((s) => /[a-z]{2}.* .*[a-z]{2}/i.test(s) && !messages[key].message.includes(s)));
@@ -757,17 +761,10 @@ for (const [locale, lang] of [['en', 'en-US'], ['zh_CN', 'zh-CN'], ['ja', 'ja'],
     for (const piece of pieces) assert.ok(!text.includes(piece), `${locale} ${where}: English left: "${piece}"`);
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pasteshield-e2e-lang-'));
-  // Linux takes the interface language from LANGUAGE, macOS from an argument pair that Playwright refuses to pass on
-  let launcher;
-  if (process.platform === 'darwin') {
-    launcher = path.join(dir, 'chromium.sh');
-    fs.writeFileSync(launcher, `#!/bin/sh\nexec "${chromium.executablePath()}" "$@" -AppleLanguages '(${lang})'\n`, { mode: 0o755 });
-  }
   let browser;
   try {
-    browser = await chromium.launchPersistentContext(path.join(dir, 'profile'), {
+    browser = await chromium.launchPersistentContext(dir, {
       headless: false,
-      executablePath: launcher,
       args: ['--headless=new', '--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND', `--lang=${lang}`,
         `--disable-extensions-except=${chromiumBuild.dir}`, `--load-extension=${chromiumBuild.dir}`],
       env: { ...process.env, LANGUAGE: lang.replace('-', '_') },
