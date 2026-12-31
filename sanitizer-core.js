@@ -1695,10 +1695,170 @@
     return hits;
   }
 
+  // Kubernetes Secrets (#209): every value under `data` and `stringData` is a secret, whatever its key. The manifest is
+  // YAML (also a List of `kubectl get -o yaml`) or JSON, which may stand escaped in an annotation; `kind` may come last.
+  var K8S_SECRET_RE = /\bkind\\{0,7}["']?[ \t]{0,20}:[ \t]{0,20}\\{0,7}["']?Secret(?![\w-])/;
+  var K8S_KIND_RE = /^["']?kind["']?[ \t]*:[ \t]*["']?Secret["']?(?:[ \t]+#.*)?$/;
+  var K8S_DATA_RE = /^["']?(?:data|stringData)["']?[ \t]*:[ \t]*(?:#.*)?$/;
+  var K8S_FLOW_RE = /^["']?(?:data|stringData)["']?[ \t]*:[ \t]*(?=\{.)/;
+  var K8S_ENTRY_RE = /^(?:"[^"]*"|'[^']*'|[^\s:#'"][^:]*)[ \t]*:(?=[ \t]|$)[ \t]*(?:![^\s]*(?:[ \t]+|$))?/;
+  var FLOW_ENTRY_RE = /([{,][ \t]{0,20}(?:"[^"]{0,253}"|'[^']{0,253}'|[\w.-]{1,253})[ \t]{0,20}:[ \t]{0,20})("[^"]*"|'[^']*'|[^\s,}"'][^,}]*)/g;
+  // registry logins, base64 of a JSON object, wherever they stand
+  var DOCKER_CONFIG_RE = /(\.dockerc(?:onfigjson|fg)\\?["']?[ \t]{0,20}[:=][ \t]{0,20}(?:[|>][-+]?[ \t]{0,20}\r?\n[ \t]{1,40})?\\?["']?)(e[wy][A-Za-z0-9+\/]{14,}={0,2})/g;
+  // `kubectl create secret … --from-literal=<key>=<value>`; the literals of a ConfigMap are no secrets
+  var LITERAL_RE = /\\\r?\n|\n|\bcreate[ \t]+(secret|configmap|cm)\b|--from-literal(?:=|[ \t]{1,20})(?:(["'])[\w.-]{1,253}=((?:(?!\2)[^\r\n])*)\2|[\w.-]{1,253}=(?:(["'])((?:(?!\4)[^\r\n])*)\4|((?:[^\s"'\\;|&)`]|\\[^\w\s"'])+)))/g;
+  // Kustomize's `secretGenerator:` up to the next top-level key, and its `- key=value` literals
+  var SECRET_GENERATOR_RE = /^secretGenerator:[ \t]*\r?\n(?:(?![A-Za-z])[^\n]*(?:\n|$))*/gm;
+  var GENERATOR_LITERAL_RE = /^([ \t]*-[ \t]+(["']?)[\w.-]{1,253}=)([^\r\n]*)/gm;
+
+  /** Adds the parts of a value that no earlier rule masked; references, dummies and SOPS ciphertext stay. */
+  function addWholeValue(hits, value, at) {
+    if (isVariableReference(value) || /^(?:null$|ENC\[|<[^<>]*>$)/.test(value)) return;
+    value.split(/(<[A-Z][A-Z0-9_]*_[1-9]\d*>)/).forEach(function (part, i) {
+      var trimmed = part.trim();
+      var start = at + part.indexOf(trimmed);
+      if (i % 2 === 0 && /\w/.test(trimmed)) hits.push({ start: start, end: start + trimmed.length });
+      at += part.length;
+    });
+  }
+
+  /** A YAML scalar on one line, without its quotes or its comment. */
+  function addYamlValue(hits, value, at) {
+    var quoted = /^(["'])((?:\\.|(?!\1).)*)\1[ \t]*(?:#.*)?$/.exec(value);
+    var comment = value.search(/[ \t]#/);
+    if (quoted) addWholeValue(hits, quoted[2], at + 1);
+    else addWholeValue(hits, comment < 0 ? value : value.slice(0, comment), at);
+  }
+
+  function yamlSecretValues(text, hits) {
+    var frames = []; // the mappings around the line: { indent, secret, data, owner, hits }
+    var entry = null; // the entry whose value may go on in deeper lines
+    var at = 0;
+    function closeBelow(indent) {
+      while (frames.length && frames[frames.length - 1].indent > indent) {
+        var closed = frames.pop();
+        if (closed.secret) Array.prototype.push.apply(hits, closed.hits);
+      }
+    }
+    text.split('\n').forEach(function (line) {
+      var body = line.trim();
+      var start = at + line.indexOf(body);
+      var indent = line.indexOf(body);
+      at += line.length + 1;
+      if (!body) return;
+      if (entry && indent > entry.indent) {
+        if (entry.block) addWholeValue(entry.hits, body, start);
+        else addYamlValue(entry.hits, body, start);
+        return;
+      }
+      if (/^(?:#|\{\{)/.test(body)) return; // a comment or a Helm directive, at any indent
+      entry = null;
+      closeBelow(/^(?:---|\.\.\.)(?:\s|$)/.test(line) ? -1 : indent);
+      var dash = /^-[ \t]+/.exec(body);
+      if (dash) {
+        body = body.slice(dash[0].length);
+        start += dash[0].length;
+        indent += dash[0].length;
+      }
+      var parent = frames[frames.length - 1];
+      if (!parent || parent.indent < indent) frames.push({ indent: indent, owner: parent && parent.data ? parent : null, hits: [] });
+      var frame = frames[frames.length - 1];
+      frame.data = K8S_DATA_RE.test(body);
+      if (K8S_KIND_RE.test(body)) frame.secret = true;
+      var flow = K8S_FLOW_RE.exec(body);
+      if (flow) {
+        body.replace(FLOW_ENTRY_RE, function (full, prefix, value, offset) {
+          addYamlValue(frame.hits, value, start + offset + prefix.length);
+          return full;
+        });
+      }
+      var field = frame.owner && K8S_ENTRY_RE.exec(body);
+      if (!field) return;
+      var value = body.slice(field[0].length);
+      entry = { indent: indent, hits: frame.owner.hits, block: /^[|>][-+0-9]{0,2}(?:[ \t]+#.*)?$/.test(value) };
+      if (!entry.block) addYamlValue(entry.hits, value, start + field[0].length);
+    });
+    closeBelow(-1);
+  }
+
+  /** Where the string that opened with `slashes` and a quote ends; -1 when the line ends first. */
+  function jsonStringEnd(text, from, slashes) {
+    var re = /(\\*)"|\n/g;
+    re.lastIndex = from;
+    for (var m; (m = re.exec(text)) && m[0] !== '\n';) {
+      if (m[1].length === slashes || (!slashes && m[1].length % 2 === 0)) return m.index + m[1].length - slashes;
+    }
+    return -1;
+  }
+
+  function jsonSecretValues(text, at, hits) {
+    var frames = [];
+    var re = /[{}]|(\\{0,7})"/g;
+    function close() {
+      var closed = frames.pop();
+      if (closed && closed.secret) Array.prototype.push.apply(hits, closed.hits);
+    }
+    for (var m; (m = re.exec(text));) {
+      var frame = frames[frames.length - 1];
+      if (m[0] === '{') {
+        frames.push({ owner: frame && /^(?:data|stringData)$/.test(frame.key) ? frame : null, hits: [] });
+      } else if (m[0] === '}') {
+        close();
+      } else {
+        var start = re.lastIndex;
+        var end = jsonStringEnd(text, start, m[1].length);
+        if (end < 0) continue;
+        re.lastIndex = end + m[0].length;
+        var string = text.slice(start, end);
+        if (frame && /^\s{0,20}:/.test(text.substr(re.lastIndex, 21))) frame.key = string;
+        else if (frame && frame.key === 'kind' && string === 'Secret') frame.secret = true;
+        else if (frame && frame.owner) addWholeValue(frame.owner.hits, string, at + start);
+        else if (K8S_SECRET_RE.test(string)) jsonSecretValues(string, at + start, hits);
+      }
+    }
+    while (frames.length) close();
+  }
+
+  function literalSecrets(text) {
+    var hits = [];
+    var kind = '';
+    if (text.indexOf('--from-literal') >= 0) {
+      text.replace(LITERAL_RE, function (full, created, quote, whole, inner, value, bare, offset) {
+        if (full === '\n') kind = '';
+        if (created) kind = created;
+        if (kind !== 'secret' || full.charAt(0) !== '-') return full;
+        var secret = [whole, value, bare].join('');
+        addWholeValue(hits, secret, offset + full.length - secret.length - (quote || inner ? 1 : 0));
+        return full;
+      });
+    }
+    text.replace(SECRET_GENERATOR_RE, function (block, from) {
+      block.replace(GENERATOR_LITERAL_RE, function (full, prefix, quote, value, offset) {
+        addWholeValue(hits, quote ? value.split(quote)[0] : value, from + offset + prefix.length);
+        return full;
+      });
+      return block;
+    });
+    return hits;
+  }
+
+  function kubernetesSecrets(text) {
+    var hits = [];
+    if (K8S_SECRET_RE.test(text)) {
+      yamlSecretValues(text, hits);
+      jsonSecretValues(text, 0, hits);
+    }
+    text.replace(DOCKER_CONFIG_RE, function (full, prefix, value, offset) {
+      hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    return hits.concat(literalSecrets(text));
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text, options) {
     var done = 0;
-    return pairedSecrets(text).concat(nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
+    return kubernetesSecrets(text).concat(pairedSecrets(text), nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
       wrappedSecrets(text), walletSecrets(text), options.unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit) {

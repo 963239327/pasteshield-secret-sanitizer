@@ -2316,6 +2316,64 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
+  test('every value of a Kubernetes Secret, whatever its key (#209)', function () {
+    var W = 'Winter2026pwX';
+    var B64 = Buffer.from('Wint3r!x').toString('base64');
+    var DOCKER = Buffer.from('{"auths":{"r.io":{"auth":"' + 'YWRtaW46' + 'V2ludGVyMjAyNg==' + '"}}}').toString('base64');
+    var secret = 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ntype: Opaque\n';
+    masks([
+      [secret + 'stringData:\n  mysql-root: ' + W, W],
+      [secret + 'stringData:\n  mysql-root: "' + W + '" # main\n', W],
+      [secret + "stringData:\n  'my root': '" + W + "'\n", W],
+      [secret + 'stringData:\n  mysql-root: ' + W + ' # main\n', W],
+      [secret + 'stringData:\n  config.yaml: |\n    root: ' + W + '\n', 'root: ' + W],
+      [secret + 'stringData:\n  config.yaml: |-  # file\n\n    root: ' + W + '\nimmutable: true', 'root: ' + W],
+      [secret + 'data:\n  root: >-\n    ' + B64, B64],
+      [secret + 'data:\n  root:\n    ' + B64, B64],
+      [secret + 'data:\n  root: !!binary ' + B64, B64],
+      [secret + 'data:\r\n  root: ' + B64 + '\r\ntype: Opaque\r\n', B64],
+      [secret + 'data: {root: ' + B64 + '}', B64],
+      [secret + 'data: {"root": "' + B64 + '"}', B64],
+      [secret + 'data:\n  {{- if .Values.on }}\n{{- if .Values.x }}\n# note\n  root: ' + B64, B64],
+      ['data:\n  root: ' + B64 + '\nkind: "Secret" # last', B64],
+      ['apiVersion: v1\nitems:\n- apiVersion: v1\n  data:\n    root: ' + B64 + '\n  kind: Secret\n  metadata:\n    name: a\n- apiVersion: v1\n  data:\n    root: plain-setting\n  kind: ConfigMap\nkind: List', B64],
+      ['items:\n  - kind: ConfigMap\n    data:\n      root: plain-setting\n  - data:\n      root: ' + B64 + '\n    kind: Secret', B64],
+      ['kind: ConfigMap\ndata:\n  root: plain-setting\n---\n' + secret + 'data:\n  root: ' + B64 + '\n---\nkind: ConfigMap\ndata:\n  root: plain-setting', B64],
+      ['{"kind": "Secret", "metadata": {"name": "db"}, "data": {"root": "' + B64 + '"}}', B64],
+      ['{\n  "items": [{\n    "data": {\n      "root": "' + B64 + '"\n    },\n    "kind": "Secret",\n    "type": "Opaque"\n  }, {"kind": "ConfigMap", "data": {"root": "plain-setting"}}]\n}', B64],
+      ['{"kind": "Secret", "data": {"root": "' + B64 + '"', B64],
+      ['kubectl.kubernetes.io/last-applied-configuration: |\n  {"data":{"root":"' + B64 + '"},"kind":"Secret","type":"Opaque"}', B64],
+      ['"last": "' + JSON.stringify({ data: { root: B64 }, kind: 'Secret' }).replace(/"/g, '\\"') + '"', B64],
+      [secret + 'type: kubernetes.io/dockerconfigjson\ndata:\n  .dockerconfigjson: ' + DOCKER, DOCKER],
+      ['.dockerconfigjson: ' + DOCKER, DOCKER], ['".dockercfg": "' + DOCKER + '"', DOCKER], ['.dockerconfigjson: >-\n  ' + DOCKER, DOCKER],
+      ['kubectl create secret generic db --from-literal=mysql-root=' + W, W],
+      ['kubectl -n x create secret generic db \\\n  --from-literal mysql-root=' + W + ' \\\n  --dry-run', W],
+      ["kubectl create secret generic db --from-literal='mysql-root=" + W + " a'", W + ' a'],
+      ['kubectl create secret generic db --from-literal=mysql-root="' + W + '" -n x', W],
+      ['x=$(kubectl create secret generic db --from-literal=root=' + W + ')', W],
+      ['secretGenerator:\n- name: db\n  literals:\n  - mysql-root=' + W + '\n  - host=$HOST\nresources:\n- a=b-plain-setting', W],
+      ['secretGenerator:\n  - name: db\n    literals:\n      - "mysql-root=' + W + '"', W]
+    ]);
+    // the short ones too, and what stands around a value that another rule masked
+    assert.equal(Core.createVault().sanitize(secret + 'stringData:\n  user: admin\n  "port": "3306"\n').sanitizedText, secret + 'stringData:\n  user: <ENV_SECRET_1>\n  "port": "<ENV_SECRET_2>"\n');
+    var mixed = secret + 'stringData:\n  note: ' + F.EMAIL + ' ' + W;
+    var vault = Core.createVault();
+    var res = vault.sanitize(mixed);
+    assert.ok(res.sanitizedText.indexOf(W) < 0 && res.totalRedactions === 2);
+    assert.equal(vault.restore(res.sanitizedText).restoredText, mixed);
+    var shown = (secret + 'stringData:\n  a.ini: |\n    root = x1\n    [' + W + ']').split('\n').map(function (line, i) { return '     ' + (i + 1) + '→' + line; }).join('\n');
+    assert.match(Core.createVault().sanitize(shown).sanitizedText, /8→ {4}<ENV_SECRET_1>\n {5}9→ {4}<ENV_SECRET_2>$/);
+    keeps([
+      'kind: ConfigMap\ndata:\n  mysql-root: ' + W + '\n  config.yaml: |\n    root: ' + W, '{"kind": "ConfigMap", "data": {"root": "' + B64 + '"}}',
+      secret + '  annotations:\n    owner: team-web2\n  labels: {app: web2}', secret + '---\nkind: ConfigMap\ndata:\n  mysql-root: ' + W, 'kind: SecretStore\ndata:\n  mysql-root: ' + W,
+      'kind: Pod\nspec:\n  env:\n  - name: A\n    valueFrom:\n      secretKeyRef:\n        name: db\n        key: mysql-root\n', '{"kind": "Secret", "metadata": {"name": "db-main1"}, "type": "Opaque"}',
+      secret + 'data:\n  root: {{ .Values.root | b64enc }}\n  other: "{{ .Values.root }}"\n  a: $ROOT\n  b: null\n  c: ""\n  d: <base64 value>\n  e: ENC[AES256_GCM,data:abc]',
+      'kubectl create configmap a --from-literal=mysql-root=' + W, 'kubectl create secret generic db --from-literal=root=$ROOT\nkubectl create cm a --from-literal=b=' + W,
+      'kubectl create secret generic db; kubectl create cm a --from-literal=b=' + W, 'kubectl create secret generic db --from-file=a=b.txt\nx --from-literal=b=' + W,
+      'secretGenerator:\n- name: db\n  files:\n  - tls.key\nconfigMapGenerator:\n- literals:\n  - mysql-root=' + W, '.dockerconfigjson: /var/run/secrets/docker/config', 'the "Secret" kind: Secret, data: none'
+    ]);
+  });
+
   test('padding inside the shapes of #200 to #204 sanitizes in linear time', function () {
     ['password\n', '\x1b[32m', '-----BEGIN PRIVATE ' + 'KEY-----\n', '-----END PRIVATE ' + 'KEY-----\n', 'mnemonic: word ', 'accounts: ["a",', 'password =\n', '--password \\\n', '密钥 '].forEach(function (unit) {
       [unit.repeat(Math.floor(3e5 / unit.length)), unit + ' '.repeat(3e5), unit + '\n'.repeat(3e5)].forEach(function (text) {
