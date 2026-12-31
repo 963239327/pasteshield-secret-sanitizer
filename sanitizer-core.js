@@ -1178,9 +1178,57 @@
     return hits;
   }
 
+  // Cookies that carry a signed-in session (#187), whatever characters their value has. Preference and analytics cookies stay.
+  var SESSION_COOKIE_RE = /sess|sid(?:ts|cc)?(?![a-z])|auth(?!or)|token|logged_?in|wordpress_sec|identity|aspnet|jwt|remember|csrf|xsrf|clearance|credential|(?:^|[^a-z])sso(?![a-z])|^(?:li_at|xs)$/i;
+  var SESSION_VALUE_RE = /^(?:xox|eyJ|s(?::|%3A))/;
+  var COOKIE_PAIR_RE = /([^\s=;,"'`{}()]{1,200})=([^\s;"'`\\]{8,4000})/g;
+  // where `name=value; name=value` follows: a header in any notation, `document.cookie =`, curl -b, a HAR header entry,
+  // and browser tools that print the header's name on a line of its own
+  var COOKIE_LIST_RE = /\bcookie\\?["'`]?\]?[ \t]*(?:=>|[:=,])[ \t]*|(?:^|\n)[ \t]*(?:set-)?cookie:?[ \t]*\r?\n|(?:^|[ \t])(?:-b|--cookie)(?:[ \t]+|=)(?=\$?["']?[^\s=;"']{1,200}=)|"name"\s{0,20}:\s{0,20}"(?:set-)?cookie"\s{0,20},\s{0,60}"value"\s{0,20}:/gi;
+  // the name and the value apart: HAR and browser cookie exports, `cookies.set("sid", "…")`, a Netscape cookie file
+  var COOKIE_EXPORT_RE = /"name"\s{0,20}:\s{0,20}"([^"\r\n]{1,200})"\s{0,20},\s{0,60}(?:(?!"(?:name|value)")"\w{1,40}"\s{0,20}:\s{0,20}(?:"[^"\r\n]{0,300}"|[\w.-]{1,40})\s{0,20},\s{0,60}){0,9}?"value"\s{0,20}:\s{0,20}"([^"\\\r\n]{8,4000})/g;
+  var COOKIE_FIELD_RES = [
+    /(?:\bcookies?(?:\(\))?\.set|\.cookie|\bset_?cookie)\(\s{0,60}["'`]([\w.-]{1,200})["'`]\s{0,10},\s{0,60}["'`]([^"'`\\\r\n]{8,4000})/gi,
+    /^\S{1,255}\t(?:TRUE|FALSE)\t[^\t\r\n]{1,500}\t(?:TRUE|FALSE)\t\d{1,20}\t([^\t\r\n]{1,200})\t([^\t\r\n]{8,4000})/gm
+  ];
+  // `cookies = {"sid": "…"}`
+  var COOKIE_DICT_RE = /\bcookies["']?[ \t]*[:=]\s{0,20}\{([^{}]{1,8000})/gi;
+  var COOKIE_DICT_PAIR_RE = /["']?([\w.-]{1,200})["']?\s{0,10}:\s{0,10}["']([^"'\\\r\n]{8,4000})/g;
+
+  /** The values of session cookies in `text`, as { start, end } offsets. */
+  function cookieSecrets(text) {
+    var hits = [];
+    if (!/cookie|\t(?:TRUE|FALSE)\t|"httpOnly"|"sameSite"|[ \t]-b[ \t]/i.test(text)) return hits;
+    var add = function (name, value, end) {
+      if (!SESSION_COOKIE_RE.test(name) && !SESSION_VALUE_RE.test(value)) return;
+      if (value.length < 16 && !(/\d/.test(value) && /[A-Za-z]/.test(value))) return;
+      if (hasExistingPlaceholder(value) || /^(?:[<{$*[\/]|%[A-Za-z_]+%|https?:|your|x{4}|\d{4}-\d\d-)|[()]|\.\.\.|…/i.test(value)) return;
+      hits.push({ start: end - value.length, end: end });
+    };
+    // every rule ends with the value
+    var each = function (re, from, source) {
+      source.replace(re, function (full, name, value, offset) {
+        add(name, value, from + offset + full.length);
+        return full;
+      });
+    };
+    var m;
+    COOKIE_LIST_RE.lastIndex = COOKIE_DICT_RE.lastIndex = 0;
+    while ((m = COOKIE_LIST_RE.exec(text))) {
+      var from = COOKIE_LIST_RE.lastIndex;
+      var list = /^[^\r\n]*/.exec(text.substr(from, 16000))[0];
+      each(COOKIE_PAIR_RE, from, list);
+      COOKIE_LIST_RE.lastIndex = from + list.length;
+    }
+    while ((m = COOKIE_DICT_RE.exec(text))) each(COOKIE_DICT_PAIR_RE, COOKIE_DICT_RE.lastIndex - m[1].length, m[1]);
+    if (/"(?:cookies|httpOnly|sameSite)"/.test(text)) each(COOKIE_EXPORT_RE, 0, text);
+    COOKIE_FIELD_RES.forEach(function (re) { each(re, 0, text); });
+    return hits;
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text) {
-    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text)).sort(function (a, b) {
+    return pairedSecrets(text).concat(tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit, index, all) {
       return !index || hit.start >= all[index - 1].end;

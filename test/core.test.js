@@ -2348,12 +2348,40 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
-  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186)', function () {
+  test('session cookies in headers, curl, HAR and cookie files (#187)', function () {
+    var hex = '0f1e2d3c4b5a69788796a5b4c3d2e1f0';
+    var cookies = {
+      'connect.sid': 's%3AT3stOnlyAbCdEfGhIjKlMnOpQrStUv12.Zz9yXwVuTsRqPoNmLkJiHgFeDcBa%2B87654321%2Fq', 'wordpress_logged_in_0a1b': 'ops%7C1798761600%7CT3stOnlyAbCd%7C' + hex,
+      JSESSIONID: hex.toUpperCase(), sid: hex, '.AspNetCore.Identity.Application': 'CfDJ8T3stOnly-AbCdEfGhIjKl_MnOpQrStUv', _session_id: hex, 'ASP.NET_SessionId': 'q1w2e3r4t5y6u7i8o9p0asdf',
+      PHPSESSID: 'k3v9q8r7s6t5u4v3w2x1y0z9ab', '__Secure-1PSIDTS': 'sidts-T3stOnlyAbCdEf/GhIj', remember_token: '42|T3stOnlyAbCdEf', auth: 'letmein42', d: 'xoxd-T3stOnly%2BAbCd'
+    };
+    Object.keys(cookies).forEach(function (name) {
+      var value = cookies[name];
+      var pair = name + '=' + value;
+      masks([
+        'GET / HTTP/1.1\nCookie: ' + pair, 'cookie: theme=dark; ' + pair + '; lang=en', 'Set-Cookie: ' + pair + '; Path=/; Expires=Wed, 30 Dec 2026 10:00:00 GMT; HttpOnly; SameSite=Lax',
+        "curl https://example.com -b 'theme=dark; " + pair + "'", 'curl --cookie ' + pair + ' https://example.com', "-H 'cookie: _ga=GA1.1.1234567890.1700000000; " + pair + "' \\",
+        'headers = {"Cookie": "' + pair + '"}', '"headers":[{"name":"Cookie","value":"theme=dark; ' + pair + '"}]', '"cookies":[{"name":"' + name + '","value":"' + value + '","path":"/"}]',
+        '[\n{\n "httpOnly": true,\n "name": "' + name + '",\n "path": "/",\n "session": true,\n "value": "' + value + '"\n}\n]', 'cookies = {\n  "theme": "dark-mode-2",\n  "' + name + '": "' + value + '",\n}',
+        'cookie\ntheme=dark; ' + pair, 'document.cookie = "' + pair + '"', "cookies().set('" + name + "', '" + value + "')", '.example.com\tTRUE\t/\tFALSE\t1798761600\t' + name + '\t' + value
+      ].map(function (text) { return [text, value]; }));
+    });
+    var two = Core.createVault().sanitize('Cookie: sid=' + hex + '; theme=dark; auth_token=T3stOnly-42-AbCd');
+    assert.equal(two.sanitizedText, 'Cookie: sid=<ENV_SECRET_1>; theme=dark; auth_token=<ENV_SECRET_2>');
+    keeps([
+      'Cookie: theme=dark; lang=en; _ga=GA1.1.1234567890.1700000000', 'Set-Cookie: sid=deleted; Path=/; Max-Age=0', 'Cookie: session=<your-session-id>', 'Cookie: sid=${SESSION_ID_1}; a=b',
+      'cookie: session=/account/home2', 'cookie = token=getToken2()', 'Cookie: author=ops-team-12', 'Cookie: sid=your-session-id-1', 'Cookie: last_auth=2026-12-30T10:00:00Z', 'Set-Cookie: sid=...',
+      '"cookies":[{"name":"theme","value":"dark-mode-2"}]', "cookies.set('theme', 'dark-mode-2')", 'the cookie: a session cookie', 'tail -b 100 app.log'
+    ]);
+  });
+
+  test('300 KB of names, values and references sanitizes and scans in linear time (#171, #172, #174, #181, #182, #185, #186, #187)', function () {
     ['name: password\n', 'name: password,', '{"value":"abcdefgh",', '"key":"password","a":"b","c":"d",', '<name>password</name>', 'variable "password" {\n a = b\n', '密码是abc', 'dbPass ', 'DB_PASSWORD=a,',
       'id,password\n1,"a\n', '"password","a\n""', ' password\n------\n', 'password | b\n---+---\n a | b\n', '("password","b"),', '("(",', '-[ RECORD 1 ]\npassword | abcdefg\n', 'Key Content : ',
       "INSERT INTO t (password) VALUES ('a'),", 'INSERT INTO t (', 'COPY t (password) FROM stdin;\na\n', '| password | abcdefg1 |\n', 'id  password  b\n1   abcdefg1  c\n',
       'login(', 'login("', 'auth=(', 'type(', '(a).type("b")', 'a.b().', 'a:b@tcp(',
-      'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/']
+      'login: a / ', 'login ', 'user and pass for a b ', 'creds: a:b', '账号密码', '登录：a/',
+      'Cookie: a=b; ', 'cookie\n', ' -b a=', '"cookies":[{"name":"a","b":"c",', 'cookies={', 'cookies.set("a",', 'a\tTRUE\t/\tTRUE\t']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
       .concat(['name: password' + ' '.repeat(300000), 'DB_PASSWORD=' + '{a'.repeat(150000), 'DB_PASSWORD="$' + 'a-$'.repeat(100000) + '!"', 'DB_PASSWORD="$' + 'a['.repeat(150000) + '!"'])
       .forEach(function (text) {
