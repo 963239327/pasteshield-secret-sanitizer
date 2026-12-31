@@ -2401,6 +2401,40 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
+  test('a password in a PHP dump, a plist, a pair, Lua, a URL or aligned columns (#211)', function () {
+    var W = 'Winter2026pwX';
+    masks([
+      'Array\n(\n    [user] => admin\n    [password] => %W\n)', 'Array ( [user] => admin [db_password] => %W )', '[password:protected] => %W', '[password:App\\User:private] => %W',
+      'array(1) {\n  ["password"]=>\n  string(13) "%W"\n}', '["password":protected]=>\n  string(13) "%W"',
+      'DB_PASSWORD\t%W', 'DB_HOST \tdb1 \nDB_PASSWORD \t%W ', "$_SERVER['DB_PASSWORD'] => %W", "$_SERVER['DB_PASSWORD']\t%W",
+      '<tr><td class="e">DB_PASSWORD </td><td class="v">%W </td></tr>', "<tr><td class=\"e\">$_SERVER['DB_PASSWORD']</td><td class=\"v\">%W</td></tr>", '<tr>\n<th>password</th>\n<td>%W</td>\n</tr>',
+      '<key>API_KEY</key>\n\t<string>%W</string>', '<key>password</key><string>%W</string>',
+      '<add value="%W" key="DbPassword" />', "<add value='%W' name='DB_PASSWORD' />", '<input type="text" value="%W" class="a" name="password">',
+      "['password', '%W']", "('password', '%W')", '[("user", "admin"), ("password", "%W")]', '[\n  "api_key",\n  "%W"\n]',
+      'password = [[%W]]', 'cfg.db_password = [==[%W]==]', '%7B%22password%22%3A%22%W%22%7D', 'a=%7B%22password%22%3A+%22%W%22%2C%22b%22%3A1%7D',
+      'NAME        VALUE\nDB_PASSWORD   %W', 'Key      Value\n---      -----\nuser     admin\npassword %W\n', 'VARIABLE\tVALUE\r\nDB_PASSWORD   %W\r\n'
+    ].map(function (text) { return [text.replace('%W', W), W]; }));
+    masks([['["password"]=>\n  string(12) "Win"ter2026!"\n', 'Win"ter2026!'], ['%22password%22%3A%22p%40ss2026%22', 'p%40ss2026']]);
+    keeps([
+      '[password] => \n[user] => admin', '[password] => Array', '["password"]=>\n  string(0) ""', '["password"]=>\n  NULL', '<key>UsesPassword</key>\n<true/>', '<key>UsesPassword</key>\n<string>none</string>',
+      "['password', 'email']", "('token', 'required')", '["password", "confirmPassword"]', 'password\tvarchar(255)', 'password\tVARCHAR(255)\tNOT NULL', 'user_name\tWinter2026pwX', 'password_changed_at\t2026-12-31T10:00:00Z',
+      '<add value="Winter2026pwX" key="Theme" />', '<td>password</td><td>required</td>', 'x = [[Winter2026pwX]]', '%22user%22%3A%22Winter2026pwX%22',
+      'NAME       VALUE\ntheme      Winter2026pwX\nDB_PASSWORD\nDB_PASSWORD   (unset)', 'type Login struct {\n  Password   OAuth2Secret\n}', 'NAME   VALUE\na   b\n\nPassword   OAuth2Secret'
+    ]);
+  });
+
+  test('padding inside the shapes of #209 to #211 sanitizes in linear time', function () {
+    ['kind: Secret\ndata:\n  a: ', 'kind: Secret\n- ', '{"kind": "Secret", "data": {', '\\"', '--from-literal=a=', 'create secret ', 'secretGenerator:\n- a=b\n', 'curl -U ', 'nmcli password ', 'psexec.py a/b:', 'mysqladmin password ',
+      'wpa_passphrase a ', '[password] => ', '["password"]=>\n', 'password\t', '<td>password</td>', ' value="a" ', "('password', ", 'password = [[', '%22password%22%3A%22', 'NAME  VALUE\n', '<key>password</key>'].forEach(function (unit) {
+      [unit.repeat(Math.floor(1e5 / unit.length)), unit + ' '.repeat(1e5), unit + '\n'.repeat(1e5)].forEach(function (text) {
+        var started = process.cpuUsage().user;
+        Core.createVault().sanitize(text);
+        var ms = (process.cpuUsage().user - started) / 1000;
+        assert.ok(ms < 3000, JSON.stringify(unit) + ' took ' + ms + ' ms');
+      });
+    });
+  });
+
   test('padding inside the shapes of #200 to #204 sanitizes in linear time', function () {
     ['password\n', '\x1b[32m', '-----BEGIN PRIVATE ' + 'KEY-----\n', '-----END PRIVATE ' + 'KEY-----\n', 'mnemonic: word ', 'accounts: ["a",', 'password =\n', '--password \\\n', '密钥 '].forEach(function (unit) {
       [unit.repeat(Math.floor(3e5 / unit.length)), unit + ' '.repeat(3e5), unit + '\n'.repeat(3e5)].forEach(function (text) {

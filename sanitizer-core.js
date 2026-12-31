@@ -1475,7 +1475,7 @@
         // `*password = buf2` is C, not emphasis
         if ((open && !closed && !(quote && text.charAt(end + 1) === '*')) || NOT_LABEL_VALUE_RE.test(value) || value.length < 6 || word === 'PASS') return full;
         var alone = LABEL_ALONE_RE.test(text.substr(end, 60));
-        var strong = value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+        var strong = isStrongPassword(value);
         var password = (/^p/i.test(word) || LOCAL_PASSWORD_RE.test(word)) && !/key$/i.test(word);
         // below a label without a colon a key has to look random, and `OAuth2Client` is a name (#202)
         var random = value.length >= 16 && looksLikeRandomSecret(value, true);
@@ -1873,11 +1873,64 @@
     return hits.concat(literalSecrets(text));
   }
 
+  /** 8+ characters with a digit, a letter, and a symbol or both cases. */
+  function isStrongPassword(value) {
+    return value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+  }
+
+  // Dumps and configs where the value stands behind its name in a shape of its own (#211). Each rule captures the name and
+  // ends with the value, or finds the name behind it.
+  var DUMP_NAME = '(?:\\$_\\w{3,10}\\[(?:["\']|&#0?39;))?([\\w.-]{2,60})(?:(?:["\']|&#0?39;)\\])?';
+  var DUMP_RES = [
+    // PHP: print_r (`[password:protected] => …`), phpinfo's `$_SERVER['DB_PASSWORD'] => …`, var_dump
+    /\[["']?([\w.-]{2,60})["']?(?::[\w\\:]{1,80})?\][ \t]{0,3}=>[ \t]{1,3}([^\s"'][^\s]{7,199})/g,
+    /\["([\w.-]{2,60})"(?::[\w\\:"]{1,80})?\]=>\s{0,60}string\(\d{1,6}\) "([^\r\n]{8,500}?)(?="(?:\s|$))/g,
+    // phpinfo as text and as HTML, and other rows of two cells
+    new RegExp('^[ \\t]{0,20}' + DUMP_NAME + ' {0,20}\\t[ \\t]{0,20}([^\\s"\']\\S{7,199})(?=[ \\t]{0,20}\\r?$)', 'gm'),
+    new RegExp('<t[dh][^<>]{0,100}>\\s{0,20}' + DUMP_NAME + '\\s{0,20}</t[dh]>\\s{0,60}<td[^<>]{0,100}>\\s{0,20}([^\\s<>]{8,500})(?=\\s{0,20}<)', 'gi'),
+    // Info.plist, and `value` before `key` or `name` in one tag
+    /<key>([\w. -]{2,60})<\/key>\s{0,60}<string>([^<>\r\n]{8,500})(?=<\/string>)/g,
+    /\svalue=(?:"(?=[^"<>]{0,500}"[^<>]{0,300}?\s(?:key|name)=["']([\w.:-]{2,80})["'])|'(?=[^'<>]{0,500}'[^<>]{0,300}?\s(?:key|name)=["']([\w.:-]{2,80})["']))([^"'<>\r\n]{8,500})/g,
+    // a pair of strings: `['password', '…']`, `("password", "…")`
+    /[[(]\s{0,20}["']([\w.-]{2,60})["']\s{0,5},\s{0,20}["']([^"'\r\n]{8,200})(?=["']\s{0,20}[\])])/g,
+    // Lua's `password = [[…]]`
+    /(?<![\w.-])([\w.-]{2,60})["'\]]{0,2}[ \t]{0,20}=[ \t]{0,20}\[={0,5}\[([^\]\r\n"'][^\]\r\n]{7,499})(?=\]={0,5}\])/g,
+    // JSON in a URL: `%22password%22%3A%22…%22`
+    /%22([\w.-]{2,60})%22(?:%20|\+){0,3}%3A(?:%20|\+){0,3}%22((?:(?!%22)[^\s"'&]){8,500})(?=%22)/gi
+  ];
+  // `NAME   VALUE` above rows in blank-aligned columns
+  var NAME_VALUE_HEADER_RE = /^[ \t]{0,20}(?:NAME|KEY|VARIABLE|SETTING)(?: {2,60}|\t{1,9})VALUE\b[^\r\n]{0,200}\r?\n/gim;
+  var NAME_VALUE_ROW_RE = /[ \t]{0,20}([^\s]{1,200})(?:([ \t]{1,100})([^\s]{1,200}))?[^\n]*(?:\n|$)/y;
+  function dumpedSecrets(text) {
+    var hits = [];
+    if (!TABLE_HINT_RE.test(text)) return hits;
+    function add(name, value, end) {
+      var shown = value.replace(/%[0-9a-f]{2}/gi, '!');
+      // `varchar(255)` is a column's type
+      if (isSecretColumn(name) && isStrongPassword(shown) && isSecretCell(name, shown, true) && !/^\w+\(\d+(?:,\d+)?\)$/.test(shown)) hits.push({ start: end - value.length, end: end });
+    }
+    DUMP_RES.forEach(function (re) {
+      text.replace(re, function (full) {
+        var groups = Array.prototype.slice.call(arguments, 1, -2);
+        add(groups[0] || groups[1], groups[groups.length - 1], arguments[arguments.length - 2] + full.length);
+        return full;
+      });
+    });
+    text.replace(NAME_VALUE_HEADER_RE, function (header, offset) {
+      NAME_VALUE_ROW_RE.lastIndex = offset + header.length;
+      for (var at = NAME_VALUE_ROW_RE.lastIndex, row; (row = NAME_VALUE_ROW_RE.exec(text)); at = NAME_VALUE_ROW_RE.lastIndex) {
+        if (row[3]) add(row[1], row[3], at + row[0].indexOf(row[1]) + row[1].length + row[2].length + row[3].length);
+      }
+      return header;
+    });
+    return hits;
+  }
+
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
   function secretsNamedElsewhere(text, options) {
     var done = 0;
     return kubernetesSecrets(text).concat(pairedSecrets(text), nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
-      wrappedSecrets(text), walletSecrets(text), options.unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
+      wrappedSecrets(text), walletSecrets(text), dumpedSecrets(text), options.unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
     }).filter(function (hit) {
       if (hit.start < done) return false;
