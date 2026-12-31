@@ -1037,10 +1037,11 @@ test('context pack from the Explorer: bundles readable text files and skips the 
   var md = app.vscode.clipboard.text;
   assert.match(md, /src\/app\.js/);
   assert.match(md, /notes\.md/);
-  assert.doesNotMatch(md, /big\.txt|blob\.bin|missing\.js/);
+  assert.doesNotMatch(md, /File: `src\/(big\.txt|blob\.bin|missing\.js)/);
+  assert.match(md, /\*\*Left Out:\*\* 2 \(src\/big\.txt: over 256 KB, src\/missing\.js: cannot be read\)\n/);
   assert.doesNotMatch(md, new RegExp(F.OPENAI_KEY));
   assert.equal(app.vscode.shown.documents[0].language, 'markdown');
-  assert.match(app.vscode.shown.info.pop(), /Bundled 2 file\(s\) with 2 cross-referenced/);
+  assert.match(app.vscode.shown.info.pop(), /Bundled 2 file\(s\) with 2 cross-referenced.* Left out: 2 \(src\/big\.txt: over 256 KB, src\/missing\.js: cannot be read\)\.$/);
 
   // nothing found under a clicked file: the file itself; a clicked file equal to the workspace root
   var single = path.join(root, 'src/app.js');
@@ -1050,7 +1051,41 @@ test('context pack from the Explorer: bundles readable text files and skips the 
 
   var nothing = await start({}, { key: KEYS.PRO });
   await nothing.vscode.run('pasteshield.exportContextPack', uri(path.join(root, 'src/blob.bin')));
-  assert.match(nothing.vscode.shown.warning[0], /No eligible text files/);
+  assert.match(nothing.vscode.shown.warning[0], /No eligible text files found to bundle\.$/);
+  await nothing.vscode.run('pasteshield.exportContextPack', uri(path.join(root, 'src/big.txt')));
+  assert.match(nothing.vscode.shown.warning[1], /No eligible text files found to bundle\. Left out: 1 \(big\.txt: over 256 KB\)\.$/);
+});
+
+test('context pack: says when a folder or the file picker holds more files than it takes', async function () {
+  var names = Array.from({ length: 201 }, function (_v, i) { return 'f' + (i + 1) + '.txt'; });
+  var root = folder('pack-many', Object.fromEntries(names.map(function (n) { return [n, 'text of ' + n]; })));
+  var count = 60;
+  var app = await start({
+    workspaceFolders: [{ uri: uri(root) }],
+    findFiles: function (_pattern, _exclude, max) {
+      return names.slice(0, Math.min(count, max)).map(function (f) { return uri(path.join(root, f)); });
+    }
+  }, { key: KEYS.PRO });
+  await app.vscode.run('pasteshield.exportContextPack', uri(root));
+  assert.match(app.vscode.shown.info.pop(), /Bundled 60 file\(s\).*clipboard!$/);
+  assert.doesNotMatch(app.vscode.clipboard.text, /Left Out/);
+
+  count = 201;
+  await app.vscode.run('pasteshield.exportContextPack', uri(root));
+  assert.match(app.vscode.shown.info.pop(), /Bundled 60 file\(s\).* Left out: 1 \(everything after the first 60 files\)\.$/);
+
+  async function pickerFor(files) {
+    count = files;
+    app.vscode.answers.pick.push(function (items) { return items[1]; }, []);
+    await app.vscode.run('pasteshield.exportContextPack');
+    return app.vscode.shown.picks.pop();
+  }
+  var all = await pickerFor(200);
+  assert.equal(all.items.length, 200);
+  assert.match(all.options.placeHolder, /sanitize & bundle$/);
+  var cut = await pickerFor(201);
+  assert.equal(cut.items.length, 200);
+  assert.match(cut.options.placeHolder, /only the first 200 files are listed/);
 });
 
 test('context pack from the menu: open documents or picked workspace files', async function () {
@@ -1101,7 +1136,7 @@ test('context pack from the menu: open documents or picked workspace files', asy
   app.vscode.answers.pick.push(function (items) { return items[1]; }, function (items) { return items; });
   await app.vscode.run('pasteshield.exportContextPack');
   assert.equal(app.vscode.shown.picks.pop().items.map(function (i) { return i.label; }).join(','), 'a.env,big.txt,blob.bin,gone.txt');
-  assert.match(app.vscode.shown.info.pop(), /Bundled 1 file\(s\)/);
+  assert.match(app.vscode.shown.info.pop(), /Bundled 1 file\(s\).* Left out: 2 \(big\.txt: over 256 KB, gone\.txt: cannot be read\)\.$/);
 });
 
 test('secret leak scan: needs Pro and a folder; scans the git diff or the workspace files', async function () {

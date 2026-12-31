@@ -2684,6 +2684,7 @@
     }
 
     var fileList = Array.isArray(files) ? files : [];
+    var notRead = Array.isArray(options.notRead) ? options.notRead : [];
     var totalRedactions = 0;
     var aggregateCategories = Object.create(null);
     var sections = [];
@@ -2718,11 +2719,12 @@
       '',
       '## Redaction Summary',
       '- **Files Bundled:** ' + fileList.length,
-      '- **Total Secrets Redacted Locally:** ' + totalRedactions,
+      '- **Total Secrets Redacted Locally:** ' + totalRedactions
+    ].concat(notRead.length ? ['- **Left Out:** ' + describeNotRead(notRead)] : []).concat([
       '',
       '| File | Redactions | Placeholders |',
       '| :--- | :---: | :--- |'
-    ].concat(summaryRows).concat(['', '---', '']).join('\n');
+    ]).concat(summaryRows).concat(['', '---', '']).join('\n');
 
     return {
       allowed: true,
