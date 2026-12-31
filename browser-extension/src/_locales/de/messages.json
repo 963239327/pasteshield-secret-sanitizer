@@ -120,7 +120,7 @@
     "message": "Vertrauliche Werte beim Einfügen in einen KI-Chat maskieren"
   },
   "popOther": {
-    "message": "PasteShield arbeitet auf KI-Chat-Seiten. Öffnen Sie eine, um hier den Status zu sehen."
+    "message": "PasteShield funktioniert auf KI-Chat-Seiten. Öffnen Sie eine, um hier den Status zu sehen."
   },
   "popOff": {
     "message": "Die Maskierung ist aus. Schalten Sie sie unten ein."
@@ -204,7 +204,7 @@
     "message": "Ihr Browser hat das Kopieren nicht erlaubt, daher ist das Beispiel unten markiert. Drücken Sie ⌘C oder Strg+C, fügen Sie es in ChatGPT, Claude oder einen der Chats unten ein und bitten Sie die KI, es zu wiederholen."
   },
   "howPaste": {
-    "message": "Fügen Sie Code, Logs oder den Inhalt einer {1}-Datei wie gewohnt in einen unterstützten KI-Chat ein, oder ziehen, hängen oder fügen Sie die Datei ein. Textdateien bis 5 MB werden maskiert, auch {2}, {3} und andere Dateien ohne Endung; Bilder und PDFs gehen unverändert mit, und eine größere Textdatei wartet, bis Sie {4} wählen."
+    "message": "Fügen Sie Code, Logs oder den Inhalt einer {1}-Datei wie gewohnt in einen unterstützten KI-Chat ein, oder legen Sie die Datei dort ab, hängen Sie sie an oder fügen Sie sie ein. Textdateien bis 5 MB werden maskiert, auch {2}, {3} und andere Dateien ohne Endung; Bilder und PDFs gehen unverändert mit, und eine größere Textdatei wartet, bis Sie {4} wählen."
   },
   "howPlaceholders": {
     "message": "Vertrauliche Werte werden zu Platzhaltern wie {1}, bevor die Website sie sieht. Ein Hinweis nennt, was maskiert wurde, und bietet {2} an."
@@ -228,7 +228,7 @@
     "message": "Echte Werte in Antworten auf diesem Bildschirm anzeigen"
   },
   "optRestore": {
-    "message": "Echte Werte kopieren, wenn ich eine Antwort oder über ihre Kopieren-Schaltfläche kopiere"
+    "message": "Echte Werte kopieren, wenn ich eine Antwort kopiere oder ihre Kopieren-Schaltfläche nutze"
   },
   "optTyped": {
     "message": "Getippten Text beim Senden prüfen und vertrauliche Werte zuerst maskieren"
@@ -330,7 +330,7 @@
     "message": "Ihre KI-Websites (Pro)"
   },
   "sitesIntro": {
-    "message": "Mit Pro arbeitet PasteShield auch in KI-Chats, die es noch nicht kennt, etwa im KI-Portal Ihrer Firma oder in einem selbst gehosteten Chat. Ihr Browser fragt einmal pro hinzugefügter Website nach dem Zugriff; keine andere Website erhält Zugriff. Aktivieren Sie zuerst oben Ihren Lizenzschlüssel."
+    "message": "Mit Pro funktioniert PasteShield auch in KI-Chats, die es noch nicht kennt, etwa im KI-Portal Ihrer Firma oder in einem selbst gehosteten Chat. Ihr Browser fragt einmal pro hinzugefügter Website nach dem Zugriff; keine andere Website erhält Zugriff. Aktivieren Sie zuerst oben Ihren Lizenzschlüssel."
   },
   "sitesAddress": {
     "message": "Adresse einer KI-Chat-Website, zum Beispiel https://ai.example.com"
