@@ -164,6 +164,13 @@ const editorText = (p) => p.evaluate(() => {
   return el.tagName === 'TEXTAREA' ? el.value : el.innerText;
 });
 
+// An install opens the settings page and may take over a tab that is still blank: wait for it before opening one.
+async function installPage(ctx, url) {
+  const find = () => ctx.pages().find((p) => p.url() === url);
+  for (let i = 0; i < 100 && !find(); i += 1) await new Promise((r) => setTimeout(r, 100));
+  return find();
+}
+
 async function pasteFromClipboard(p, text) {
   await p.evaluate((t) => navigator.clipboard.writeText(t), text);
   await p.locator('[data-editor]').click();
@@ -234,8 +241,7 @@ try {
 
   // first install opens the welcome / settings page
   const optionsUrl = `chrome-extension://${extId}/options.html`;
-  for (let i = 0; i < 50 && !context.pages().some((p) => p.url() === optionsUrl); i += 1) await new Promise((r) => setTimeout(r, 100));
-  const options = context.pages().find((p) => p.url() === optionsUrl);
+  const options = await installPage(context, optionsUrl);
   assert.ok(options, 'first install opens the settings page');
   await options.getByRole('heading', { name: 'How it works' }).waitFor();
   const snap = await options.locator('main').ariaSnapshot();
@@ -712,8 +718,7 @@ try {
   const cdp = await late.browser().newBrowserCDPSession();
   const { id } = await cdp.send('Extensions.loadUnpacked', { path: chromiumBuild.dir });
   const welcomeUrl = `chrome-extension://${id}/options.html`;
-  for (let i = 0; i < 100 && !late.pages().some((p) => p.url() === welcomeUrl); i += 1) await new Promise((r) => setTimeout(r, 100));
-  const welcome = late.pages().find((p) => p.url() === welcomeUrl);
+  const welcome = await installPage(late, welcomeUrl);
   assert.ok(welcome, 'the install opens the welcome page');
   await welcome.getByRole('status').filter({ hasText: 'Your open AI chat tabs are protected now.' }).waitFor({ timeout: 5000 });
   await tab.bringToFront();
@@ -777,8 +782,10 @@ for (const [locale, lang] of LANGUAGES) {
     const shown = await worker.evaluate(() => { const m = chrome.runtime.getManifest(); return [m.name, m.description, chrome.i18n.getUILanguage()]; });
     assert.deepEqual(shown.slice(0, 2), [messages.extName.message, messages.extDescription.message], `${locale}: store name and description (browser language ${shown[2]})`);
 
+    const settingsUrl = `chrome-extension://${new URL(worker.url()).host}/options.html`;
+    assert.ok(await installPage(browser, settingsUrl), `${locale}: settings page opens on install`);
     const p = await browser.newPage();
-    await p.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
+    await p.goto(settingsUrl);
     await p.evaluate(() => chrome.storage.local.set({ namesToMask: ['a', 'b', 'c', 'd'], customSites: ['https://ai.example.com/*'] }));
     await p.reload();
     await p.locator('#siteList li').waitFor();
