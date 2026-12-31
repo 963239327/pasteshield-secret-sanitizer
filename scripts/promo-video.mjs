@@ -647,7 +647,8 @@ function join(takes) {
   const all = { frames: [], placed: [], captions: [], marks: {}, end: 0 };
   for (const t of takes) {
     const at = all.end;
-    all.frames.push(...t.frames.map((f) => ({ file: f.file, t: f.t + at })));
+    // a busy browser delivers screencast frames out of order: laid end to end like that, the picture fell 4.5 s behind the voice (#176)
+    all.frames.push(...t.frames.toSorted((a, b) => a.t - b.t).map((f) => ({ file: f.file, t: f.t + at })));
     all.placed.push(...t.placed.map((p) => ({ ...p, at: p.at + at })));
     all.captions.push(...t.captions.map((c) => ({ text: c.text, from: c.from + at, to: c.to + at })));
     for (const [k, v] of Object.entries(t.marks)) all.marks[`${t.name}.${k}`] = v + at;
@@ -660,13 +661,15 @@ function join(takes) {
 /** An ffconcat list of the frames between two times. */
 function frameList(film, file, from = 0, to = film.end) {
   const lines = ['ffconcat version 1.0'];
-  let last = null;
+  let last = null, shown = 0;
   film.frames.forEach((f, i) => {
     const start = Math.max(from, f.t), end = Math.min(to, i + 1 < film.frames.length ? film.frames[i + 1].t : film.end);
     if (end - start < 0.0005) return;
+    shown += end - start;
     lines.push(`file '${f.file}'`, `duration ${(end - start).toFixed(4)}`);
     last = f.file;
   });
+  if (Math.abs(shown - (to - from)) > 0.1) throw new Error(`the picture lasts ${shown.toFixed(2)} s, the sound ${(to - from).toFixed(2)} s`);
   lines.push(`file '${last}'`);
   fs.writeFileSync(file, lines.join('\n') + '\n');
   return ['-f', 'concat', '-safe', '0', '-i', file];
