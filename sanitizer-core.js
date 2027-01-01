@@ -415,13 +415,37 @@
   // value is bounded, so a long line costs one short attempt per word.
   var PROSE_SECRET_WORD = '(?:password|passphrase|passwd|passcode|pwd|pw)';
   var PROSE_VALUE = '(?:(["\'`])([^"\'`\\r\\n]{6,100})\\2|([^\\s"\'`]{6,200})(?![^\\s"\'`]))';
+  var PROSE_FAILS = '(?=[ \\t]+(?:does|did|is|was|has|no[ \\t]+longer|still|stopped|works?|worked|fails?|failed|expired?|expires|isn|doesn|didn|won)\\b)';
   var PROSE_PASSWORD_RES = [
     new RegExp('(\\b' + PROSE_SECRET_WORD + '(?:[ \\t]+(?:for|of|on|to|at)(?:[ \\t]+[^\\s:]{1,40}){1,3}?)?' +
       '(?:[ \\t]+(?:is|was|has[ \\t]+been|will[ \\t]+be|should[ \\t]+be)' +
       '(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated)[ \\t]+to))?(?:[ \\t]*:)?|[ \\t]+[-\u2013\u2014])[ \\t]+)' + PROSE_VALUE, 'gi'),
     new RegExp('(\\b(?:use|using|with|enter|type)[ \\t]+(?:the[ \\t]+|a[ \\t]+)?(?:new[ \\t]+)?' + PROSE_SECRET_WORD + '[ \\t]+)' +
-      PROSE_VALUE, 'gi')
+      PROSE_VALUE, 'gi'),
+    // "changed the password to X", "password X does not work", "log in as ann with X", "my pass is X" (#213)
+    new RegExp('(\\b(?:set|sets|changed?|reset|updated?|rotated?)[ \\t]+(?:(?:the|my|our|your|his|her|its|a|new|old|admin|root|user|db|database)[ \\t]+){0,3}' + PROSE_SECRET_WORD +
+      '(?:[ \\t]+(?:for|of|on)(?:[ \\t]+[^\\s:]{1,40}){1,3}?)?[ \\t]+to[ \\t]+)' + PROSE_VALUE, 'gi'),
+    new RegExp('(\\b' + PROSE_SECRET_WORD + '[ \\t]+)' + PROSE_VALUE + PROSE_FAILS, 'gi'),
+    new RegExp('(\\b(?:log|sign|logged|signed|logging|signing)[ \\t-]?in(?:[ \\t]+(?:as|to|on|at)[ \\t]+[^\\s:]{1,64}(?:[ \\t]+[^\\s:]{1,40}){0,2}?){1,2}[ \\t]+(?:with|using)[ \\t]+)' + PROSE_VALUE, 'gi'),
+    new RegExp('(\\b(?:my|our|the|your|his|her|admin|root)[ \\t]+pass[ \\t]+(?:is|was)[ \\t]+)' + PROSE_VALUE, 'gi')
   ];
+  // The same sentences about a key or a token (#213): "our stripe key is X", "use api key X", "the token X expired". These words
+  // are everyday English too, so the value must look random.
+  var PROSE_KEY_WORD = '(?:key|token|secret|credential)';
+  var PROSE_KEY_VALUE = '(["\'`]?)([A-Za-z0-9][\\w.+\\/=~-]{15,400})';
+  var PROSE_KEY_RES = [
+    new RegExp('(\\b' + PROSE_KEY_WORD + '(?:[ \\t]+(?:for|of|on|to|at)(?:[ \\t]+[^\\s:]{1,40}){1,3}?)?' +
+      '(?:[ \\t]+(?:is|was|has[ \\t]+been|will[ \\t]+be|should[ \\t]+be)(?:[ \\t]+(?:now|still|(?:reset|changed|set|updated|rotated)[ \\t]+to))?(?:[ \\t]*:)?|[ \\t]+[-\u2013\u2014])[ \\t]+)' +
+      PROSE_KEY_VALUE, 'gi'),
+    new RegExp('(\\b(?:set|changed?|reset|updated?|rotated?)[ \\t]+(?:[\\w-]{1,20}[ \\t]+){0,3}' + PROSE_KEY_WORD + '[ \\t]+to[ \\t]+)' + PROSE_KEY_VALUE, 'gi'),
+    new RegExp('(\\b(?:use|using|with|enter|type|is|have|got|paste|try)[ \\t]+(?:[\\w-]{1,20}[ \\t]+){0,3}' + PROSE_KEY_WORD + '[ \\t]+)' + PROSE_KEY_VALUE, 'gi'),
+    new RegExp('(\\b' + PROSE_KEY_WORD + '[ \\t]+)' + PROSE_KEY_VALUE + '(?=["\'`]?' + PROSE_FAILS + ')', 'gi')
+  ];
+  function isProseKey(val) {
+    // a PGP key id or fingerprint is public, and `shift+alt+k2` is a shortcut
+    if (/^(?:[0-9A-F]{16}|[0-9A-F]{40})$/.test(val) || /^[a-z]+(?:\+[a-z]+\d?)+$/i.test(val)) return false;
+    return val.length >= 16 && !/^\d{4}-\d\d|^[a-z\d_.-]+(?:\/[a-z\d_.-]+)+$/.test(val) && !CODE_MEMBER_RE.test(val) && looksLikeRandomSecret(val, true);
+  }
   var ALGORITHM_NAME_RE = /^(?:sha|md|bcrypt|argon|pbkdf|scrypt|hmac|aes|rsa|ed|utf|base|des|crc|x)[-_]?\d/i;
   function isProsePassword(val) {
     if (isSkippableEnvValue(val) || isVariableReference(val) || /^%/.test(val)) return false;
@@ -2874,8 +2898,10 @@
 
     // 11f. Passwords written in prose (#62): "the password is X", "Password for root is: X", "Password - X",
     // "use password X". A quoted value always counts; an unquoted one only when it looks like a password.
-    PROSE_PASSWORD_RES.forEach(function (re) {
+    PROSE_PASSWORD_RES.forEach(function (re, index) {
       text = text.replace(re, function (full, prefix, quote, quoted, bare) {
+        // "password field2 is hidden", "log in to github with oauth2"
+        if ((index === 3 || index === 4) && /^[A-Za-z]+[\d.]{0,4}$/.test(quote ? quoted : bare)) return full;
         if (quote) {
           if (isSkippableEnvValue(quoted)) return full;
           return prefix + quote + recordMatch('ENV_SECRET', quoted) + quote;
@@ -2883,6 +2909,13 @@
         var value = bare.replace(/[.,;:)\]]+$/, '');
         if (!isProsePassword(value)) return full;
         return prefix + recordMatch('ENV_SECRET', value) + bare.slice(value.length);
+      });
+    });
+
+    PROSE_KEY_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, quote, run) {
+        var value = run.replace(/[.\-]+$/, '');
+        return isProseKey(value) ? prefix + quote + recordMatch('ENV_SECRET', value) + run.slice(value.length) : full;
       });
     });
 

@@ -2279,6 +2279,26 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
+  test('masks a key, token or password that a chat sentence gives away (#213)', function () {
+    var K = 'q7Rz2mXv9KpL4tWb8NcY3sHd6JfG1aEu5TgM0oPi';
+    masks([
+      'my openai key is %K', 'our stripe key is %K.', 'the key is "%K"', 'the token is %K', 'the access token is %K', 'my github token is `%K`', 'bearer token is %K', 'the client secret is %K',
+      'the webhook secret is %K', 'secret is %K', 'use api key %K for this', 'here is the token %K', 'the api key %K does not work', 'the token %K expired yesterday', 'I rotated the signing key to %K',
+      'the key for the billing api is %K', 'the token should be %K'
+    ].map(function (text) { return [text.replace('%K', K), K]; }));
+    masks([['our s3 secret is q7Rz2mXv9KpL/tWb8NcY3sHd6J/fG1aEu5TgM0oP', 'q7Rz2mXv9KpL/tWb8NcY3sHd6J/fG1aEu5TgM0oP']]);
+    masks(withP([
+      'I set the password to %P', 'changed the password to %P.', 'reset my db password to "%P"', 'changed the password for bob to %P', 'password %P does not work', 'the password %P expired',
+      'password "%P" is rejected', 'log in as admin with %P', 'sign in to the portal with %P', 'my pass is %P'
+    ]));
+    keeps([
+      'the token is expired', 'the key is wrong', 'the api key is stored in AWS_KEY', 'my token is invalid since 2024-01-01', 'the openai key is missing', 'password is required',
+      'the key is 123e4567-e89b-12d3-a456-426614174000', 'the key is customer-profile-settings-v2', 'the token is user.session.accessToken', 'use the key shift+alt+cmd+k2 for this',
+      'changed the password to something else', 'set the password to null', 'password reset does not work', 'password field2 is hidden', 'log in as admin with your password', 'log in to github with oauth2',
+      'sign in as ann with two-factor', 'the key is 2024-01-01T10:00:00.000', 'the boarding pass is printed-2', 'gpg: using RSA key 4AEE18F83AFDEB23' + '4AEE18F83AFDEB23' + 'B5690EEE', 'the key is config/credentials/production2'
+    ]);
+  });
+
   test('terminal colour codes do not hide a secret, and stay where they were (#200)', function () {
     var E = '\x1b';
     masks(withP([
@@ -2920,6 +2940,7 @@ test.describe('leaks by shape of the name or value', function () {
       'username a ', 'snmp-server ', 'sqlplus a/', 'radius-server a\n', 'form-data; name="a"\n', '334 UGFzc3dvcmQ6\n', 'echo a:', '$6$a', 'AUTH PLAIN a', 'a * ', ' password \n',
       '.env:3:DB_PASSWORD=a\n', 'a:', './', 'a.b-1-', '1:', 'a_1', '3→password: |\n', 'HEAD:',
       '**Password:** ', '**password** for a b ', '*', '_', '<b>', '`', 'API Key ', 'API key: a', 'password:\n', 'a password: \n', '密码：\n', '**密码',
+      'set the password to ', 'password a1 ', 'log in as a ', 'my pass is ', 'the key is ', 'set a key to ', 'use a b c key ', 'token abcdefghijklmnop1 ', 'key for a b c ',
       'bcrypt.hash(', 'create_user(a,', 'bcrypt.hash([]byte(', '--a-password ', '--a-token a1 ', '"--a-secret","a",', '--a-',
       'jwt.sign(', 'jwt.sign(a,', 'signWith("', 'hmac.new([]byte(', 'secret = []byte(', 'JWT.encode a, ', 'secret:', '[]byte([]byte(', 'password:{', '"password":{"', 'password={value=', 'password={a=b\n', 'password:\n a: b\n', ' password:\n  value: a #\n']
       .map(function (unit) { return unit.repeat(Math.floor(300000 / unit.length)); })
