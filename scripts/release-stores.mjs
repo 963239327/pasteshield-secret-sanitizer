@@ -8,6 +8,7 @@
 //   npm run release:stores                                             every store, from the release tag
 //   npm run release:stores -- --store=firefox --store=edge             some stores only
 //   npm run release:stores -- --force                                  send a package the store already has
+//   npm run release:stores -- --store=firefox --listing               no package: the AMO listing's icon, tags and captions
 //
 // browser-extension/stores.json keeps the store IDs and what each store last received: the version and a hash of the
 // package with its version blanked. A store whose package did not change is skipped, so a release that only touched
@@ -25,6 +26,8 @@ const EDGE_API = 'https://api.addons.microsoftedge.microsoft.com';
 const AMO_API = 'https://addons.mozilla.org/api/v5';
 export const STORES_FILE = path.join('browser-extension', 'stores.json');
 const LISTING_FILE = path.join('browser-extension', 'STORE_LISTING.md');
+const AMO_ADDON = `${AMO_API}/addons/addon/${encodeURIComponent(GECKO_ID)}`;
+const AMO_ICON = path.join('browser-extension', 'src', 'icons', 'icon-128.png');
 // store → package target and Studio HQ credential id
 export const STORES = {
   firefox: { target: 'firefox', cred: 'amo', notes: 'amo-reviewer-notes' },
@@ -93,7 +96,6 @@ async function poll(check, d, what) {
 
 async function releaseFirefox(inp, values, d) {
   const auth = () => ({ Authorization: d.creds.amoAuthorization(values) }); // a JWT lives one minute: one per request
-  const addon = `${AMO_API}/addons/addon/${encodeURIComponent(GECKO_ID)}`;
   const form = new FormData();
   form.append('upload', new Blob([inp.bytes], { type: 'application/zip' }), path.basename(inp.zip));
   form.append('channel', 'listed');
@@ -107,11 +109,82 @@ async function releaseFirefox(inp, values, d) {
   }, d, 'Firefox Add-ons validation');
   if (!checked.valid) throw refused('Firefox Add-ons', 'validation failed', { status: 200, body: checked.validation });
   const version = { upload: up.body.uuid, compatibility: ['firefox'], approval_notes: inp.notes };
-  const made = await call(d.fetch, `${addon}/versions/`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(version) });
+  const made = await call(d.fetch, `${AMO_ADDON}/versions/`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(version) });
   if (made.status !== 201) throw refused('Firefox Add-ons', 'new version refused', made);
-  const back = await call(d.fetch, `${addon}/versions/${inp.version}/`, { headers: auth() });
+  const back = await call(d.fetch, `${AMO_ADDON}/versions/${inp.version}/`, { headers: auth() });
   if (back.status !== 200 || back.body.version !== inp.version) throw refused('Firefox Add-ons', `no version ${inp.version} after the upload`, back);
   return `Firefox Add-ons: ${inp.version} ${back.body.file.status}`;
+}
+
+/** What the AMO listing (`body`) lacks of `look`; the path of an uploaded icon holds addon_icons, Mozilla's default does not. */
+function amoLacks(body, look) {
+  const shots = [...(body.previews || [])].sort((a, b) => a.position - b.position);
+  if (shots.length !== look.captions.length) throw new Error(`Firefox Add-ons: ${shots.length} screenshots on the listing, ${look.captions.length} captions in ${LISTING_FILE}`);
+  return {
+    tags: [...body.tags].sort().join() !== [...look.tags].sort().join(),
+    icon: !/\/addon_icons\//.test(body.icon_url),
+    captions: look.captions.map((text, i) => ({ id: shots[i].id, text, now: (shots[i].caption || {})['en-US'] })).filter((c) => c.now !== c.text),
+  };
+}
+
+/**
+ * Sets the tags, icon and screenshot captions the AMO listing lacks and waits until AMO shows them (#217): AMO takes
+ * none of them from the package. An icon already uploaded stays.
+ */
+async function amoLook(look, values, d) {
+  const auth = () => ({ Authorization: d.creds.amoAuthorization(values) });
+  const read = async () => {
+    const res = await call(d.fetch, `${AMO_ADDON}/`, { headers: auth() });
+    if (res.status !== 200) throw refused('Firefox Add-ons', 'listing not read', res);
+    return amoLacks(res.body, look);
+  };
+  const patch = async (what, url, headers, body) => {
+    const res = await call(d.fetch, url, { method: 'PATCH', headers: { ...auth(), ...headers }, body });
+    if (res.status !== 200) throw refused('Firefox Add-ons', `${what} refused`, res);
+  };
+  const json = { 'Content-Type': 'application/json' };
+  const lacks = await read();
+  if (lacks.tags) await patch('tags', `${AMO_ADDON}/`, json, JSON.stringify({ tags: look.tags }));
+  if (lacks.icon) {
+    const form = new FormData();
+    form.append('icon', new Blob([look.icon], { type: 'image/png' }), path.basename(AMO_ICON));
+    await patch('icon', `${AMO_ADDON}/`, {}, form);
+  }
+  for (const { id, text } of lacks.captions) await patch(`caption of screenshot ${id}`, `${AMO_ADDON}/previews/${id}/`, json, JSON.stringify({ caption: { 'en-US': text } }));
+  const set = [lacks.tags && 'tags', lacks.icon && 'icon', lacks.captions.length && 'captions'].filter(Boolean);
+  if (!set.length) return 'Firefox Add-ons listing: tags, icon and captions unchanged';
+  await poll(async () => {
+    const left = await read();
+    return !left.tags && !left.icon && !left.captions.length;
+  }, d, 'Firefox Add-ons tags, icon and captions');
+  return `Firefox Add-ons listing: ${set.join(', ')} set`;
+}
+
+/** `--listing`: needs no packed zip and records nothing in stores.json. */
+async function releaseListing({ argv, root, creds, log, d }) {
+  const listing = fs.readFileSync(path.join(root, LISTING_FILE), 'utf8');
+  const lines = (name) => notesFor(listing, name, '').split('\n');
+  const look = { tags: lines('amo-tags'), captions: lines('amo-captions'), icon: fs.readFileSync(path.join(root, AMO_ICON)) };
+  const result = { plans: [`firefox listing: set the tags ${look.tags.join(', ')}, the icon and ${look.captions.length} captions where they are missing`], done: [], skipped: [], failed: [], missing: [] };
+  if (argv.includes('--dry-run')) {
+    log(`Dry run: nothing is sent.\n- ${result.plans[0]}`);
+    return result;
+  }
+  const cred = creds.credentialById(STORES.firefox.cred);
+  const values = creds.valuesOf(cred, creds.readTokens(creds.paths().tokens));
+  if (!creds.isSetUp(cred, values)) {
+    result.missing.push(cred.id);
+    log(missingCreds(result.missing));
+    return result;
+  }
+  try {
+    result.done.push(await amoLook(look, values, d));
+    log(`✅ ${result.done[0]}`);
+  } catch (err) {
+    result.failed.push(`firefox: ${err.message}`);
+    log(`❌ ${err.message}`);
+  }
+  return result;
 }
 
 async function releaseEdge(inp, values, d) {
@@ -156,6 +229,8 @@ async function releaseChrome(inp, values, d) {
   return `Chrome Web Store: ${inp.version} ${revision.state}`;
 }
 
+const missingCreds = (ids) => `Missing store credentials: cd ~/StudioHQ && npm run creds:setup ${ids.join(' ')}`;
+
 const RELEASE = { firefox: releaseFirefox, edge: releaseEdge, chrome: releaseChrome };
 
 /** Returns { plans, done, skipped, failed, missing }; records each store that took the package in stores.json. */
@@ -163,6 +238,11 @@ export async function releaseStores({ argv = [], root = ROOT, creds, fetch: fetc
   const asked = argv.filter((a) => a.startsWith('--store=')).flatMap((a) => a.slice('--store='.length).split(','));
   for (const id of asked) if (!STORES[id]) throw new Error(`Unknown store "${id}": use ${Object.keys(STORES).join(', ')}.`);
   const ids = asked.length ? Object.keys(STORES).filter((id) => asked.includes(id)) : Object.keys(STORES);
+  const d = { fetch: fetchImpl, creds, pollMs, polls, sleep: sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms))) };
+  if (argv.includes('--listing')) {
+    if (ids.join() !== 'firefox') throw new Error('--listing is for Firefox Add-ons only: add --store=firefox.');
+    return releaseListing({ argv, root, creds, log, d });
+  }
   const { version, record, inputs } = releaseInputs(root, ids);
   const result = { plans: [], done: [], skipped: [], failed: [], missing: [] };
   const send = [];
@@ -186,7 +266,7 @@ export async function releaseStores({ argv = [], root = ROOT, creds, fetch: fetc
     if (!creds.isSetUp(cred, values[id])) result.missing.push(cred.id);
   }
   if (result.missing.length) {
-    log(`Missing store credentials: cd ~/StudioHQ && npm run creds:setup ${result.missing.join(' ')}`);
+    log(missingCreds(result.missing));
     return result;
   }
   for (const id of send) result.plans.push(`${id}: send ${path.basename(inputs[id].zip)} (${inputs[id].bytes.length} bytes) as ${version}${inputs[id].notes ? ` with ${inputs[id].notes.length} characters of reviewer notes` : ''}`);
@@ -195,7 +275,6 @@ export async function releaseStores({ argv = [], root = ROOT, creds, fetch: fetc
     for (const plan of result.plans) log(`- ${plan}`);
     return result;
   }
-  const d = { fetch: fetchImpl, creds, pollMs, polls, sleep: sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms))) };
   for (const id of send) {
     try {
       const line = await RELEASE[id](inputs[id], values[id], d);

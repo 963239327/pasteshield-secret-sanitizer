@@ -56,9 +56,11 @@ function fakeCreds(missing) {
 /** A store double: `routes` maps "METHOD url" to the answers it gives in turn ([status, body, location]). */
 function fakeFetch(routes) {
   var calls = [];
+  var bodies = [];
   var fn = async function (url, init) {
     var key = ((init && init.method) || 'GET') + ' ' + url;
     calls.push(key);
+    bodies.push(init && init.body);
     var queue = routes[key];
     if (!queue || !queue.length) throw new Error('unexpected ' + key);
     var a = queue.length > 1 ? queue.shift() : queue[0];
@@ -66,6 +68,7 @@ function fakeFetch(routes) {
     return new Response(body, { status: a[0], headers: a[2] ? { location: a[2] } : {} });
   };
   fn.calls = calls;
+  fn.bodies = bodies;
   return fn;
 }
 
@@ -255,4 +258,60 @@ test('release-stores: a store that refuses is reported and the others still go',
     assert.equal(r.done.length, 1, 'case ' + i + ': the other store still went');
     assert.equal(record(root)[c[0]].sent, null, 'case ' + i + ': nothing recorded for the refusing store');
   }
+});
+
+test('release-stores --listing: gives the AMO listing its icon, tags and captions, waits until AMO shows them, and a rerun sends nothing (#217)', async function () {
+  var rs = await load();
+  var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
+  var captions = rs.notesFor(listing, 'amo-captions', '').split('\n');
+  var argv = ['--store=firefox', '--listing'];
+  var ADDON = AMO_ADDON + '/';
+  var DEFAULT_ICON = 'https://addons.mozilla.org/static-server/img/addon-icons/default-64.png';
+  // AMO may answer the screenshots and tags in any order
+  var bare = { tags: [], icon_url: DEFAULT_ICON, previews: [{ id: 12, position: 1, caption: null }, { id: 11, position: 0, caption: null }] };
+  var full = {
+    tags: ['security', 'chat', 'privacy'], icon_url: 'https://addons.mozilla.org/user-media/addon_icons/1/1-64.png?modified=1',
+    previews: [{ id: 12, position: 1, caption: { 'en-US': captions[1] } }, { id: 11, position: 0, caption: { 'en-US': captions[0] } }]
+  };
+  var waiting = Object.assign({}, full, { icon_url: DEFAULT_ICON });
+  var f = fakeFetch({
+    ['GET ' + ADDON]: [[200, bare], [200, waiting], [200, full]],
+    ['PATCH ' + ADDON]: [[200, {}]],
+    ['PATCH ' + AMO_ADDON + '/previews/11/']: [[200, {}]],
+    ['PATCH ' + AMO_ADDON + '/previews/12/']: [[200, {}]]
+  });
+  var before = record(ROOT);
+  var r = await run(rs, ROOT, argv, f);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.done, ['Firefox Add-ons listing: tags, icon, captions set']);
+  assert.deepEqual(f.calls, ['GET ' + ADDON, 'PATCH ' + ADDON, 'PATCH ' + ADDON, 'PATCH ' + AMO_ADDON + '/previews/11/', 'PATCH ' + AMO_ADDON + '/previews/12/', 'GET ' + ADDON, 'GET ' + ADDON]);
+  assert.deepEqual(JSON.parse(f.bodies[1]), { tags: ['chat', 'privacy', 'security'] });
+  assert.deepEqual([...f.bodies[2].keys()], ['icon']);
+  assert.deepEqual(Buffer.from(await f.bodies[2].get('icon').arrayBuffer()), fs.readFileSync(path.join(ROOT, 'browser-extension', 'src', 'icons', 'icon-128.png')));
+  assert.deepEqual(f.bodies.slice(3, 5).map(function (b) { return JSON.parse(b); }), captions.map(function (c) { return { caption: { 'en-US': c } }; }));
+  assert.deepEqual(record(ROOT), before);
+
+  var again = fakeFetch({ ['GET ' + ADDON]: [[200, full]] });
+  assert.deepEqual((await run(rs, ROOT, argv, again)).done, ['Firefox Add-ons listing: tags, icon and captions unchanged']);
+  assert.deepEqual(again.calls, ['GET ' + ADDON]);
+
+  var dry = await run(rs, ROOT, argv.concat('--dry-run'), fakeFetch({}), { creds: null });
+  assert.deepEqual(dry.plans, ['firefox listing: set the tags chat, privacy, security, the icon and ' + captions.length + ' captions where they are missing']);
+  assert.deepEqual((await run(rs, ROOT, argv, fakeFetch({}), { creds: fakeCreds(['amo']) })).missing, ['amo']);
+  await assert.rejects(run(rs, ROOT, ['--listing'], fakeFetch({})), /--listing is for Firefox Add-ons only/);
+
+  var refusals = [
+    [{ ['GET ' + ADDON]: [[401, {}]] }, /listing not read \(HTTP 401\)/],
+    [{ ['GET ' + ADDON]: [[200, {}]] }, /0 screenshots on the listing, 2 captions/],
+    [{ ['GET ' + ADDON]: [[200, bare]], ['PATCH ' + ADDON]: [[400, {}]] }, /tags refused \(HTTP 400\)/],
+    [{ ['GET ' + ADDON]: [[200, waiting]], ['PATCH ' + ADDON]: [[200, {}]] }, /tags, icon and captions: still in progress/]
+  ];
+  for (var c of refusals) assert.match((await run(rs, ROOT, argv, fakeFetch(c[0]))).failed[0], c[1]);
+});
+
+test('release-stores: one AMO caption per store screenshot (#217)', async function () {
+  var rs = await load();
+  var listing = fs.readFileSync(path.join(ROOT, 'browser-extension', 'STORE_LISTING.md'), 'utf8');
+  var shots = fs.readdirSync(path.join(ROOT, 'browser-extension', 'store')).filter(function (f) { return /^0\d-.*-1280x800\.png$/.test(f); });
+  assert.equal(rs.notesFor(listing, 'amo-captions', '').split('\n').length, shots.length);
 });

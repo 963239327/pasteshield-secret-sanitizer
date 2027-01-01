@@ -13,6 +13,21 @@ The text each store shows, character for character (#65). Name and summary come 
 - Support: https://github.com/963239327/pasteshield-secret-sanitizer/issues
 - Privacy policy page: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/privacy.html
 
+AMO takes no icon, tags or captions from the package (#217). `npm run release:stores -- --store=firefox --listing` sets
+the ones the listing lacks (`src/icons/icon-128.png`, the tags and one caption per screenshot, in file order) and reads
+them back; it needs no new version. Tags come from AMO's own list (`GET /api/v5/addons/tags/`).
+
+<!-- amo-tags -->
+chat
+privacy
+security
+<!-- /amo-tags -->
+
+<!-- amo-captions -->
+An API key and a database URL pasted into an AI chat become placeholders; the reply shows the real key on your screen only
+The settings: choose what to mask, from email addresses to private IP addresses, and add Pro rules for your company
+<!-- /amo-captions -->
+
 <!-- amo-description -->
 Paste code, logs or a .env file into an AI chat and PasteShield replaces API keys, access tokens, passwords, database URLs, private keys and PII such as email addresses and card numbers with placeholders such as <OPENAI_KEY_1> before the site sees them.
 
