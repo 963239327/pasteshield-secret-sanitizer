@@ -16,6 +16,8 @@
 // It promises no absolute safety, and the sample it opens with is made up, comes out masked and restores (#177).
 // In each language the plan cards, demo badges and buttons show no text of the other one: no plan name or bullet sits
 // outside a data-lang pair, and every badge and button has Chinese text in Chinese (#195).
+// In each language a visible Pro price comes with visible Solo and Team buttons; without a CNY checkout in the page's
+// config the Chinese buttons say 美元付款 and no ¥ price shows (#199).
 //
 // Usage: node scripts/playground-layout.mjs [url or file]   (default: the live page)
 // Needs Playwright: PLAYWRIGHT=/path/to/node_modules/playwright, or playwright resolvable from here.
@@ -173,6 +175,27 @@ const untranslated = (lang) => {
   }
   return out;
 };
+const proCard = () => {
+  const visible = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const button = (id) => { const el = document.getElementById(id); return visible(el) ? { href: el.href, text: el.innerText.trim().replace(/\s+/g, ' ') } : null; };
+  const price = document.getElementById('proPriceDisplay');
+  const products = (window.CRAFTLEAF_MONETIZATION && window.CRAFTLEAF_MONETIZATION.products) || {};
+  return {
+    price: visible(price) ? price.innerText.trim().replace(/\s+/g, ' ') : '',
+    card: price ? price.closest('.price-card').innerText : '',
+    cny: !!(products.pasteShieldPro && products.pasteShieldPro.checkoutUrlZh),
+    buttons: { Solo: button('buyProCheckoutBtn'), Team: button('buyTeamCheckoutBtn') }
+  };
+};
+const checkProCard = (where, lang, { price, card, cny, buttons }) => {
+  if (!price) return failures.push(`${where}: the Pro card shows no price`);
+  for (const [name, b] of Object.entries(buttons)) {
+    if (!b) failures.push(`${where}: the Pro card shows "${price}" but no ${name} buy button`);
+    else if (!/^https:\/\//.test(b.href)) failures.push(`${where}: the ${name} buy button goes to "${b.href}"`);
+    else if (lang === 'zh' && b.href.includes('gumroad.com') && !b.text.includes('美元付款')) failures.push(`${where}: the ${name} buy button does not say 美元付款: "${b.text}"`);
+  }
+  if (!cny && /[¥￥]/.test(card)) failures.push(`${where}: the Pro card shows a ¥ price without a CNY checkout: "${price}"`);
+};
 const checkSample = async (page, where) => {
   const v = await page.evaluate(() => Object.fromEntries(['rawInputArea', 'sanitizedOutputArea', 'restoreTestArea'].map((id) => [id, document.getElementById(id).value])));
   const secrets = [...v.rawInputArea.matchAll(/^[A-Z_]+(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z_]*=(\S{8,})$/gm)].map((m) => m[1]);
@@ -211,6 +234,7 @@ try {
       const m = await page.evaluate(measure, width);
       for (const u of await page.evaluate(untranslated, lang)) failures.push(`${width}×${height} ${lang}: ${u}`);
       const where = `${width}×${height} ${lang}`;
+      checkProCard(where, lang, await page.evaluate(proCard));
       await restoreDemo(page).catch((e) => failures.push(`${where}: cannot run the playground (${e.message.split('\n')[0]})`));
       checkPlaygroundEnd(where, await page.evaluate(playgroundEnd, MARKETPLACE));
       if (m.scrollWidth > width) failures.push(`${where}: page scrolls sideways (${m.scrollWidth} > ${width})`);
