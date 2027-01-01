@@ -2244,6 +2244,41 @@ test.describe('leaks by shape of the name or value', function () {
   }
   function withP(texts) { return texts.map(function (text) { return [text.replace('%P', P), P]; }); }
 
+  test('masks a password given to a hash, check or sign-up call, and a Twilio auth token (#216)', function () {
+    masks(withP([
+      'bcrypt.hash("%P", 10)', 'await bcrypt.hashSync(\'%P\', salt)', 'bcrypt.compare("%P", user.hash)', 'bcryptjs.compareSync("%P", h)', 'argon2.hash("%P")', 'argon2.verify(stored, "%P")',
+      'crypto.scryptSync("%P", salt, 32)', 'crypto.pbkdf2Sync("%P", salt, 1000, 64, "sha512")', 'hashlib.pbkdf2_hmac("sha256", b"%P", salt, 1000)', 'pbkdf2_sha256.hash("%P")',
+      'Hash::make(\'%P\')', 'Hash::check(\'%P\', $user->hash)', 'password_hash(\'%P\', PASSWORD_DEFAULT)', 'password_verify(\'%P\', $hash)', 'bcrypt.hashpw(b"%P", bcrypt.gensalt())',
+      'bcrypt.checkpw("%P".encode("utf-8"), h)', 'generate_password_hash("%P")', 'check_password_hash(user.hash, "%P")', 'passwordEncoder.encode("%P")', 'new BCryptPasswordEncoder().encode("%P")',
+      'BCrypt.hashpw("%P", BCrypt.gensalt())', 'BCrypt::Password.create("%P")', 'bcrypt.GenerateFromPassword([]byte("%P"), 10)', 'bcrypt.CompareHashAndPassword(h, []byte("%P"))',
+      'User.objects.create_user("ann", "ann", "%P")', 'User.objects.create_superuser("root", None, "%P")'
+    ]));
+    var sid = 'AC' + '0a1b2c3d'.repeat(4);
+    var token = '9f8e7d6c5b4a3021'.repeat(2);
+    masks([['twilio("' + sid + '", "' + token + '")', token], ['Client(\'' + sid + '\',\n  \'' + token + '\')', token]]);
+    keeps([
+      'bcrypt.hash(password, 10)', 'bcrypt.compare(req.body.password, user.hash)', "crypto.createHash('sha256')", 'argon2.hash(pw)', "Client('localhost', 'default')",
+      'password_hash($password, PASSWORD_DEFAULT)', 'hashlib.pbkdf2_hmac("sha256", pw, salt, 1000)', 'create_user("ann", "build-2")', 'create_user("ann", "ann", "viewer")',
+      'check_password_hash(user.hash, form.password.data)', 'twilio("' + sid + '", authToken)', 'pair("' + token + '", "' + token + '")'
+    ]);
+  });
+
+  test('masks the value of a long flag that ends in a secret word, also in a JSON array (#214)', function () {
+    masks(withP([
+      'aws rds create-db-instance --master-user-password %P --engine mysql', 'az vm create --admin-password "%P"', 'x --db-password %P', "x --root-password '%P'", 'x --new-password %P',
+      'x --bind-password %P', 'x --registry-password %P', 'x --db_passwd %P', 'x --key-passphrase %P', '["az","vm","create","--admin-password","%P"]', "['x', '--keystore-password', '%P']"
+    ]));
+    var K = 'q7Rz2mXv9KpL4tWb8NcY3sHd6JfG1aEu5TgM0oPi';
+    masks(['--access-token %K', '--api-token %K', '--bot-token %K', '--personal-access-token "%K"', '--app-secret %K', '--jwt-secret %K', '--webhook-secret %K', '--private-key %K', '--secret %K',
+      '--stripe-api-key %K', '["--app-secret", "%K"]'].map(function (flag) { return ['tool deploy ' + flag.replace('%K', K), K]; }));
+    keeps([
+      'x --password-file /run/pw', 'x --token-file path', 'x --access-token-ttl 3600', 'docker run --secret id=aws', 'docker build --secret id=npmrc,src=/home/ann/.npmrc2', 'x --secret my-secret-name',
+      'ssh --private-key ~/.ssh/id_rsa', 'x --private-key /etc/ssl/private/server2.key', 'x --admin-password "$PW"', 'x --admin-password --force', 'x --admin-password <password>',
+      'psql --no-password shop2', 'x --reset-password ann-2', 'run.py --max-token 4096', 'run.py --eos-token </s> --pad-token <pad>', 'run.py --bos-token <|begin_of_text|>',
+      'x --jwt-secret projects/shop/secrets/jwt-2/versions/3', 'x --tls-secret 123e4567-e89b-12d3-a456-426614174000', '["x", "--app-secret", "my-secret-name"]', 'x --client-secret <your-secret>'
+    ]);
+  });
+
   test('terminal colour codes do not hide a secret, and stay where they were (#200)', function () {
     var E = '\x1b';
     masks(withP([

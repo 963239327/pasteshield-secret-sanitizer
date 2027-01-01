@@ -442,6 +442,23 @@
       !/^[\d.]+(?::[\d.]+)+(?:\/(?:tcp|udp))?$/.test(val);
   }
 
+  // Long flags whose name only ends in a secret word (#214): `--admin-password X`, `--bot-token X`, `--jwt-secret X`, also as
+  // one item of a JSON / YAML exec array. What the flag ends in decides how much its value must look like a secret.
+  var LONG_FLAG_NAME = '(?!-)([\\w-]{0,40}(?:password|passwd|passphrase|token|secret|api-?key|access-?key|secret-?key|private-?key))';
+  var LONG_FLAG_RES = [
+    new RegExp('((?:^|[ \\t])--' + LONG_FLAG_NAME + '[ \\t]+[\'"]?)([^\\s\'"<{][^\\s\'"]*)', 'gim'),
+    new RegExp('(["\']--' + LONG_FLAG_NAME + '["\'][ \\t]*,[ \\t]*["\'])([^"\'\\r\\n<{][^"\'\\r\\n]*)(?=["\'])', 'gi')
+  ];
+  // `psql --no-password shop`, `--reset-password ann2`: a switch, and the next word is something else
+  var SWITCH_FLAG_RE = /^(?:no|ask|prompt|skip|without|allow|use|show|store|save|print|reset|change|generate|random|disable|enable|require|update|rotate|revoke|check|verify|with|is|has)(?![a-z0-9])/i;
+  function isLongFlagSecret(name, val) {
+    if (!isCliPassword(val) || isSkippableEnvValue(val) || SWITCH_FLAG_RE.test(name)) return false;
+    if (/pass(?:word|wd|phrase)$/i.test(name)) return true;
+    // `--eos-token </s>`, `--secret id=aws`, `--private-key ~/.ssh/id_rsa`, `--jwt-secret prod/jwt-2`: names, settings and paths
+    if (val.length < 16 || /^(?:[~.]?\/|[A-Za-z]:\\)|^[a-z]+=|^arn:|:\/\//.test(val)) return false;
+    return looksLikeRandomSecret(val, true);
+  }
+
   // Each rule captures the text before the password and the password. One command line ends at a newline that is not
   // escaped with '\', or at '|', ';' or '&'.
   var SECRET_STDIN_STORE = '(?:vercel[ \\t]+env[ \\t]+add|gh[ \\t]+secret[ \\t]+set|wrangler[ \\t]+(?:pages[ \\t]+)?secret[ \\t]+put|' +
@@ -1228,7 +1245,7 @@
     createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3,
     'WiFi.begin': 1, 'WiFi.softAP': 1, addAP: 1, 'wlan.connect': 1, 'sta_if.connect': 1
   };
-  var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2 };
+  var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2, create_user: 2 };
   var PASSWORD_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(PASSWORD_ARGUMENT).concat(Object.keys(STRICT_CALLS)).join('|').replace(/\./g, '\\.') + ')[ \\t]?\\(', 'g');
   // Calls that sign, encrypt or check with a secret (#193), and the index of that argument; `signWith` takes it in either
   // place. The secret may stand in a byte wrapper, which is looked through only here.
@@ -1237,10 +1254,16 @@
     'jsonwebtoken.sign': 1, 'jsonwebtoken.verify': 1, jwtVerify: 1, createHmac: 1, createCipheriv: 1, createDecipheriv: 1, 'hmac.New': 1, 'OpenSSL::HMAC.hexdigest': 1, 'OpenSSL::HMAC.digest': 1,
     'CryptoJS.HmacSHA1': 1, 'CryptoJS.HmacSHA256': 1, 'CryptoJS.HmacSHA512': 1, 'CryptoJS.AES.encrypt': 1, 'CryptoJS.AES.decrypt': 1, hash_hmac: 2,
     cookieParser: 0, 'hmac.new': 0, hmacShaKeyFor: 0, SignedString: 0, SymmetricSecurityKey: 0, SecretKeySpec: 0, setSigningKey: 0, HMACSHA256: 0, HMACSHA512: 0, Fernet: 0,
-    'Algorithm.HMAC256': 0, 'Algorithm.HMAC384': 0, 'Algorithm.HMAC512': 0, URLSafeSerializer: 0, URLSafeTimedSerializer: 0, signWith: -1
+    'Algorithm.HMAC256': 0, 'Algorithm.HMAC384': 0, 'Algorithm.HMAC512': 0, URLSafeSerializer: 0, URLSafeTimedSerializer: 0, signWith: -1,
+    // calls that hash or check a password (#216)
+    'bcrypt.hash': 0, 'bcrypt.hashSync': 0, 'bcrypt.compare': 0, 'bcrypt.compareSync': 0, 'bcryptjs.hash': 0, 'bcryptjs.hashSync': 0, 'bcryptjs.compare': 0, 'bcryptjs.compareSync': 0,
+    'argon2.hash': 0, 'argon2.verify': 1, scrypt: 0, scryptSync: 0, 'pbkdf2_sha256.hash': 0, 'pbkdf2_sha256.verify': 0, pbkdf2: 0, pbkdf2Sync: 0, pbkdf2_hmac: 1, 'CryptoJS.PBKDF2': 0, Rfc2898DeriveBytes: 0,
+    'Hash::make': 0, 'Hash::check': 0, password_hash: 0, password_verify: 0, 'bcrypt.hashpw': 0, 'bcrypt.checkpw': 0, generate_password_hash: 0, check_password_hash: 1,
+    'passwordEncoder.encode': 0, 'passwordEncoder.matches': 0, 'BCryptPasswordEncoder().encode': 0, 'BCrypt.hashpw': 0, 'BCrypt.checkpw': 0, 'BCrypt::Password.create': 0,
+    'bcrypt.GenerateFromPassword': 0, 'bcrypt.CompareHashAndPassword': 1, create_superuser: 2
   };
   // Ruby may leave the brackets out: `JWT.encode payload, "…", "HS256"`
-  var SIGNING_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(SIGNING_ARGUMENT).join('|').replace(/\./g, '\\.') + ')(?:[ \\t]?\\(|(?<=JWT\\.(?:en|de)code)[ \\t]+(?=[\\w@{]))', 'g');
+  var SIGNING_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(SIGNING_ARGUMENT).join('|').replace(/[.()]/g, '\\$&') + ')(?:[ \\t]?\\(|(?<=JWT\\.(?:en|de)code)[ \\t]+(?=[\\w@{]))', 'g');
   var BYTES_WRAPPER = '(?:\\[\\]byte|(?:new[ \\t]+)?TextEncoder\\(\\)\\.encode|(?:[\\w.:\\]\\[]{0,40}\\.)?GetBytes|Buffer\\.from|bytes(?:\\.fromhex)?|base64\\.b64decode|new[ \\t]+[\\w\\\\]{0,30}Key)\\(';
   var BYTES_WRAPPER_RE = new RegExp('^(?:new[ \\t]+)?' + BYTES_WRAPPER);
   var BYTES_SUFFIX_RE = /(["'`])\.(?:getBytes|encode)\([^()]{0,60}\)$/;
@@ -1248,6 +1271,8 @@
   // jose's `.sign(new TextEncoder().encode("…"))` and a named secret in a wrapper: `jwtKey := []byte("…")`
   var WRAPPED_SECRET_RE = new RegExp('(?:\\.sign\\(\\s{0,20}(?=new[ \\t]+TextEncoder\\()|(?<![\\w.-])(?=[\\w.-]{1,100}[ \\t]*(?::[ \\t]*[\\w<>\\[\\]]{1,30}[ \\t]*)?:?=)[\\w.-]{0,100}?(?:' + SECRET_NAME_ENDINGS +
     ')[ \\t]*(?::[ \\t]*[\\w<>\\[\\]]{1,30}[ \\t]*)?:?=[ \\t]*)(?=(?:new[ \\t]+)?' + BYTES_WRAPPER + ')', 'gi');
+  // a Twilio client: the account SID, then its auth token (#216)
+  var TWILIO_PAIR_RE = /(["'])AC[0-9a-f]{32}\1\s{0,20},\s{0,20}(["'])([0-9a-f]{32})\2/gi;
   // `auth=("user", "…")`, PHP `'auth' => ['user', '…']`
   var AUTH_PAIR_RE = /(?<![A-Za-z])(?:auth|creds|credentials)["']?[ \t]*(?:=>?|:)[ \t]*[([]/gi;
   // Browser tests that type into a password field: `fill('#password', "…")`, `get('#password').type("…")`
@@ -1312,7 +1337,8 @@
       // Markdown prose: login (`ticket-161`)
       if (strict && args.length === 1 && /[ \t]\($/.test(m[0]) && args[0].text.charAt(0) === '`') continue;
       // `redis.auth("…")` and `dataSource.getConnection(user, "…")` give the password last
-      add(strict ? args[Math.min(STRICT_CALLS[m[1]], args.length - 1)] : args[PASSWORD_ARGUMENT[m[1]]], strict);
+      // (but `create_user("ann", "ann@…")` has none)
+      add(strict ? args[m[1] === 'create_user' ? 2 : Math.min(STRICT_CALLS[m[1]], args.length - 1)] : args[PASSWORD_ARGUMENT[m[1]]], strict);
     }
     var unwrapped = function (arg) {
       for (var layers = 0; arg && layers < 3; layers++) {
@@ -1329,6 +1355,8 @@
       if (index < 0) signing.forEach(function (arg) { add(unwrapped(arg)); });
       else add(unwrapped(signing[index]));
     }
+    TWILIO_PAIR_RE.lastIndex = 0;
+    while ((m = TWILIO_PAIR_RE.exec(text))) hits.push({ start: TWILIO_PAIR_RE.lastIndex - 33, end: TWILIO_PAIR_RE.lastIndex - 1 });
     while ((m = WRAPPED_SECRET_RE.exec(text))) {
       var wrapped = WRAPPED_SECRET_RE.lastIndex;
       add(unwrapped({ start: wrapped, text: text.substr(wrapped, 100) }));
@@ -2573,6 +2601,11 @@
       text = text.replace(re, function (full, prefix, password) {
         if (!isCliPassword(password)) return full;
         return prefix + recordMatch('CLI_PASSWORD', password);
+      });
+    });
+    LONG_FLAG_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, name, value) {
+        return isLongFlagSecret(name, value) ? prefix + recordMatch('CLI_PASSWORD', value) : full;
       });
     });
     SQL_PASSWORD_RES.forEach(function (re) {
