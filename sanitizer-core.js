@@ -2434,6 +2434,15 @@
     return compiled;
   }
 
+  /** The company domains and custom rules asked for, each as `name: needs PasteShield Pro`, when Pro is not active (#215). */
+  function rulesNeedingPro(options, isPro) {
+    if (isPro) return [];
+    return options.companyDomains.concat(options.customPatterns).map(function (rule) {
+      var name = typeof rule === 'string' ? rule.split('::')[0] : rule && (rule.name || rule.category);
+      return (name || 'custom rule') + ': needs PasteShield Pro';
+    });
+  }
+
   /**
    * What the user asked for and PasteShield cannot use: problems in the policy file (`options.policyProblems`) and,
    * with Pro, custom rules that do not compile. Every surface shows these, so a typo never turns a rule off in silence.
@@ -3460,6 +3469,7 @@
     maskSecretPreview: maskSecretPreview,
     describeNotRead: describeNotRead,
     rulesNotApplied: rulesNotApplied,
+    rulesNeedingPro: rulesNeedingPro,
     parsePolicyConfig: parsePolicyConfig,
     parseUnifiedDiff: parseUnifiedDiff,
     diffToScanTargets: diffToScanTargets,

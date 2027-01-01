@@ -298,6 +298,52 @@ test.describe('team policy', function () {
     });
   });
 
+  test('team rules that need Pro never pass as clean without a valid key; the untouched starter policy does (#215)', async function () {
+    var dir = tmp('gated-rules');
+    gitInit(dir);
+    h.writeTree(dir, { 'hit.txt': 'x ACME-123 build.corp.acme.example\n' });
+    var hit = path.join(dir, 'hit.txt');
+    var policy = path.join(dir, '.pasteshield.json');
+    var skipped = ['corp.acme.example: needs PasteShield Pro', 'T: needs PasteShield Pro'];
+    function run(fn, argv) {
+      return withCwd(dir, function () {
+        return h.captureOutput(function () {
+          var o = args(argv);
+          cli.applyRepoPolicy(o);
+          return fn(o);
+        });
+      });
+    }
+    var plain = await run(cli.runScan, ['scan', hit]);
+    assert.equal(plain.result, 0);
+    assert.match(plain.stdout, /inspected\nStatus: CLEAN/);
+
+    fs.writeFileSync(policy, '{"companyDomains":["corp.acme.example"],"customPatterns":[{"name":"T","pattern":"ACME-\\\\d+"}]}');
+    var diff = '--- a/hit.txt\n+++ b/hit.txt\n@@ -0,0 +1 @@\n+x ACME-123 build.corp.acme.example\n';
+    function gate(argv) { return withGit(function () { return diff; }, function () { return run(cli.runPreCommit, argv); }); }
+    await h.withFetch(gumroadFake.createFakeGumroad().fetch, async function () {
+      var runs = [await gate(['pre-commit', '--policy', policy]), await run(cli.runScan, ['scan', hit]), await gate(['pre-commit', '--policy', policy, '--license', 'BAD-KEY'])];
+      runs.forEach(function (out) {
+        assert.equal(out.result, 1);
+        assert.ok(out.stdout.indexOf('Rules not applied: 2 (' + skipped.join(', ') + ')\nPass --license') > 0, out.stdout);
+        assert.match(out.stdout, /Status: INCOMPLETE/);
+        assert.doesNotMatch(out.stdout, /CLEAN/);
+      });
+      var json = await run(cli.runScan, ['scan', hit, '--json']);
+      assert.equal(json.result, 1);
+      assert.deepEqual(JSON.parse(json.stdout).rulesNotApplied, skipped);
+      var pro = await run(cli.runScan, ['scan', hit, '--json', '--license', KEYS.PRO]);
+      assert.equal(pro.result, 2);
+      assert.deepEqual(JSON.parse(pro.stdout).rulesNotApplied, []);
+    });
+
+    fs.unlinkSync(policy);
+    await run(cli.runInitPolicy, ['init-policy', '--no-editor-recommendation']);
+    var starter = await run(cli.runScan, ['scan', hit]);
+    assert.equal(starter.result, 0);
+    assert.match(starter.stdout, /Status: CLEAN/);
+  });
+
   test('init-policy writes a starter policy once and installs the pre-commit hook in a git checkout', async function () {
     var dir = tmp('init');
     gitInit(dir);

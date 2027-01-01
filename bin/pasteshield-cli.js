@@ -354,6 +354,17 @@ function applyRepoPolicy(opts) {
   return parsed;
 }
 
+// What `init-policy` writes as an example. Nobody asked for these rules, so a scan without Pro does not report them (#215).
+var STARTER_DOMAIN = 'internal.company.example';
+var STARTER_RULE = { "name": "INTERNAL_TICKET_TOKEN", "pattern": "SEC-[A-Z0-9]{12,}", "flags": "g" };
+
+function rulesNeedingPro(opts, isPro) {
+  return PasteShieldCore.rulesNeedingPro({
+    companyDomains: opts.companyDomains.filter(function (domain) { return domain !== STARTER_DOMAIN; }),
+    customPatterns: opts.customPatterns.filter(function (rule) { return rule.pattern !== STARTER_RULE.pattern; })
+  }, isPro);
+}
+
 function runInitPolicy(opts) {
   var target = opts.policyPath || defaultPolicyPath();
   if (!fs.existsSync(target)) {
@@ -363,10 +374,8 @@ function runInitPolicy(opts) {
       "redactEmails": true,
       "redactInternalIps": true,
       "blockPreCommitOnSecret": true,
-      "companyDomains": ["internal.company.example"],
-      "customPatterns": [
-        { "name": "INTERNAL_TICKET_TOKEN", "pattern": "SEC-[A-Z0-9]{12,}", "flags": "g" }
-      ]
+      "companyDomains": [STARTER_DOMAIN],
+      "customPatterns": [STARTER_RULE]
     };
     fs.writeFileSync(target, JSON.stringify(policyObj, null, 2) + '\n', 'utf8');
     process.stdout.write('[PasteShield] Created team policy: ' + target + '\n');
@@ -567,7 +576,9 @@ async function runScan(opts) {
 
   var vault = await prepareVault(opts);
   var broken = PasteShieldCore.rulesNotApplied(opts, vault.isPro());
-  // 1 when nothing could be read or a rule is broken: a CI step must not pass on a typo
+  var gated = rulesNeedingPro(opts, vault.isPro());
+  broken = broken.concat(gated);
+  // 1 when nothing could be read or a rule did not run: a CI step must not pass on a typo or a missing key
   var cleanExit = broken.length || (notRead.length && !targets.length) ? 1 : 0;
   if (vault.isPro()) {
     var proReport = vault.buildSecretAuditReport(targets, {
@@ -639,6 +650,7 @@ async function runScan(opts) {
   process.stdout.write('PasteShield Local Secret Scan — ' + targets.length + ' target(s) inspected\n');
   if (notRead.length) process.stdout.write('Not read: ' + PasteShieldCore.describeNotRead(notRead) + '\n');
   if (broken.length) process.stdout.write('Rules not applied: ' + PasteShieldCore.describeNotRead(broken) + '\n');
+  if (gated.length) process.stdout.write('Pass --license <GUMROAD_KEY> or set $PASTESHIELD_LICENSE to apply them: ' + PRO_URL + '\n');
   if (findings.length === 0) {
     process.stdout.write(notRead.length || broken.length
       ? 'Status: INCOMPLETE (0 hardcoded secrets detected in what was read)\n'

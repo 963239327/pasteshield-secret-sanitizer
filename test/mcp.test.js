@@ -392,6 +392,8 @@ test.describe('sanitize_snippet and restore_snippet', function () {
           [true, 'HOST=<COMPANY_DOMAIN_1> <TICKET_1>'],
           [true, 'HOST=<COMPANY_DOMAIN_1> <TICKET_1>']
         ]);
+        var skipped = ['corp.example: needs PasteShield Pro', 'TICKET: needs PasteShield Pro'];
+        assert.deepEqual(replies.map(function (r) { return r.rulesNotApplied; }), [skipped, skipped, undefined, undefined], 'skipped rules are named (#215)');
       });
     });
     assert.deepEqual(gumroad.calls.map(function (c) { return [c.form.license_key, c.form.product_permalink]; }), [

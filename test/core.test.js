@@ -2299,6 +2299,12 @@ test.describe('leaks by shape of the name or value', function () {
     ]);
   });
 
+  test('custom rules that Pro would run are named whatever their shape (#215)', function () {
+    var rules = { companyDomains: ['a.example'], customPatterns: [null, {}, { category: 'B', pattern: 'b' }, 'C::c'] };
+    assert.deepEqual(Core.rulesNeedingPro(rules, false), ['a.example', 'custom rule', 'custom rule', 'B', 'C'].map(function (name) { return name + ': needs PasteShield Pro'; }));
+    assert.deepEqual(Core.rulesNeedingPro(rules, true), []);
+  });
+
   test('terminal colour codes do not hide a secret, and stay where they were (#200)', function () {
     var E = '\x1b';
     masks(withP([

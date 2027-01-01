@@ -250,7 +250,11 @@ async function handleToolCall(params) {
   var args = (params && params.arguments) || {};
   await ensureMcpLicense(args.licenseKey);
 
-  var broken = PasteShieldCore.rulesNotApplied({ customPatterns: args.customPatterns }, sessionVault.isPro());
+  var rules = {
+    companyDomains: Array.isArray(args.companyDomains) ? args.companyDomains : [],
+    customPatterns: Array.isArray(args.customPatterns) ? args.customPatterns : []
+  };
+  var broken = PasteShieldCore.rulesNotApplied(rules, sessionVault.isPro()).concat(PasteShieldCore.rulesNeedingPro(rules, sessionVault.isPro()));
   var brokenNote = broken.length ? { rulesNotApplied: broken } : {};
 
   if (name === 'sanitize_snippet') {
