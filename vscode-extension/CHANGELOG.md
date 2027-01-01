@@ -35,6 +35,7 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 - **Longer command-line flags are masked**: `--admin-password`, `--master-user-password`, `--bot-token`, `--jwt-secret` and any other flag that ends in a secret word, also in a JSON list of arguments ([#214](https://github.com/963239327/pasteshield-secret-sanitizer/issues/214))
 - **A scan says which team rules it skipped**: without a valid Pro key, company domains and custom rules did not run, yet `pasteshield scan` and the pre-commit gate said CLEAN. They now list those rules, say INCOMPLETE and end with exit code 1, which stops the commit. The MCP server lists them too ([#215](https://github.com/963239327/pasteshield-secret-sanitizer/issues/215))
 - **Passwords passed to hash and sign-up calls are masked**: `bcrypt.hash`, `argon2.hash`, `scryptSync`, `password_hash`, `Hash::make`, `generate_password_hash`, `create_user` and similar calls, and the auth token of a Twilio client ([#216](https://github.com/963239327/pasteshield-secret-sanitizer/issues/216))
+- **Restore never fills an old placeholder with a later secret**: a file masked before a window reload, an MCP server restart or Clear Session Vault could get the value of a secret masked afterwards, with a message that it worked. Placeholder numbers in VS Code and over MCP now start at a random six digits (`<OPENAI_KEY_482130>`), so the old placeholder stays and PasteShield says its value is gone ([#218](https://github.com/963239327/pasteshield-secret-sanitizer/issues/218)).
 
 ## [1.2.31] - 2026-12-30
 
