@@ -158,6 +158,18 @@ function loadFresh(modulePath, opts) {
 }
 
 /** Runs `node --require preload-offline.js <args>`: fetch is always the fake Gumroad API. */
+/** Runs fn with placeholders counted from 1, for code that starts at a random number (#218). */
+function countFromOne(fn) {
+  var core = require('../../sanitizer-core');
+  var real = core.randomFirstNumber;
+  core.randomFirstNumber = function () { return 1; };
+  try {
+    return fn();
+  } finally {
+    core.randomFirstNumber = real;
+  }
+}
+
 function runNode(args, opts) {
   opts = opts || {};
   var env = Object.assign({}, process.env);
@@ -194,6 +206,7 @@ module.exports = {
   withStdin: withStdin,
   captureOutput: captureOutput,
   loadFresh: loadFresh,
+  countFromOne: countFromOne,
   runNode: runNode,
   runCli: runCli
 };

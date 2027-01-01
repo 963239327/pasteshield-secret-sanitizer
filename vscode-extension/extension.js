@@ -238,7 +238,7 @@ async function chatReferenceText(value) {
 }
 
 function activate(context) {
-  var vault = PasteShieldCore.createVault();
+  var vault = PasteShieldCore.createVault({ firstNumber: PasteShieldCore.randomFirstNumber() });
   var savedKeyCheck = null;
 
   // A saved key that could not be verified (offline at startup, #14) is checked again whenever Pro is
@@ -781,7 +781,7 @@ function activate(context) {
     }
 
     if (await offerPersistence()) return;
-    vscode.window.showInformationMessage('PasteShield: No matching session vault placeholders (<..._1>) found in selection, editor, or clipboard.');
+    vscode.window.showInformationMessage('PasteShield: No matching session vault placeholders found in selection, editor, or clipboard.');
   }
 
   async function handleRestore(preferClipboard) {
@@ -1131,7 +1131,7 @@ function activate(context) {
   // 7. Clear Session Vault
   var clearVaultCmd = vscode.commands.registerCommand('pasteshield.clearSessionVault', function () {
     var prev = vault.size();
-    vault.clear();
+    vault.clear(true);
     updateStatusBar();
     vscode.window.showInformationMessage('PasteShield: Cleared ' + prev + ' vaulted placeholder mapping(s) from memory' +
       (persistSettings().on ? ' and your OS keychain.' : '.'));

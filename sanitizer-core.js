@@ -2239,11 +2239,12 @@
     return Boolean(verifiedVaultMap && verifiedVaultMap.has(this));
   };
 
-  SessionVault.prototype.clear = function () {
+  /** Forgets every secret. With keepNumbers a later secret never gets the name of a forgotten one (#218). */
+  SessionVault.prototype.clear = function (keepNumbers) {
     this.secretToToken = Object.create(null);
     this.tokenToSecret = Object.create(null);
     this.tokenMeta = Object.create(null);
-    this.categoryCounters = Object.create(null);
+    if (!keepNumbers) this.categoryCounters = Object.create(null);
   };
 
   SessionVault.prototype.size = function () {
@@ -3348,6 +3349,14 @@
     };
   }
 
+  /**
+   * Six random digits, for a vault that ends with its page, window or process while its placeholders live on in chats
+   * and files: a new secret must never get the name of an earlier one (#175, #218).
+   */
+  function randomFirstNumber() {
+    return 100000 + Math.floor(Math.random() * 900000);
+  }
+
   function createVault(options) {
     return new SessionVault(options && options.firstNumber);
   }
@@ -3474,6 +3483,7 @@
     parseUnifiedDiff: parseUnifiedDiff,
     diffToScanTargets: diffToScanTargets,
     SessionVault: SessionVault,
+    randomFirstNumber: randomFirstNumber,
     createVault: createVault
   };
 

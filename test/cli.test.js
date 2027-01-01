@@ -110,7 +110,7 @@ test('Issue #24/#33: MCP server ($PASTESHIELD_LICENSE) activates Pro for sanitiz
 
   var sanitized = JSON.parse(lines[1].result.content[0].text);
   assert.equal(sanitized.proActive, true, 'MCP server awaits Gumroad verify and activates Pro');
-  assert.equal(sanitized.sanitizedText, 'HOST=<COMPANY_DOMAIN_1>');
+  assert.match(sanitized.sanitizedText, /^HOST=<COMPANY_DOMAIN_\d{6}>$/);
 
   var audit = JSON.parse(lines[2].result.content[0].text);
   assert.equal(audit.proActive, true);

@@ -43,9 +43,9 @@ function parseMessages(text) {
   return out;
 }
 
-/** Runs `fn(io)` against a fresh server instance; io.replies(n) waits for n replies. */
+/** Runs `fn(io)` against a fresh server instance, placeholders counted from 1; io.replies(n) waits for n replies. */
 function session(fn) {
-  var mcp = h.loadFresh(h.MCP_PATH);
+  var mcp = h.countFromOne(function () { return h.loadFresh(h.MCP_PATH); });
   var stdin = new EventEmitter();
   mcp.startMcpServer(stdin);
   return h.captureOutput(function (capture) {
@@ -611,5 +611,25 @@ test('the stdio entry point (Docker / Smithery: node bin/pasteshield-mcp.js) ser
   assert.equal(res.status, 0);
   var replies = parseMessages(res.stdout);
   assert.equal(replies[0].result.serverInfo.name, 'pasteshield-mcp');
-  assert.equal(toolPayload(replies[1]).sanitizedText, 'k=<OPENAI_KEY_1>');
+  assert.match(toolPayload(replies[1]).sanitizedText, /^k=<OPENAI_KEY_\d{6}>$/);
+});
+
+test('text masked before a server restart never gets the value of a later secret (#218)', function () {
+  function serve(calls) {
+    var res = h.runNode([h.MCP_PATH], {
+      input: calls.map(function (c, i) {
+        return JSON.stringify({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name: c[0], arguments: c[1] } });
+      }).join('\n') + '\n'
+    });
+    return parseMessages(res.stdout).map(toolPayload);
+  }
+  var old = serve([['sanitize_snippet', { text: 'DB_PASSWORD=Winter2026pwX' }]])[0].sanitizedText;
+  var token = /^DB_PASSWORD=(<ENV_SECRET_\d+>)$/.exec(old)[1];
+  var restored = serve([
+    ['sanitize_snippet', { text: 'API_PASSWORD=Other9xKqZw7' }],
+    ['restore_snippet', { text: old, outputPath: 'restart.env' }]
+  ])[1];
+  assert.equal(restored.restoredCount, 0);
+  assert.deepEqual(restored.unresolvedPlaceholders, [token]);
+  assert.equal(fs.readFileSync(path.join(SCRATCH, 'restart.env'), 'utf8'), old);
 });

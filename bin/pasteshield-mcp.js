@@ -13,7 +13,7 @@ var fs = require('fs');
 var path = require('path');
 var PasteShieldCore = require('../sanitizer-core');
 
-var sessionVault = PasteShieldCore.createVault();
+var sessionVault = PasteShieldCore.createVault({ firstNumber: PasteShieldCore.randomFirstNumber() });
 var lastVerifiedMcpKey = '';
 
 async function ensureMcpLicense(argLicenseKey) {

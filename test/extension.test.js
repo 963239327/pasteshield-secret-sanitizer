@@ -28,7 +28,10 @@ var SCRATCH = h.scratchDir('extension');
 var SECRET_TEXT = 'key = "' + F.OPENAI_KEY + '"\n';
 var FIVE_SECRETS = [F.OPENAI_KEY, F.AWS_ACCESS_KEY, F.GITHUB_PAT, F.STRIPE_KEY, F.SLACK_TOKEN].join('\n');
 
-/** Activates a fresh copy of the extension. `opts.key` is a saved license key, checked with the fake Gumroad API. */
+/**
+ * Activates a fresh copy of the extension. `opts.key` is a saved license key, checked with the fake Gumroad API.
+ * Placeholders count from 1 unless `opts.randomNumbers`.
+ */
 async function start(setup, opts) {
   opts = opts || {};
   var vscode = fv.createVscode(setup);
@@ -36,7 +39,8 @@ async function start(setup, opts) {
   var context = fv.createContext(opts.globalState, opts.secrets, opts.failSecrets);
   if (opts.key) context.store.set(LICENSE_KEY, opts.key);
   await h.withFetch(opts.fetch || gumroad.createFakeGumroad().fetch, async function () {
-    ext.activate(context);
+    if (opts.randomNumbers) ext.activate(context);
+    else h.countFromOne(function () { ext.activate(context); });
     await fv.settle();
     await fv.settle();
   });
@@ -1349,6 +1353,42 @@ test('persisted vault: off by default, the keychain is never touched (#16)', asy
   await fv.settle();
   assert.deepEqual(app.vscode.shown.warning, []);
   assert.equal(app.vscode.shown.info.pop(), 'PasteShield: Cleared 1 vaulted placeholder mapping(s) from memory.');
+});
+
+/** Runs Sanitize Current Editor -> Replace on `text` and returns the editor. */
+async function maskEditor(app, text) {
+  var editor = app.vscode.window.activeTextEditor = fv.createEditor(text);
+  app.vscode.answers.warning.push('Replace');
+  await app.vscode.run('pasteshield.sanitizeCurrentEditor');
+  assert.match(editor.document.text, /=<ENV_SECRET_\d+>$/);
+  return editor;
+}
+
+test('a file masked before a reload or a Clear never gets the value of a later secret (#218)', async function () {
+  for (var how of ['reload', 'clear', 'reload with the keychain vault']) {
+    var keychain = how === 'reload with the keychain vault';
+    var setup = { config: { persistVault: keychain } };
+    var app = await start(setup, { randomNumbers: true });
+    var first = await maskEditor(app, 'DB_PASSWORD=Winter2026pwX');
+    var masked = first.document.text;
+    await fv.settle();
+    if (how === 'clear') {
+      await app.vscode.run('pasteshield.clearSessionVault');
+    } else {
+      app = await start(setup, { randomNumbers: true, secrets: Object.fromEntries(app.context.secretStore), globalState: Object.fromEntries(app.context.store) });
+    }
+    var second = await maskEditor(app, 'API_PASSWORD=Other9xKqZw7');
+
+    app.vscode.window.activeTextEditor = first;
+    app.vscode.shown.info.length = 0;
+    await app.vscode.run('pasteshield.restorePlaceholders');
+    assert.equal(first.document.text, keychain ? 'DB_PASSWORD=Winter2026pwX' : masked, how);
+    assert.match(app.vscode.shown.info[0], keychain ? /Restored 1 placeholder/ : /came from an earlier session, so their real values are gone/, how);
+
+    app.vscode.window.activeTextEditor = second;
+    await app.vscode.run('pasteshield.restorePlaceholders');
+    assert.equal(second.document.text, 'API_PASSWORD=Other9xKqZw7', how);
+  }
 });
 
 test('persisted vault: when on, mappings survive a reload and Clear deletes them (#16)', async function () {

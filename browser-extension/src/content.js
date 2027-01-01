@@ -122,14 +122,6 @@
   }
 
   /**
-   * Six random digits per page load: the chat may still hold placeholders of an earlier load, of another chat or of
-   * history that loads later, and a new secret must never get one of their names (#175).
-   */
-  function randomFirstNumber() {
-    return 100000 + Math.floor(Math.random() * 900000);
-  }
-
-  /**
    * Starts PasteShield in one document. `env` = { core, settings, document, window, ext, firstNumber }:
    * `ext` is the WebExtension namespace (chrome / browser), `firstNumber` overrides the random first placeholder number.
    */
@@ -144,7 +136,7 @@
     var pageWin = win.wrappedJSObject || win;
     var ext = env.ext;
     var timers = win;
-    var vault = core.createVault({ firstNumber: env.firstNumber || randomFirstNumber() });
+    var vault = core.createVault({ firstNumber: env.firstNumber || core.randomFirstNumber() });
     var settings = Settings.normalize({});
     var ownEvents = new WeakSet();
     // masked copy -> its original's webkitRelativePath, which the File constructor cannot set (#149)
