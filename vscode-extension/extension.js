@@ -20,7 +20,7 @@ var TEAM_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_so
 var ALL_ACCESS_PORTAL_URL = 'https://stardustdemo.gumroad.com/l/craftleaf-all-access?utm_source=vscode_ext&utm_medium=ide&utm_campaign=pasteshield_v120';
 var GLOBAL_VAULT_STORED_KEY = 'pasteshield.vaultStoredInKeychain';
 var GLOBAL_PERSIST_OFFER_KEY = 'pasteshield.persistVaultOffer';
-var PLACEHOLDER_DETECT_RE = /<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/;
+var PLACEHOLDER_DETECT_RE = new RegExp(PasteShieldCore.RESTORABLE_SOURCE);
 var GLOBAL_RESTORE_COUNT_KEY = 'pasteshield.successfulRestores';
 var GLOBAL_RATING_ASK_AT_KEY = 'pasteshield.ratingAskAt';
 var RATING_FIRST_ASK = 3;
@@ -62,10 +62,22 @@ function loadWorkspacePolicy() {
     var policyPath = path.join(wsFolder.uri.fsPath, '.pasteshield.json');
     if (!fs.existsSync(policyPath)) return null;
     var parsed = PasteShieldCore.parsePolicyConfig(fs.readFileSync(policyPath, 'utf8'));
-    return parsed && parsed.valid ? parsed : null;
+    return parsed;
   } catch (_e) {
-    return null;
+    return { valid: false, problems: ['cannot be read'], companyDomains: [], customPatterns: [] };
   }
+}
+
+var lastRulesWarning = '';
+
+/** Warns once per set of broken rules; a corrected and broken again rule warns again. */
+function warnRulesNotApplied(options, isPro) {
+  var broken = PasteShieldCore.rulesNotApplied(options, isPro);
+  var text = broken.length
+    ? 'PasteShield: Rules not applied: ' + PasteShieldCore.describeNotRead(broken) + '. What they should mask is not masked.'
+    : '';
+  if (text && text !== lastRulesWarning) vscode.window.showWarningMessage(text);
+  lastRulesWarning = text;
 }
 
 function getSanitizerOptions(vault) {
@@ -83,7 +95,7 @@ function getSanitizerOptions(vault) {
       }
     }
   }
-  return {
+  var options = {
     redactEmails: policy && typeof policy.redactEmails === 'boolean' ? policy.redactEmails : cfg.get('redactEmails', true),
     redactInternalIps: policy && typeof policy.redactInternalIps === 'boolean' ? policy.redactInternalIps : cfg.get('redactInternalIps', true),
     entropyDetection: policy && typeof policy.entropy === 'boolean' ? policy.entropy : cfg.get('entropyDetection', true),
@@ -91,8 +103,41 @@ function getSanitizerOptions(vault) {
     redactPhones: policy && typeof policy.redactPhones === 'boolean' ? policy.redactPhones : cfg.get('redactPhones', false),
     customPatterns: customPatterns,
     companyDomains: companyDomains,
+    policyProblems: policy ? policy.problems.map(function (problem) { return '.pasteshield.json: ' + problem; }) : [],
     licenseKey: vault.licenseStatus && vault.licenseStatus.valid ? vault.licenseStatus.key : ''
   };
+  warnRulesNotApplied(options, vault.isPro(options.licenseKey));
+  return options;
+}
+
+/** Reads text files for a scan or a pack. Files it leaves out are named in `notRead`; binary files are not. */
+async function readTextFiles(uris, limit, toPath, notRead) {
+  var files = [];
+  for (var i = 0; i < uris.length; i++) {
+    var shown = toPath(uris[i].fsPath);
+    try {
+      var data = await vscode.workspace.fs.readFile(uris[i]);
+      if (data.byteLength > limit.bytes) {
+        if (data.indexOf(0) === -1) notRead.push(shown + ': over ' + limit.label);
+        continue;
+      }
+      var text = Buffer.from(data).toString('utf8');
+      if (!isLikelyBinary(text)) files.push({ path: shown, content: text });
+    } catch (_e) {
+      notRead.push(shown + ': cannot be read');
+    }
+  }
+  return files;
+}
+
+var PACK_FILE_LIMIT = { bytes: 256 * 1024, label: '256 KB' };
+var PACK_FOLDER_MAX_FILES = 60;
+var PACK_PICKER_MAX_FILES = 200;
+var SCAN_FILE_LIMIT = { bytes: 1024 * 1024, label: '1 MB' };
+
+/** ` <label>: 2 (a.log: over 1 MB, …).`, or nothing when no file was left out. */
+function leftOut(label, notRead) {
+  return notRead.length ? ' ' + label + ': ' + PasteShieldCore.describeNotRead(notRead) + '.' : '';
 }
 
 function persistSettings() {
@@ -163,14 +208,14 @@ var CHAT_FOOTER_MARK = '---\nPasteShield: ';
 
 /**
  * Restores placeholders in a streamed reply. A tail that may be the start of a placeholder split across
- * chunks (`<OPENAI_K` … `EY_1>`) is held back until the next chunk or the end.
+ * chunks (`<OPENAI_K` … `EY_1>`, also `%3COPENAI_K` or `&lt;OPENAI_K`) is held back until the next chunk or the end.
  */
 function createStreamRestorer(vault) {
   var pending = '';
   return {
     push: function (chunk) {
       pending += chunk;
-      var hold = /<[A-Z0-9_]{0,50}$/.exec(pending);
+      var hold = /[<&%\\][\w\\;&%<]{0,70}$/.exec(pending);
       var cut = hold ? hold.index : pending.length;
       var ready = pending.slice(0, cut);
       pending = pending.slice(cut);
@@ -890,6 +935,7 @@ function activate(context) {
     }
 
     var filesToBundle = [];
+    var notRead = [];
     var workspaceRoot = (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0])
       ? vscode.workspace.workspaceFolders[0].uri.fsPath
       : '';
@@ -907,23 +953,16 @@ function activate(context) {
       var foundUris = await vscode.workspace.findFiles(
         pattern,
         '{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.vsix}',
-        60
+        PACK_FOLDER_MAX_FILES + 1
       );
+      if (foundUris.length > PACK_FOLDER_MAX_FILES) {
+        foundUris = foundUris.slice(0, PACK_FOLDER_MAX_FILES);
+        notRead.push('everything after the first ' + PACK_FOLDER_MAX_FILES + ' files');
+      }
       if (foundUris.length === 0) {
         foundUris = [clickedUri];
       }
-      for (var u = 0; u < foundUris.length; u++) {
-        try {
-          var bytes = await vscode.workspace.fs.readFile(foundUris[u]);
-          if (bytes.byteLength > 256 * 1024) continue;
-          var contentStr = Buffer.from(bytes).toString('utf8');
-          if (isLikelyBinary(contentStr)) continue;
-          filesToBundle.push({
-            path: toDisplayPath(foundUris[u].fsPath),
-            content: contentStr
-          });
-        } catch (_e) {}
-      }
+      filesToBundle = await readTextFiles(foundUris, PACK_FILE_LIMIT, toDisplayPath, notRead);
     } else {
       var mode = await vscode.window.showQuickPick(
         [
@@ -958,9 +997,12 @@ function activate(context) {
         var allUris = await vscode.workspace.findFiles(
           '**/*',
           '{**/node_modules/**,**/.git/**,**/dist/**,**/build/**,**/*.png,**/*.jpg,**/*.pdf,**/*.zip,**/*.vsix}',
-          200
+          PACK_PICKER_MAX_FILES + 1
         );
-        var items = allUris.map(function (uri) {
+        var listed = allUris.length > PACK_PICKER_MAX_FILES
+          ? ' (only the first ' + PACK_PICKER_MAX_FILES + ' files are listed; for others, right-click their folder in the Explorer)'
+          : '';
+        var items = allUris.slice(0, PACK_PICKER_MAX_FILES).map(function (uri) {
           return {
             label: toDisplayPath(uri.fsPath),
             uri: uri
@@ -968,30 +1010,19 @@ function activate(context) {
         });
         var picked = await vscode.window.showQuickPick(items, {
           canPickMany: true,
-          placeHolder: 'Select one or more workspace files to sanitize & bundle'
+          placeHolder: 'Select one or more workspace files to sanitize & bundle' + listed
         });
         if (!picked || picked.length === 0) return;
-        for (var pIdx = 0; pIdx < picked.length; pIdx++) {
-          try {
-            var rawBytes = await vscode.workspace.fs.readFile(picked[pIdx].uri);
-            if (rawBytes.byteLength > 256 * 1024) continue;
-            var str = Buffer.from(rawBytes).toString('utf8');
-            if (isLikelyBinary(str)) continue;
-            filesToBundle.push({
-              path: picked[pIdx].label,
-              content: str
-            });
-          } catch (_e2) {}
-        }
+        filesToBundle = await readTextFiles(picked.map(function (item) { return item.uri; }), PACK_FILE_LIMIT, toDisplayPath, notRead);
       }
     }
 
     if (filesToBundle.length === 0) {
-      vscode.window.showWarningMessage('PasteShield: No eligible text files found to bundle.');
+      vscode.window.showWarningMessage('PasteShield: No eligible text files found to bundle.' + leftOut('Left out', notRead));
       return;
     }
 
-    var pack = vault.buildContextPack(filesToBundle, getSanitizerOptions(vault));
+    var pack = vault.buildContextPack(filesToBundle, Object.assign(getSanitizerOptions(vault), { notRead: notRead }));
     updateStatusBar();
 
     await vscode.env.clipboard.writeText(pack.markdown);
@@ -1002,16 +1033,17 @@ function activate(context) {
     await vscode.window.showTextDocument(previewDoc, { preview: false });
     vscode.window.showInformationMessage(
       'PasteShield Pro: Bundled ' + pack.filesCount + ' file(s) with ' + pack.totalRedactions +
-        ' cross-referenced secret redaction(s) and copied Markdown Context Pack to clipboard!'
+        ' cross-referenced secret redaction(s) and copied Markdown Context Pack to clipboard!' + leftOut('Left out', notRead)
     );
   });
 
   // 6. [Pro] Scan Workspace / Git Diff for Secret Leaks
   // Free users get a preview (how many secrets, in which files); the line-by-line report is Pro (experiment #1).
   async function showScanPreview(targets, notRead) {
-    var left = notRead.length ? ' Not read: ' + PasteShieldCore.describeNotRead(notRead) + '.' : '';
+    var left = leftOut('Not read', notRead);
     var previewVault = PasteShieldCore.createVault();
     var options = getSanitizerOptions(vault);
+    left += leftOut('Rules not applied', options.policyProblems);
     var total = 0;
     var hits = [];
     for (var t = 0; t < targets.length; t++) {
@@ -1088,24 +1120,7 @@ function activate(context) {
         uris = uris.slice(0, maxFiles);
         notRead.push('everything after the first ' + maxFiles + ' files (pasteshield.auditMaxFiles)');
       }
-      for (var i = 0; i < uris.length; i++) {
-        var relPath = path.relative(rootFs, uris[i].fsPath);
-        try {
-          var data = await vscode.workspace.fs.readFile(uris[i]);
-          if (data.byteLength > 1024 * 1024) {
-            if (data.indexOf(0) === -1) notRead.push(relPath + ': over 1 MB');
-            continue;
-          }
-          var txt = Buffer.from(data).toString('utf8');
-          if (isLikelyBinary(txt)) continue;
-          targets.push({
-            path: relPath,
-            content: txt
-          });
-        } catch (_e) {
-          notRead.push(relPath + ': cannot be read');
-        }
-      }
+      targets = await readTextFiles(uris, SCAN_FILE_LIMIT, function (fsPath) { return path.relative(rootFs, fsPath); }, notRead);
     }
 
     if (!(await ensurePro())) {
@@ -1121,7 +1136,7 @@ function activate(context) {
     await vscode.window.showTextDocument(reportDoc, { preview: false });
     vscode.window.showInformationMessage(
       'PasteShield Pro Audit Complete: Scanned ' + report.scannedCount + ' target(s), found ' +
-        report.findingsCount + ' potential secret exposure(s).' + (notRead.length ? ' Not read: ' + PasteShieldCore.describeNotRead(notRead) + '.' : '')
+        report.findingsCount + ' potential secret exposure(s).' + leftOut('Not read', notRead)
     );
   });
 

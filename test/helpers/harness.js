@@ -171,7 +171,7 @@ function runNode(args, opts) {
     env: env,
     input: opts.input,
     encoding: 'utf8',
-    timeout: 20000
+    timeout: 120000 // a busy Mac needs over 20 s for the 1 MB diff
   });
   if (res.error) throw res.error;
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };

@@ -116,6 +116,10 @@ test.describe('Claude Code events', function () {
       assert.equal(mixed.updatedInput.content, OPENAI + ' <OPENAI_KEY_1>');
       assert.match(mixed.additionalContext, /no saved value for <OPENAI_KEY_1>/);
 
+      var escaped = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Write', tool_input: { content: '&lt;OPENAI_KEY_2&gt; %3COPENAI_KEY_2%3E &lt;DB_URI_9&gt;' } }), {}).hookSpecificOutput;
+      assert.equal(escaped.updatedInput.content, OPENAI + ' ' + OPENAI + ' &lt;DB_URI_9&gt;', '#212');
+      assert.match(escaped.additionalContext, /no saved value for <DB_URI_9>/);
+
       var onlyUnknown = hook.handleHookEvent(claude('PreToolUse', { tool_name: 'Edit', tool_input: { old_string: 'a', new_string: '<DB_URI_9>' } }), {}).hookSpecificOutput;
       assert.equal(onlyUnknown.updatedInput, undefined);
       assert.match(onlyUnknown.additionalContext, /<DB_URI_9>/);
@@ -231,9 +235,10 @@ test.describe('Claude Code events', function () {
     return withAgentDir(function () {
       var line = 'INFO request served in 12 ms by worker-7 for tenant acme with status 200 and no secrets at all\n';
       var big = line.repeat(Math.ceil(1048576 / line.length)) + 'GITHUB_TOKEN=' + GITHUB + '\n';
-      var started = Date.now();
+      var started = process.cpuUsage();
       var out = hook.handleHookEvent(claude('PostToolUse', { tool_name: 'Bash', tool_response: { stdout: big, stderr: '' } }), {});
-      assert.ok(Date.now() - started < 5000, 'took ' + (Date.now() - started) + ' ms');
+      var ms = process.cpuUsage(started).user / 1000; // not the clock: other work on the machine slows that
+      assert.ok(ms < 5000, 'took ' + ms + ' ms');
       assert.ok(out.hookSpecificOutput.updatedToolOutput.stdout.endsWith('GITHUB_TOKEN=<GITHUB_TOKEN_1>\n'));
     });
   });

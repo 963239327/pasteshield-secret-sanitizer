@@ -819,6 +819,26 @@ test('workspace policy: merged into the settings; missing, broken or unreadable 
   }
 });
 
+test('a broken policy or rule is named once, and again after it was corrected (#207)', async function () {
+  var dir = folder('typo-policy', { '.pasteshield.json': '{ nope' });
+  var app = await start({ workspaceFolders: [{ uri: uri(dir) }], editor: fv.createEditor('mail dev@example-corp.io') }, { key: KEYS.PRO });
+  function named() {
+    return app.vscode.shown.warning.filter(function (m) { return m.includes('Rules not applied'); });
+  }
+  async function copyWith(policy) {
+    if (policy) fs.writeFileSync(path.join(dir, '.pasteshield.json'), policy);
+    await app.vscode.run('pasteshield.copySanitizedSelection');
+  }
+  await copyWith();
+  await copyWith();
+  assert.deepEqual(named(), ['PasteShield: Rules not applied: 1 (.pasteshield.json: not valid JSON). What they should mask is not masked.']);
+  await copyWith('{"customPatterns": ["TICKET::("]}');
+  assert.match(named()[1], /1 \(TICKET: Unterminated group\)/);
+  await copyWith('{}');
+  await copyWith('{ nope');
+  assert.equal(named().length, 3);
+});
+
 test('entropy detection (#24): on by default, off with the setting, and the workspace policy wins', async function () {
   var line = require('./helpers/entropy-corpus').SECRETS[4].line;
   var on = await start({ editor: fv.createEditor(line) });
@@ -865,7 +885,7 @@ test.describe('@pasteshield chat participant (#25)', function () {
     var dir = folder('chat-refs', { '.env': 'OPENAI_KEY=' + F.OPENAI_KEY + '\n', 'notes.txt': 'conn ' + F.DB_URI + '\nignored tail' });
     var app = await start({ chatApi: true });
     var handler = app.vscode.chatParticipants['pasteshield.chat'];
-    var model = fv.createChatModel(['Your key <OPENAI_K', 'EY_1> is fine; ', 'see <DB_URI_1>', ' and 1 < 2 <']);
+    var model = fv.createChatModel(['Your key <OPENAI_K', 'EY_1> is fine; ', 'see <DB_URI_1>', ' or &l', 't;OPENAI_KEY', '_1&g', 't; or %', '3COPENAI_KEY_1%3', 'E or <OPENAI\\', '_KEY\\_1>', ' and 1 < 2 <']);
     var stream = fv.createChatStream();
     var result = await handler({
       prompt: 'why does ' + F.OPENAI_KEY + ' fail? #file:.env',
@@ -887,13 +907,13 @@ test.describe('@pasteshield chat participant (#25)', function () {
       + 'File .env:\n```\nOPENAI_KEY=<OPENAI_KEY_1>\n\n```\n\n'
       + 'File notes.txt:\n```\nconn <DB_URI_1>\n```\n\n'
       + 'Attached text:\n```\nalso <DB_URI_1>\n```');
-    assert.equal(stream.text, 'Your key ' + F.OPENAI_KEY + ' is fine; see ' + F.DB_URI + ' and 1 < 2 <'
+    assert.equal(stream.text, 'Your key ' + F.OPENAI_KEY + ' is fine; see ' + F.DB_URI + (' or ' + F.OPENAI_KEY).repeat(3) + ' and 1 < 2 <'
       + FOOTER + '4 secret(s) kept out of this request.');
     assert.match(app.vscode.window.statusBar.text, /2/);
     assert.equal(stream.buttons.length, 1);
     var button = stream.buttons[0];
     await app.vscode.commands.executeCommand(button.command, button.arguments[0]);
-    assert.equal(app.vscode.clipboard.text, 'Your key <OPENAI_KEY_1> is fine; see <DB_URI_1> and 1 < 2 <');
+    assert.equal(app.vscode.clipboard.text, 'Your key <OPENAI_KEY_1> is fine; see <DB_URI_1> or &lt;OPENAI_KEY_1&gt; or %3COPENAI_KEY_1%3E or <OPENAI\\_KEY\\_1> and 1 < 2 <');
     assert.deepEqual(app.vscode.shown.info.slice(-1), ['PasteShield: Copied the reply with placeholders, safe to share.']);
   });
 
@@ -1037,10 +1057,11 @@ test('context pack from the Explorer: bundles readable text files and skips the 
   var md = app.vscode.clipboard.text;
   assert.match(md, /src\/app\.js/);
   assert.match(md, /notes\.md/);
-  assert.doesNotMatch(md, /big\.txt|blob\.bin|missing\.js/);
+  assert.doesNotMatch(md, /File: `src\/(big\.txt|blob\.bin|missing\.js)/);
+  assert.match(md, /\*\*Left Out:\*\* 2 \(src\/big\.txt: over 256 KB, src\/missing\.js: cannot be read\)\n/);
   assert.doesNotMatch(md, new RegExp(F.OPENAI_KEY));
   assert.equal(app.vscode.shown.documents[0].language, 'markdown');
-  assert.match(app.vscode.shown.info.pop(), /Bundled 2 file\(s\) with 2 cross-referenced/);
+  assert.match(app.vscode.shown.info.pop(), /Bundled 2 file\(s\) with 2 cross-referenced.* Left out: 2 \(src\/big\.txt: over 256 KB, src\/missing\.js: cannot be read\)\.$/);
 
   // nothing found under a clicked file: the file itself; a clicked file equal to the workspace root
   var single = path.join(root, 'src/app.js');
@@ -1050,7 +1071,41 @@ test('context pack from the Explorer: bundles readable text files and skips the 
 
   var nothing = await start({}, { key: KEYS.PRO });
   await nothing.vscode.run('pasteshield.exportContextPack', uri(path.join(root, 'src/blob.bin')));
-  assert.match(nothing.vscode.shown.warning[0], /No eligible text files/);
+  assert.match(nothing.vscode.shown.warning[0], /No eligible text files found to bundle\.$/);
+  await nothing.vscode.run('pasteshield.exportContextPack', uri(path.join(root, 'src/big.txt')));
+  assert.match(nothing.vscode.shown.warning[1], /No eligible text files found to bundle\. Left out: 1 \(big\.txt: over 256 KB\)\.$/);
+});
+
+test('context pack: says when a folder or the file picker holds more files than it takes', async function () {
+  var names = Array.from({ length: 201 }, function (_v, i) { return 'f' + (i + 1) + '.txt'; });
+  var root = folder('pack-many', Object.fromEntries(names.map(function (n) { return [n, 'text of ' + n]; })));
+  var count = 60;
+  var app = await start({
+    workspaceFolders: [{ uri: uri(root) }],
+    findFiles: function (_pattern, _exclude, max) {
+      return names.slice(0, Math.min(count, max)).map(function (f) { return uri(path.join(root, f)); });
+    }
+  }, { key: KEYS.PRO });
+  await app.vscode.run('pasteshield.exportContextPack', uri(root));
+  assert.match(app.vscode.shown.info.pop(), /Bundled 60 file\(s\).*clipboard!$/);
+  assert.doesNotMatch(app.vscode.clipboard.text, /Left Out/);
+
+  count = 201;
+  await app.vscode.run('pasteshield.exportContextPack', uri(root));
+  assert.match(app.vscode.shown.info.pop(), /Bundled 60 file\(s\).* Left out: 1 \(everything after the first 60 files\)\.$/);
+
+  async function pickerFor(files) {
+    count = files;
+    app.vscode.answers.pick.push(function (items) { return items[1]; }, []);
+    await app.vscode.run('pasteshield.exportContextPack');
+    return app.vscode.shown.picks.pop();
+  }
+  var all = await pickerFor(200);
+  assert.equal(all.items.length, 200);
+  assert.match(all.options.placeHolder, /sanitize & bundle$/);
+  var cut = await pickerFor(201);
+  assert.equal(cut.items.length, 200);
+  assert.match(cut.options.placeHolder, /only the first 200 files are listed/);
 });
 
 test('context pack from the menu: open documents or picked workspace files', async function () {
@@ -1101,7 +1156,7 @@ test('context pack from the menu: open documents or picked workspace files', asy
   app.vscode.answers.pick.push(function (items) { return items[1]; }, function (items) { return items; });
   await app.vscode.run('pasteshield.exportContextPack');
   assert.equal(app.vscode.shown.picks.pop().items.map(function (i) { return i.label; }).join(','), 'a.env,big.txt,blob.bin,gone.txt');
-  assert.match(app.vscode.shown.info.pop(), /Bundled 1 file\(s\)/);
+  assert.match(app.vscode.shown.info.pop(), /Bundled 1 file\(s\).* Left out: 2 \(big\.txt: over 256 KB, gone\.txt: cannot be read\)\.$/);
 });
 
 test('secret leak scan: needs Pro and a folder; scans the git diff or the workspace files', async function () {

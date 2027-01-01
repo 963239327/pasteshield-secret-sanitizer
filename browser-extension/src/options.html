@@ -64,7 +64,8 @@
     <label for="companyDomains">Company domains, one per line</label>
     <textarea id="companyDomains" rows="3" spellcheck="false"></textarea>
     <label for="customPatterns">Custom patterns, one per line, as <code>LABEL::regular expression</code></label>
-    <textarea id="customPatterns" rows="4" spellcheck="false"></textarea>
+    <textarea id="customPatterns" rows="4" spellcheck="false" aria-describedby="patterns-note"></textarea>
+    <p id="patterns-note" role="status"></p>
     <label for="licenseKey">Gumroad licence key</label>
     <div class="row">
       <input id="licenseKey" type="text" autocomplete="off" spellcheck="false">

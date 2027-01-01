@@ -319,9 +319,15 @@ function defaultPolicyPath() {
 
 function applyRepoPolicy(opts) {
   var candidate = opts.policyPath || defaultPolicyPath();
-  if (!fs.existsSync(candidate)) return null;
+  if (!fs.existsSync(candidate)) {
+    if (opts.policyPath) opts.policyProblems = [opts.policyPath + ': not found'];
+    return null;
+  }
   var parsed = PasteShieldCore.parsePolicyConfig(fs.readFileSync(candidate, 'utf8'));
-  if (!parsed || !parsed.valid) return null;
+  opts.policyProblems = parsed.problems.map(function (problem) {
+    return (opts.policyPath || path.basename(candidate)) + ': ' + problem;
+  });
+  if (!parsed.valid) return null;
   if (typeof parsed.redactEmails === 'boolean' && opts.redactEmails !== false) {
     opts.redactEmails = parsed.redactEmails;
   }
@@ -449,6 +455,13 @@ async function prepareVault(opts) {
   return vault;
 }
 
+/** On stderr even with --quiet: text the user believes is masked is about to leave. */
+function warnRulesNotApplied(opts, vault) {
+  var broken = PasteShieldCore.rulesNotApplied(opts, vault.isPro());
+  if (!broken.length) return;
+  process.stderr.write('[PasteShield] Rules not applied: ' + PasteShieldCore.describeNotRead(broken) + '. What they should mask is not masked.\n');
+}
+
 async function runSanitize(opts) {
   var inputText = opts.positionals.length > 0
     ? fs.readFileSync(opts.positionals[0], 'utf8')
@@ -476,6 +489,7 @@ async function runSanitize(opts) {
   } else {
     process.stdout.write(res.sanitizedText);
   }
+  warnRulesNotApplied(opts, vault);
 
   if (!opts.quiet) {
     process.stderr.write(
@@ -550,10 +564,11 @@ async function runScan(opts) {
     }
   }
   var notRead = walk.notRead;
-  // 1 when nothing could be read: a CI step must not pass on a mistyped path
-  var cleanExit = notRead.length && !targets.length ? 1 : 0;
 
   var vault = await prepareVault(opts);
+  var broken = PasteShieldCore.rulesNotApplied(opts, vault.isPro());
+  // 1 when nothing could be read or a rule is broken: a CI step must not pass on a typo
+  var cleanExit = broken.length || (notRead.length && !targets.length) ? 1 : 0;
   if (vault.isPro()) {
     var proReport = vault.buildSecretAuditReport(targets, {
       redactEmails: opts.redactEmails,
@@ -563,6 +578,7 @@ async function runScan(opts) {
       redactPhones: opts.redactPhones,
       companyDomains: opts.companyDomains,
       customPatterns: opts.customPatterns,
+      policyProblems: opts.policyProblems,
       notRead: notRead
     });
     if (opts.json) {
@@ -614,15 +630,17 @@ async function runScan(opts) {
       scannedCount: targets.length,
       findingsCount: findings.length,
       findings: findings,
-      notRead: notRead
+      notRead: notRead,
+      rulesNotApplied: broken
     }, null, 2) + '\n');
     return findings.length > 0 ? 2 : cleanExit;
   }
 
   process.stdout.write('PasteShield Local Secret Scan — ' + targets.length + ' target(s) inspected\n');
   if (notRead.length) process.stdout.write('Not read: ' + PasteShieldCore.describeNotRead(notRead) + '\n');
+  if (broken.length) process.stdout.write('Rules not applied: ' + PasteShieldCore.describeNotRead(broken) + '\n');
   if (findings.length === 0) {
-    process.stdout.write(notRead.length
+    process.stdout.write(notRead.length || broken.length
       ? 'Status: INCOMPLETE (0 hardcoded secrets detected in what was read)\n'
       : 'Status: CLEAN (0 hardcoded secrets detected)\n');
     return cleanExit;
@@ -678,6 +696,7 @@ async function runPack(opts) {
     saveVaultToFile(vault, opts.vaultPath);
   }
   process.stdout.write(res.markdown);
+  warnRulesNotApplied(opts, vault);
   return 0;
 }
 

@@ -18,7 +18,11 @@
   var ALLOWED_PREFIXES = ['SHIELDPRO', 'STUDIOALL'];
   var verifiedVaultMap = typeof WeakMap === 'function' ? new WeakMap() : null;
   var PLACEHOLDER_EXACT_RE = /^<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>$/;
-  var PLACEHOLDER_ANY_RE = /<([A-Z][A-Z0-9_]{1,40})_([1-9]\d*)>/g;
+  // The placeholder as restore reads it: plain, and as XML, a URL, JSON and Markdown source write it (#212).
+  // browser-extension/src/page-clipboard.js has a copy: it runs in the page, without this file.
+  var RESTORABLE_SOURCE = ['\\\\<@\\\\>', '<@>', '&lt;@&gt;', '%3[Cc]@%3[Ee]', '\\\\u003[Cc]@\\\\u003[Ee]'].join('|')
+    .replace(/@/g, '[A-Z](?:[A-Z0-9]|\\\\?_){1,40}\\\\?_[1-9]\\d*');
+  var RESTORABLE_RE = new RegExp(RESTORABLE_SOURCE);
 
   var IGNORED_ENV_VALUES = {
     'true': true,
@@ -58,6 +62,11 @@
   var CAMEL_KEY_RE = /[a-z]P(?:ass|ASS|w|W|sk|SK)(?![A-Za-z])/;
   // a name given as a value (`name: DB_PASSWORD`, <add key="ApiKey">) must end in one of these
   var SECRET_NAME_ENDINGS = SECRET_STEMS + '|SECRET[_.-]?KEY(?:[_-]?BASE)?|' + SECRET_ENDINGS;
+  // The same names in Chinese and the word for a password in other languages (#201)
+  var LOCAL_PASSWORDS = '密码|密碼|口令|passwort|kennwort|contrase(?:ñ|n\u0303|n)a|mot[ \\t]de[ \\t]passe|senha|パスワード|비밀번호|пароль';
+  var LOCAL_KEYS = '密钥|密匙|密鑰|私钥|私鑰|令牌|权杖|權杖|授权码|授權碼';
+  var LOCAL_NAMES = LOCAL_PASSWORDS + '|' + LOCAL_KEYS;
+  var LOCAL_PASSWORD_RE = new RegExp('^(?:' + LOCAL_PASSWORDS + ')$', 'i');
   // Code that reads a secret instead of holding one (#33): generic types and environment-variable lookups.
   var CODE_REFERENCE_RE = /^(?:[A-Z]\w*<[\w.<>,[\]]+>\??|(?:process\.env|import\.meta\.env|Deno\.env|os\.environ)\b.*|(?:os\.getenv|System\.getenv|getenv|ENV\.fetch)\(.*)$/;
 
@@ -282,8 +291,7 @@
   function hasExistingPlaceholder(str) {
     /* node:coverage ignore next */ // callers only pass non-empty matches
     if (!str) return false;
-    PLACEHOLDER_ANY_RE.lastIndex = 0;
-    return PLACEHOLDER_ANY_RE.test(str);
+    return RESTORABLE_RE.test(str);
   }
 
   // A value that starts with '$' and is made only of references (#174): `$NAME`, `${…}`, `$(…)`, `$env:NAME`, `$obj->prop`,
@@ -430,7 +438,7 @@
 
   // A command-line password flag's value (#28): not a $VAR, an existing placeholder, the next flag or a port mapping.
   function isCliPassword(val) {
-    return !isVariableReference(val) && !hasExistingPlaceholder(val) && val.charAt(0) !== '-' &&
+    return !isVariableReference(val) && !hasExistingPlaceholder(val) && !/^(?:-|[\\`^]$)/.test(val) &&
       !/^[\d.]+(?::[\d.]+)+(?:\/(?:tcp|udp))?$/.test(val);
   }
 
@@ -481,6 +489,9 @@
     /((?:^|[ \t])-[A-Za-z]*(?:[Pp]assword|[Ss]ecret|[Tt]oken|[Aa]pi[Kk]ey)(?::|[ \t]+)(?:['"]|(?![a-z]+(?![^\s'"]))))([^\s'"$(][^\s'"]*)/gm,
     /(\bcmdkey\b(?:(?!\bcmdkey\b)[^\r\n|;&])*?[ \t]\/pass:['"]?)([^\s'"]+)/gi,
     /(\b(?:psexec(?:64)?|paexec)(?:\.exe)?[ \t](?:(?:(?!\b(?:psexec|paexec))[^\r\n|;&])*?[ \t])?-p[ \t]+['"]?)([^\s'"]+)/gi,
+    // `mysqladmin … password <new>` and `wpa_passphrase <ssid> <passphrase>` (#210), not a sentence about the command
+    /(\b(?:mysqladmin|mariadb-admin)[ \t](?:(?:(?!\b(?:mysqladmin|mariadb-admin)[ \t])[^\r\n|;&]|\\\r?\n)*?[ \t])?password[ \t]+)(?![a-z]+[ \t]+\w)([^\s'"<[][^\s'"]*)/g,
+    /(\bwpa_passphrase[ \t]+(?:"[^"\r\n]{1,64}"|'[^'\r\n]{1,64}'|[^\s'"<>|;&]{1,64})[ \t]+['"]?)((?<=['"])[^'"\r\n]{8,63}|(?![a-z]+[ \t]+\w|passphrase\b)[^\s'"<>[|;&][^\s'"<>|;&]{7,62})/g,
     /(\brabbitmqctl\b(?:(?!\brabbitmqctl\b)[^\r\n|;&])*?[ \t](?:add_user|change_password)[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s'"]+)[ \t]+['"]?)([^\s'"]+)/g,
     // expect/Tcl: `send [--] "value"` answering a prompt that asks for a password or passphrase, after `;`, `{` or a
     // newline; the value stops before an escaped \r or \n (#57)
@@ -514,6 +525,11 @@
     new RegExp('(\\b(?:echo(?:[ \\t]+-[neE]+)*|printf(?:[ \\t]+(?:\'%s(?:\\\\n)?\'|"%s(?:\\\\n)?"|%s))?)[ \\t]+[\'"]?)([^\\s\'"|]+)' +
       '(?=[\'"]?[ \\t]*\\|[ \\t]*(?:(?:(?:npx|bunx|pnpm[ \\t]+dlx)[ \\t]+)?' + SECRET_STDIN_STORE + '\\b|' + STDIN_PASSWORD_READER + '))', 'g')
   ];
+
+  // `curl -u user:password`, `--user`, and the proxy's `-U` and `--proxy-user` (#210), which one command can hold together
+  var CURL_USER_RES = ['(?:-u[ \\t]*|--user(?:[ \\t]+|=))', '(?:-U[ \\t]*|--proxy-user(?:[ \\t]+|=))'].map(function (flag) {
+    return new RegExp('(\\bcurl\\b(?:(?!\\bcurl\\b)[^\\r\\n]|\\\\\\r?\\n)*?[ \\t]' + flag + '[\'"]?[^\\s:\'"]+:[\'"]?)((?<=[ \\t=uU][\'"][^\\s:\'"]{1,200}:)[^\'"\\r\\n]+|[^\\s\'"]+)', 'g');
+  });
 
   // SQL statements that set a password (#155): MySQL/MariaDB/Oracle `IDENTIFIED [WITH plugin] BY 'pw'` (Oracle also
   // unquoted, then only at the statement's end or before its next clause), `SET PASSWORD [FOR u] = 'pw'`,
@@ -628,6 +644,15 @@
     [/(\bssh-keygen[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-[NP][ \t]+['"]?)([^\s'"<{,][^\s'"]*)/g],
     [/(\brclone[ \t]+config[ \t]+(?:create|update|password)[ \t]+[^\s|;&]+)((?:[^\r\n|;&]|\\\r?\n)*)/g,
       /((?:^|[ \t])(?:pass|password2?|passphrase|secret|secret_access_key|session_token|client_secret|token|bearer_token|access_token|key|account_key|app_key|api_key|sas_url)(?:[ \t]+|=)['"]?)([^\s'"{][^\s'"]*)/g],
+    // remote desktops, Wi-Fi and Windows remoting (#210)
+    [/(\b(?:xfreerdp|wfreerdp|wlfreerdp|sdl-freerdp)3?\b)((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])\/g?p:['"]?)([^\s'"]+)/g],
+    [/(\b(?:rdesktop|evil-winrm|crackmapexec|netexec|nxc)[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g, /((?:^|[ \t])-p[ \t]+['"]?)(?![^\s'"]+\.(?:txt|lst)\b)([^\s'"<][^\s'"]*)/g],
+    [/(\bnmcli[ \t])((?:[^\r\n|;&]|\\\r?\n)*)/g,
+      /((?:^|(?<!(?:-[gf]|--get-values|--fields)[ \t]{0,9})[ \t])(?:password|(?:wifi-sec|802-11-wireless-security)\.(?:psk|wep-key\d)|802-1x\.password)[ \t]+['"]?)((?<=['"])[^'"\r\n]+|[^\s'"<[][^\s'"]*)/g],
+    // Impacket: `psexec.py domain/user:password@host`, `getTGT.py domain/user:password`, `-hashes <LM>:<NT>`
+    [new RegExp('(\\b(?:impacket-\\w{1,30}|(?:psexec|smbexec|wmiexec|atexec|dcomexec|secretsdump|smbclient|mssqlclient|rpcdump|samrdump|lookupsid|services|reg|ntlmrelayx|ticketer|' +
+      'getTGT|getST|getPac|findDelegation|addcomputer|GetUserSPNs|GetNPUsers|GetADUsers)\\.py)[ \\t])([^\\r\\n]*)', 'g'),
+      /((?:^|[ \t])(?:-hashes[ \t]{1,9}|['"]?(?:[\w.-]{1,100}\/)?[\w.$-]{1,100}:))((?<=-hashes[ \t]{1,9})[^\s'"]+|[^\s'"]+(?=@)|(?<=\/[\w.$-]{1,100}:)[^\s'"]+)/g],
     // Redis ACL users (#153): `user <name> on >password` in redis.conf / users.acl and `ACL SETUSER <name> … >password`;
     // '<password' removes one, which still names it
     [/(^[ \t]*user[ \t]+[^\s]+)(?=[^\r\n]*[ \t](?:on|off|nopass|resetpass|[~+&-][^\s]+)(?:[ \t]|\r?$))([^\r\n]*)/gm, aclPassword()],
@@ -835,7 +860,7 @@
 
   // Tables (#181): the secret's name is a column header and its value stands in a later row. CSV with `,` `;` or tab,
   // psql, mysql, Markdown and box-drawing tables, `a|b` lists, and Python or JSON rows.
-  var TABLE_HINT_RE = /secret|pass|pwd|pw|psk|token|key|密码|密碼|口令/i;
+  var TABLE_HINT_RE = new RegExp('secret|pass|pwd|pw|psk|token|key|' + LOCAL_NAMES, 'i');
   var COLUMN_NAME_RE = /^[\w?\u0080-\uffff][\w?\u0080-\uffff .#\/@-]{0,60}(?: ?\([^()]{0,40}\))?$/;
   // `password_changed_at`, `access_key_1_active`: about a secret, not the secret
   var ABOUT_SECRET_RE = new RegExp('^(?:is|has|needs?|must|require[sd]?|num|max|min)_|_(?:ids?|arn|names?|types?|at|on|by|date|time|timestamp|ts|age|days|ttl|' +
@@ -848,9 +873,10 @@
   // rules between rows, also Markdown's |---|
   var TABLE_RULE_RE = /^(?=.*[-=\u2500-\u257f])[\s|+:=\-\u2500-\u257f]+$/;
 
+  var LOCAL_COLUMN_RE = new RegExp('(?:' + LOCAL_NAMES + ')$', 'i');
   function isSecretColumn(name) {
     var words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[ .-]+/g, '_');
-    return (isSecretName(words) || /(?:密码|密碼|口令)$/.test(words)) && !ABOUT_SECRET_RE.test(words);
+    return (isSecretName(words) || LOCAL_COLUMN_RE.test(words)) && !ABOUT_SECRET_RE.test(words);
   }
 
   /** `weak`: the table may be prose, documentation or code, so the value must look like a password. */
@@ -1199,7 +1225,8 @@
     UsernamePasswordAuthenticationToken: 1, UsernamePasswordCredentials: 1, PasswordAuthentication: 1, 'Credentials.basic': 1,
     NetworkCredential: 1, simple_bind_s: 1, PlainAuth: 2, mysqli: 2, PDO: 2, Sequelize: 2, mysql_connect: 2, mysqli_connect: 2, real_connect: 2,
     'pymysql.connect': 2, 'MySQLdb.connect': 2, 'ibm_db.connect': 2, odbc_connect: 2, ftp_login: 2, ldap_bind: 2, ssh2_auth_password: 2,
-    createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3
+    createCredential: 2, signInWithEmailAndPassword: 2, createUserWithEmailAndPassword: 2, add_password: 3, 'ssh.connect': 3,
+    'WiFi.begin': 1, 'WiFi.softAP': 1, addAP: 1, 'wlan.connect': 1, 'sta_if.connect': 1
   };
   var STRICT_CALLS = { login: 1, auth: 1, authenticate: 1, signIn: 1, sign_in: 1, getConnection: 2 };
   var PASSWORD_CALL_RE = new RegExp('(?<![\\w$])(' + Object.keys(PASSWORD_ARGUMENT).concat(Object.keys(STRICT_CALLS)).join('|').replace(/\./g, '\\.') + ')[ \\t]?\\(', 'g');
@@ -1411,26 +1438,39 @@
   // the usual ones with a blank allowed inside. LABELS_RE's groups: opening marks, name, marks before and after the
   // separator, line break, quote, quoted value, bare value.
   var LABEL_WORDS = SECRET_NAME_ENDINGS.replace(/\[_-\]\?/g, '[ _-]?').replace(/\[_\.-\]\?/g, '[ _.-]?');
-  var LABEL_TAIL = 's?(?:[ \\t]*\\([^()\\r\\n]{0,40}\\))?(?:[ \\t]+(?:for|of|on)(?:[ \\t]+[\\w.-]{1,30}){1,3}?)?';
+  // what a prompt puts between a name and its colon (#208): `(again)`, `[None]`, `for user ana`, `for 'https://…'`
+  var LABEL_NOTE = '[ \\t]*(?:\\([^()\\r\\n]{0,40}\\)|\\[[^\\[\\]\\r\\n]{0,40}\\])';
+  var LABEL_FOR = '[ \\t]+(?:for|of|on)(?:[ \\t]+(?:[\\w.@\\\\/-]{1,60}|<[A-Z_]{1,40}\\d{1,9}>|\'[^\'\\r\\n]{1,120}\'|"[^"\\r\\n]{1,120}")){1,3}?';
+  var LABEL_TAIL = 's?(?:' + LABEL_NOTE + ')?(?:' + LABEL_FOR + ')?';
   var LABEL_MARKS = '(?:[*_`]{1,3}|</?(?:b|strong|em|i|u|code|span)(?:\\s[^<>]{0,120})?>)';
   var LABEL_VALUE = '[ \\t]*(\\r?\\n(?:[ \\t]*\\r?\\n)?[ \\t]*(?:```\\w{0,12}\\r?\\n[ \\t]*)?)?(?:(["\'`])([^\\s"\'`]{6,200})\\6|((?:[^\\s"\'`<]|<(?!/|br\\b|[A-Z_]+\\d))(?:[^\\s`<]|<(?!/|br\\b|[A-Z_]+\\d)){5,199}))';
   var LABELS_RES = [
     // marks or an element open right before the label
-    new RegExp('(?<![\\w*`])((?:[*_`]{1,3}|<(?:b|strong|em|i|u|code|span|li|p|td|th|dt|div)(?:\\s[^<>]{0,120})?>){1,3})[^\\r\\n:：=*<>`]{0,60}?(' + LABEL_WORDS + '|密码|密碼|口令)' + LABEL_TAIL +
-      '(' + LABEL_MARKS + '{0,3})(?:[ \\t]*(?:[:：=]|[-\u2013\u2014](?=[ \\t])|是|为|為|(?:is|was)(?=[ \\t:]):?)|</(?:td|th|dt)>\\s{0,60}<(?:td|dd)(?:\\s[^<>]{0,120})?>)[ \\t]*(' + LABEL_MARKS + '{0,3})' + LABEL_VALUE, 'gi'),
+    new RegExp('(?<![\\w*`])((?:[*_`]{1,3}|<(?:b|strong|em|i|u|code|span|li|p|td|th|dt|div)(?:\\s[^<>]{0,120})?>){1,3})[^\\r\\n:：=*<>`]{0,60}?(' + LABEL_WORDS + '|' + LOCAL_NAMES + ')' + LABEL_TAIL +
+      '(' + LABEL_MARKS + '{0,3})(?:[ \\t]*(?:[:：=]|[-\u2013\u2014](?=[ \\t])|是|为|為|(?:is|was)(?=[ \\t:]):?)|</(?:td|th|dt)>\\s{0,60}<(?:td|dd)(?:\\s[^<>]{0,120})?>|(?=[ \\t]{0,20}\\r?\\n))[ \\t]*(' + LABEL_MARKS + '{0,3})' + LABEL_VALUE, 'gi'),
     // no marks: a name with a blank in it, which the assignment rules do not read
     new RegExp('(?<![\\w$.-])()(' + LABEL_WORDS.split('|').filter(function (word) { return /\[ /.test(word); }).join('|').replace(/\[ [^\]]+\]\?/g, ' ') + ')' + LABEL_TAIL +
       '()[ \\t]*(?:[:：=]|(?:is|was)(?=[ \\t:]):?)()' + LABEL_VALUE, 'gi'),
-    // no marks, the value on the next line
-    new RegExp('(?<=(?:^|\\n)[ \\t]{0,20}(?:[A-Za-z][\\w\'-]{0,20} ){0,4})()(' + LABEL_WORDS + '|密码|密碼|口令)()[ \\t]*[:：]()(?=[ \\t]*\\r?\\n)' + LABEL_VALUE, 'gi')
+    // no marks, the value on the next line: `Password:`, or the bare label of a web console or a heading (#202)
+    new RegExp('(?<=(?:^|\\n)[ \\t]{0,20}(?:(?:#{1,6}|[-*\u2022])[ \\t]{1,4})?(?:[A-Za-z][\\w\'-]{0,20} ){0,4})()(' + LABEL_WORDS + '|' + LOCAL_NAMES + ')()[ \\t]{0,20}[:：]?()(?=[ \\t]{0,20}\\r?\\n)' + LABEL_VALUE, 'gi'),
+    // an English name before a full-width colon (#201)
+    new RegExp('(?<![\\w$.-])[\\w.-]{0,40}?()(' + LABEL_WORDS + ')' + LABEL_TAIL + '()[ \\t]*[：＝]()' + LABEL_VALUE, 'gi')
+  ];
+  // Answered prompts (#208): any name with a note or a target before the colon, and the line Inquirer and its like leave
+  // after Enter: `? Password …`, `✔ API key · …`
+  var PROMPT_RES = [
+    new RegExp('(?<![\\w$.-])()(' + LABEL_WORDS + '|' + LOCAL_NAMES + ')s?(?:' + LABEL_NOTE + '(?:' + LABEL_FOR + ')?|' + LABEL_FOR + ')()[ \\t]*[:：]()' + LABEL_VALUE, 'gi'),
+    new RegExp('()(' + LABEL_WORDS + '|' + LOCAL_NAMES + ')(?<=(?:^|\\n)[ \\t]{0,8}[?\u2714\u2713\u221a][ \\t]{1,3}(?:[A-Za-z][\\w\'-]{0,20} ){0,6}\\2)s?(?:' + LABEL_NOTE + ')?(?:' + LABEL_FOR + '(?=[:?]))?()(?=[ \\t:?])[:?]?(?:[ \\t]*[\u00b7\u2026\u203a])?()' + LABEL_VALUE, 'gi')
   ];
   var LABEL_ALONE_RE = /^["'`]?(?:[*_]{1,3}|<\/?\w{1,10}>){0,3}[ \t\\|]*(?:$|[\r\n(])/;
+  var NAME_LIKE_RE = /^[A-Za-z]+\d(?:[A-Z][a-z]+)+$/; // `OAuth2Client`
   var NOT_LABEL_VALUE_RE = /^(?:[{(]|&(?:lt|nbsp|#\w+);|\w+:\/\/|(?:oauth|ctrl|cmd|alt|shift|option)(?![a-z]))|\]\(|\][+*{]/i;
 
   /** The values of labels, as { start, end } offsets in `text` (#192). */
   function labelledSecrets(text) {
     var hits = [];
-    LABELS_RES.forEach(function (re) {
+    LABELS_RES.concat(PROMPT_RES).forEach(function (re) {
+      var prompt = PROMPT_RES.indexOf(re) !== -1;
       text.replace(re, function (full, open, word, before, after, nextLine, quote, quoted, bare, offset) {
         var value = quoted || bare;
         var start = offset + full.length - value.length - (quote ? 1 : 0);
@@ -1449,8 +1489,13 @@
         // `*password = buf2` is C, not emphasis
         if ((open && !closed && !(quote && text.charAt(end + 1) === '*')) || NOT_LABEL_VALUE_RE.test(value) || value.length < 6 || word === 'PASS') return full;
         var alone = LABEL_ALONE_RE.test(text.substr(end, 60));
-        var strong = value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
-        var password = /^p|密|口令/i.test(word) && !/key$/i.test(word);
+        var strong = isStrongPassword(value);
+        var password = (/^p/i.test(word) || LOCAL_PASSWORD_RE.test(word)) && !/key$/i.test(word);
+        // below a label without a colon a key has to look random, and `OAuth2Client` is a name (#202)
+        var random = value.length >= 16 && looksLikeRandomSecret(value, true);
+        // what follows a prompt that hides its answer is the program's output
+        if (prompt && (nextLine || !(random || (strong && (password || !NAME_LIKE_RE.test(value)))))) return full;
+        if (nextLine) strong = random || (strong && (/[:：=]/.test(full.slice(0, full.length - value.length)) || (password && !NAME_LIKE_RE.test(value))));
         if (nextLine ? !(alone && strong) : !strong && !(alone && (password || (value.length >= 8 && /\d/.test(value))))) return full;
         if (isProsePassword(value) || (password && /^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) hits.push({ start: start, end: end });
         return full;
@@ -1472,41 +1517,443 @@
   ].join('|') + ')', 'gm');
 
   /**
-   * The secrets on lines that carry a tool's prefix, as { start, end } offsets in `text`: the same lines are sanitized
-   * without their prefixes, so every rule that needs the start of a line, or the next line, sees what it expects.
+   * The secrets of `text` as a simpler copy shows them, as { category, start, end } offsets in `text`: whatever `noise`
+   * matches is replaced by `filler`, and the copy is sanitized with a scratch vault. Copies can be nested, so each kind
+   * numbers its placeholders from its own `first` (seven digits) and never takes another's for its own.
    */
-  function prefixedSecrets(text) {
+  function secretsWithout(text, noise, filler, first, options, licensed) {
     var cuts = [];
     var removed = 0;
-    var bare = text.replace(TOOL_PREFIX_RE, function (prefix, offset) {
-      cuts.push({ at: offset - removed, removed: removed += prefix.length });
-      return '';
+    var bare = text.replace(noise, function (run) {
+      var offset = arguments[arguments.length - 2];
+      cuts.push({ at: offset - removed + filler.length, removed: removed += run.length - filler.length });
+      return filler;
     });
     var hits = [];
     if (!cuts.length) return hits;
-    var vault = new SessionVault(9000001); // apart from the placeholders already in the text
+    var vault = new SessionVault(first);
+    if (licensed && licensed.isPro()) verifiedVaultMap.set(vault, verifiedVaultMap.get(licensed));
     var position = 0; // in `bare`
     var cut = 0;
-    vault.sanitize(bare, { unprefixed: true }).sanitizedText.split(/(<[A-Z][A-Z0-9_]*_9\d{6}>)/).forEach(function (part) {
+    function shift() { return cut && cuts[cut - 1].removed; }
+    vault.sanitize(bare, options).sanitizedText.split(/(<[A-Z][A-Z0-9_]*_[1-9]\d{6}>)/).forEach(function (part) {
       var value = vault.tokenToSecret[part];
-      var length = (value || part).length;
-      if (value && /^(?:ENV_SECRET|CLI_PASSWORD)$/.test(vault.tokenMeta[part].category) && value.indexOf('\n') < 0) {
+      var end = position + (value || part).length;
+      if (value) {
         while (cut < cuts.length && cuts[cut].at <= position) cut++;
-        var start = position + (cut && cuts[cut - 1].removed);
-        hits.push({ start: start, end: start + length });
+        var start = position + shift();
+        while (cut < cuts.length && cuts[cut].at < end) cut++;
+        hits.push({ category: vault.tokenMeta[part].category, start: start, end: end + shift() });
       }
-      position += length;
+      position = end;
+    });
+    return hits;
+  }
+
+  /** The secrets on lines that carry a tool's prefix: every rule sees the start of the line, and the next line, it expects. */
+  function prefixedSecrets(text) {
+    return secretsWithout(text, TOOL_PREFIX_RE, '', 9000001, { unprefixed: true }).filter(function (hit) {
+      return /^(?:ENV_SECRET|CLI_PASSWORD)$/.test(hit.category) && text.slice(hit.start, hit.end).indexOf('\n') < 0;
+    });
+  }
+
+  // A flag whose value stands on the next line of a shell command (#202): `--password \`, PowerShell's '`' and cmd's '^'
+  var CONTINUED_FLAG_RE = /(?<=[ \t]--?[A-Za-z][\w-]{0,40})[ \t]+[\\`^][ \t]*\r?\n[ \t]*/g;
+  function continuedSecrets(text) {
+    return secretsWithout(text, CONTINUED_FLAG_RE, ' ', 7000001, { unprefixed: true, continued: true }).filter(function (hit) {
+      return /^(?:ENV_SECRET|CLI_PASSWORD|HTTP_AUTH)$/.test(hit.category);
+    });
+  }
+
+  // Colour and cursor codes of a terminal (#200): real ones, ones shown as text (`^[[32m`, `\u001b[32m`, `\033[32m`), and
+  // colours that lost their ESC. `[5m]` is a PromQL range.
+  var COLOUR_CODE_RE = /\x1b\[[\d;:?]{0,60}[ -\/]?[A-Za-z]|\x1b\([A-Z0-9]|(?:\^\[|\\(?:u001b|x1b|033|e))\[[\d;]{0,60}[mK]|\[\d{1,3}(?:;\d{1,3}){0,15}m(?!\])(?:\[K)?/gi;
+
+  // A string that a formatter put on the line after its name (#202): `password =⏎ "…"`, `= (⏎ "…"`, `= \⏎ "…"`, `"password":⏎ "…"`
+  function wrappedRe(words, i) {
+    return new RegExp('((?<![\\w.-])["\']?[\\w.-]{0,60}?' + words + '["\']?(?:[ \\t]*:[ \\t]*[A-Za-z_][\\w. |<>\\[\\]]{0,40})?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:]?=|:)[ \\t]*([(\\\\]?)[ \\t]*\\r?\\n[ \\t]*' + STRING_VALUE_3, 'g' + i);
+  }
+  var STRING_VALUE_3 = STRING_VALUE.replace(/\\2/g, '\\3');
+  var WRAPPED_RES = [wrappedRe(KEY_WORDS, 'i'), wrappedRe(CAMEL_ENDINGS, '')];
+  var NEXT_STRING_RE = new RegExp('(["\'`]{1,3}[ \\t]*\\r?\\n[ \\t]*' + STRING_VALUE, 'y');
+  function wrappedSecrets(text) {
+    var hits = [];
+    if (!/[=:(\\][ \t]*\r?\n[ \t]*[\w@$#]{0,4}["'`]/.test(text)) return hits;
+    WRAPPED_RES.forEach(function (re) {
+      text.replace(re, function (full, prefix, opener, quote, value, offset) {
+        var end = offset + full.length;
+        // a quoted key of a nested map, or a sentence
+        if (/^["'`]{1,3}[ \t]*:/.test(text.substr(end, 20)) || isSkippableEnvValue(value) || PROSE_VALUE_RE.test(value) || VALIDATION_RULE_RE.test(value)) return full;
+        hits.push({ start: end - value.length, end: end });
+        // Python joins the strings inside the parentheses
+        for (var next; opener === '('; hits.push({ start: end - next[3].length, end: end })) {
+          NEXT_STRING_RE.lastIndex = end;
+          if (!(next = NEXT_STRING_RE.exec(text))) break;
+          end = NEXT_STRING_RE.lastIndex;
+        }
+        return full;
+      });
+    });
+    return hits;
+  }
+
+  // Crypto wallets (#204): a seed phrase is 12 to 24 lower-case words, a wallet key 64 hex digits. Hashes look the same as
+  // a key, so a key counts only where a wallet takes one.
+  var PHRASE_GAP = '(?:[ \\t]{0,4},?[ \\t]{0,4}\\r?\\n[ \\t]{0,20}|[ \\t]{0,4},[ \\t]{0,4}|[ \\t]{1,8})(?:\\d{1,2}[.):]?[ \\t]{0,4})?';
+  var PHRASE_RE = new RegExp('((?:(?:mnemonic|(?:seed|recovery|backup|wallet|secret(?:[ _-]?recovery)?)[ _-]?(?:phrase|words))(?:[ _-]?(?:phrase|words))?["\'`*_]{0,4}(?:[ \\t]*(?:=>|[:：=]|\\bis\\b:?)|(?=[ \\t]+["\'])|[ \\t]*(?=\\r?\\n))|助记词["\'`*_]{0,4}[ \\t]*[:：=是为]?|' +
+    '\\b(?:from_?(?:phrase|mnemonic)|mnemonic_?to_?\\w{1,20})\\()["\'`*_]{0,4}\\s{0,80}["\'`*_]{0,3}(?:\\d{1,2}[.):][ \\t]*)?)(?=[a-z]{3,8}\\b)', 'gi');
+  var PHRASE_WORDS_RE = new RegExp('[a-z]{3,8}(?![\\w-])(?:' + PHRASE_GAP + '[a-z]{3,8}(?![\\w-])){11,23}', 'y');
+  var PHRASE_WORD_RE = /[a-z]+/g;
+  // common words that no wallet's word list has
+  var NOT_PHRASE_WORD_RE = /^(?:the|and|for|are|with|your|these|their|because|which|from|not|but|was|has|our|its|were|been|who|how|each|should|would|words)$/;
+  var WALLET_KEY_RES = [
+    /(\bnew[ \t]+(?:\w{1,40}\.){0,3}Wallet\(\s{0,80}["'`])((?:0x)?[0-9a-f]{64})(?=["'`])/gi,
+    /((?:^|[\s"'])--private-keys?["']?(?:[ \t]+|,\s{0,20})["']?)((?:0x)?[0-9a-f]{64})(?![\w.])/gi
+  ];
+  var WALLET_LIST_RE = /\baccounts["']?[ \t]*[:=]\s{0,40}\[/g;
+  var WALLET_ITEM_RE = /\s{0,200}(?:\/\/[^\r\n]{0,200}\r?\n\s{0,200})?(?:["'`]((?:0x)?[0-9a-fA-F]{64})["'`]|[^\s,\]"'`][^,\]\r\n]{0,200}|["'`][^"'`\r\n]{0,200}["'`])\s{0,200}(,?)/y;
+  function walletSecrets(text) {
+    var hits = [];
+    text.replace(PHRASE_RE, function (full, prefix, offset) {
+      PHRASE_WORDS_RE.lastIndex = offset + full.length;
+      var run = PHRASE_WORDS_RE.exec(text);
+      if (!run) return full;
+      var ends = [];
+      var prose = false;
+      run[0].replace(PHRASE_WORD_RE, function (word, at) {
+        prose = prose || NOT_PHRASE_WORD_RE.test(word);
+        if (!prose) ends.push(at + word.length);
+      });
+      if (ends.length < 12) return full;
+      // 12, 15, 18, 21 or 24 words; the words after them are a sentence
+      hits.push({ start: run.index, end: run.index + ends[ends.length - ends.length % 3 - 1] });
+      return full;
+    });
+    WALLET_KEY_RES.forEach(function (re) {
+      text.replace(re, function (full, prefix, key, offset) {
+        hits.push({ start: offset + prefix.length, end: offset + full.length });
+        return full;
+      });
+    });
+    var walked = 0;
+    text.replace(WALLET_LIST_RE, function (full, offset) {
+      if (offset < walked) return full;
+      WALLET_ITEM_RE.lastIndex = offset + full.length;
+      for (var item; (item = WALLET_ITEM_RE.exec(text));) {
+        walked = WALLET_ITEM_RE.lastIndex;
+        if (item[1]) {
+          var start = item.index + item[0].indexOf(item[1]);
+          hits.push({ start: start, end: start + item[1].length });
+        }
+        if (!item[2]) break;
+      }
+      return full;
+    });
+    return hits;
+  }
+
+  // A private key with one end missing (#203): the marker that is left and the base64 lines beside it. Lines may end in a
+  // real or an escaped line break, stand in quotes (`"MII…\n" +`) and carry a tool's prefix.
+  var KEY_MARKER_RE = /-----(BEGIN|END) (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----/g;
+  var KEY_BREAK_RE = /\r?\n|(?:\\{1,4}r)?\\{1,4}n(?:["'`][ \t]{0,8}[+.,\\]?[ \t]{0,8}\r?\n)?/g;
+  var KEY_LINE_RE = new RegExp('^((?:\\d{4}-\\d\\d-\\d\\d[T ][\\d:.,+Z-]{5,30}[ \\t]|' + TOOL_PREFIX_RE.source.slice(4, -1) + ')?[ \\t]{0,60}(?:(?:[>+#*|]|//)[ \\t]{0,8})?["\'`]?)([A-Za-z0-9+/=]+)');
+  var KEY_HEADER_RE = /^(?:.{0,80}[^\w-])?(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset): /;
+  var KEY_LINE_END_RE = /^["'`]?[ \t]*[+,.\\]?[ \t]*$/;
+  /** The key text on `line` as { start, end, last }: `last` when no more key can follow it; null for any other line. */
+  function keyLine(line) {
+    var m = KEY_LINE_RE.exec(line);
+    if (!m) return null;
+    var body = m[2];
+    var closed = KEY_LINE_END_RE.test(line.slice(m[0].length));
+    if (body.length < 16 && !closed) return null;
+    if (body.length < 4 || (/[^=]{8}/.test(body) && !(/[a-z]/.test(body) && /[A-Z]/.test(body) && /\d/.test(body)))) return null;
+    return { start: m[1].length, end: m[0].length, last: !closed || body.length < 32, short: body.length < 32 };
+  }
+  function keyLines(text) {
+    var lines = [];
+    var from = 0;
+    text.replace(KEY_BREAK_RE, function (br, offset) {
+      lines.push({ at: from, text: text.slice(from, offset) });
+      from = offset + br.length;
+    });
+    lines.push({ at: from, text: text.slice(from) });
+    return lines;
+  }
+  /** Where the key after a BEGIN marker ends in `text`, the text behind the marker; 0 without a key. */
+  function keyEnd(text) {
+    var lines = keyLines(text);
+    var inline = /^[ \t]+[A-Za-z0-9+\/=]{32,}/.exec(lines[0].text);
+    if (inline) return inline[0].length;
+    if (!KEY_LINE_END_RE.test(lines[0].text)) return 0;
+    var end = 0;
+    for (var i = 1; i < lines.length; i++) {
+      if (!end && (KEY_HEADER_RE.test(lines[i].text) || !/[A-Za-z0-9+\/=]/.test(lines[i].text.replace(/^[ \t]*\d{1,7}/, '')))) continue;
+      var line = keyLine(lines[i].text);
+      if (!line || (!end && line.short)) break;
+      end = lines[i].at + line.end;
+      if (line.last) break;
+    }
+    return end;
+  }
+  /** Where the key before an END marker starts in `text`, the text up to the marker; -1 without a key. */
+  function keyStart(text) {
+    var lines = keyLines(text);
+    var start = -1;
+    for (var i = lines.length - 2; i >= 0; i--) {
+      var line = keyLine(lines[i].text);
+      if (!line || (line.last && start >= 0)) {
+        // the first line may itself be cut: `…: "x9Kd…`
+        var tail = /[A-Za-z0-9+\/=]{16,}$/.exec(lines[i].text);
+        if (tail && start >= 0 && /\d/.test(tail[0])) start = lines[i].at + tail.index;
+        break;
+      }
+      start = lines[i].at + line.start;
+    }
+    return start;
+  }
+  /** Keys that lack their BEGIN or END line, as { start, end } offsets. Complete keys are placeholders by now. */
+  function cutKeys(text) {
+    var hits = [];
+    text.replace(KEY_MARKER_RE, function (marker, side, offset) {
+      var after = offset + marker.length;
+      if (side === 'BEGIN') {
+        var length = keyEnd(text.slice(after, (text.indexOf('-----', after) + 1 || text.length + 1) - 1));
+        if (length) hits.push({ start: offset, end: after + length });
+      } else {
+        var from = offset && text.lastIndexOf('-----', offset - 1) + 1;
+        var start = keyStart(text.slice(from, offset));
+        if (start >= 0) hits.push({ start: from + start, end: after });
+      }
+      return marker;
+    });
+    return hits;
+  }
+
+  // Kubernetes Secrets (#209): every value under `data` and `stringData` is a secret, whatever its key. The manifest is
+  // YAML (also a List of `kubectl get -o yaml`) or JSON, which may stand escaped in an annotation; `kind` may come last.
+  var K8S_SECRET_RE = /\bkind\\{0,7}["']?[ \t]{0,20}:[ \t]{0,20}\\{0,7}["']?Secret(?![\w-])/;
+  var K8S_KIND_RE = /^["']?kind["']?[ \t]*:[ \t]*["']?Secret["']?(?:[ \t]+#.*)?$/;
+  var K8S_DATA_RE = /^["']?(?:data|stringData)["']?[ \t]*:[ \t]*(?:#.*)?$/;
+  var K8S_FLOW_RE = /^["']?(?:data|stringData)["']?[ \t]*:[ \t]*(?=\{.)/;
+  var K8S_ENTRY_RE = /^(?:"[^"]*"|'[^']*'|[^\s:#'"][^:]*)[ \t]*:(?=[ \t]|$)[ \t]*(?:![^\s]*(?:[ \t]+|$))?/;
+  var FLOW_ENTRY_RE = /([{,][ \t]{0,20}(?:"[^"]{0,253}"|'[^']{0,253}'|[\w.-]{1,253})[ \t]{0,20}:[ \t]{0,20})("[^"]*"|'[^']*'|[^\s,}"'][^,}]*)/g;
+  // registry logins, base64 of a JSON object, wherever they stand
+  var DOCKER_CONFIG_RE = /(\.dockerc(?:onfigjson|fg)\\?["']?[ \t]{0,20}[:=][ \t]{0,20}(?:[|>][-+]?[ \t]{0,20}\r?\n[ \t]{1,40})?\\?["']?)(e[wy][A-Za-z0-9+\/]{14,}={0,2})/g;
+  // `kubectl create secret … --from-literal=<key>=<value>`; the literals of a ConfigMap are no secrets
+  var LITERAL_RE = /\\\r?\n|\n|\bcreate[ \t]+(secret|configmap|cm)\b|--from-literal(?:=|[ \t]{1,20})(?:(["'])[\w.-]{1,253}=((?:(?!\2)[^\r\n])*)\2|[\w.-]{1,253}=(?:(["'])((?:(?!\4)[^\r\n])*)\4|((?:[^\s"'\\;|&)`]|\\[^\w\s"'])+)))/g;
+  // Kustomize's `secretGenerator:` up to the next top-level key, and its `- key=value` literals
+  var SECRET_GENERATOR_RE = /^secretGenerator:[ \t]*\r?\n(?:(?![A-Za-z])[^\n]*(?:\n|$))*/gm;
+  var GENERATOR_LITERAL_RE = /^([ \t]*-[ \t]+(["']?)[\w.-]{1,253}=)([^\r\n]*)/gm;
+
+  /** Adds the parts of a value that no earlier rule masked; references, dummies and SOPS ciphertext stay. */
+  function addWholeValue(hits, value, at) {
+    if (isVariableReference(value) || /^(?:null$|ENC\[|<[^<>]*>$)/.test(value)) return;
+    value.split(/(<[A-Z][A-Z0-9_]*_[1-9]\d*>)/).forEach(function (part, i) {
+      var trimmed = part.trim();
+      var start = at + part.indexOf(trimmed);
+      if (i % 2 === 0 && /\w/.test(trimmed)) hits.push({ start: start, end: start + trimmed.length });
+      at += part.length;
+    });
+  }
+
+  /** A YAML scalar on one line, without its quotes or its comment. */
+  function addYamlValue(hits, value, at) {
+    var quoted = /^(["'])((?:\\.|(?!\1).)*)\1[ \t]*(?:#.*)?$/.exec(value);
+    var comment = value.search(/[ \t]#/);
+    if (quoted) addWholeValue(hits, quoted[2], at + 1);
+    else addWholeValue(hits, comment < 0 ? value : value.slice(0, comment), at);
+  }
+
+  function yamlSecretValues(text, hits) {
+    var frames = []; // the mappings around the line: { indent, secret, data, owner, hits }
+    var entry = null; // the entry whose value may go on in deeper lines
+    var at = 0;
+    function closeBelow(indent) {
+      while (frames.length && frames[frames.length - 1].indent > indent) {
+        var closed = frames.pop();
+        if (closed.secret) Array.prototype.push.apply(hits, closed.hits);
+      }
+    }
+    text.split('\n').forEach(function (line) {
+      var body = line.trim();
+      var start = at + line.indexOf(body);
+      var indent = line.indexOf(body);
+      at += line.length + 1;
+      if (!body) return;
+      if (entry && indent > entry.indent) {
+        if (entry.block) addWholeValue(entry.hits, body, start);
+        else addYamlValue(entry.hits, body, start);
+        return;
+      }
+      if (/^(?:#|\{\{)/.test(body)) return; // a comment or a Helm directive, at any indent
+      entry = null;
+      closeBelow(/^(?:---|\.\.\.)(?:\s|$)/.test(line) ? -1 : indent);
+      var dash = /^-[ \t]+/.exec(body);
+      if (dash) {
+        body = body.slice(dash[0].length);
+        start += dash[0].length;
+        indent += dash[0].length;
+      }
+      var parent = frames[frames.length - 1];
+      if (!parent || parent.indent < indent) frames.push({ indent: indent, owner: parent && parent.data ? parent : null, hits: [] });
+      var frame = frames[frames.length - 1];
+      frame.data = K8S_DATA_RE.test(body);
+      if (K8S_KIND_RE.test(body)) frame.secret = true;
+      var flow = K8S_FLOW_RE.exec(body);
+      if (flow) {
+        body.replace(FLOW_ENTRY_RE, function (full, prefix, value, offset) {
+          addYamlValue(frame.hits, value, start + offset + prefix.length);
+          return full;
+        });
+      }
+      var field = frame.owner && K8S_ENTRY_RE.exec(body);
+      if (!field) return;
+      var value = body.slice(field[0].length);
+      entry = { indent: indent, hits: frame.owner.hits, block: /^[|>][-+0-9]{0,2}(?:[ \t]+#.*)?$/.test(value) };
+      if (!entry.block) addYamlValue(entry.hits, value, start + field[0].length);
+    });
+    closeBelow(-1);
+  }
+
+  /** Where the string that opened with `slashes` and a quote ends; -1 when the line ends first. */
+  function jsonStringEnd(text, from, slashes) {
+    var re = /(\\*)"|\n/g;
+    re.lastIndex = from;
+    for (var m; (m = re.exec(text)) && m[0] !== '\n';) {
+      if (m[1].length === slashes || (!slashes && m[1].length % 2 === 0)) return m.index + m[1].length - slashes;
+    }
+    return -1;
+  }
+
+  function jsonSecretValues(text, at, hits) {
+    var frames = [];
+    var re = /[{}]|(\\{0,7})"/g;
+    function close() {
+      var closed = frames.pop();
+      if (closed && closed.secret) Array.prototype.push.apply(hits, closed.hits);
+    }
+    for (var m; (m = re.exec(text));) {
+      var frame = frames[frames.length - 1];
+      if (m[0] === '{') {
+        frames.push({ owner: frame && /^(?:data|stringData)$/.test(frame.key) ? frame : null, hits: [] });
+      } else if (m[0] === '}') {
+        close();
+      } else {
+        var start = re.lastIndex;
+        var end = jsonStringEnd(text, start, m[1].length);
+        if (end < 0) continue;
+        re.lastIndex = end + m[0].length;
+        var string = text.slice(start, end);
+        if (frame && /^\s{0,20}:/.test(text.substr(re.lastIndex, 21))) frame.key = string;
+        else if (frame && frame.key === 'kind' && string === 'Secret') frame.secret = true;
+        else if (frame && frame.owner) addWholeValue(frame.owner.hits, string, at + start);
+        else if (K8S_SECRET_RE.test(string)) jsonSecretValues(string, at + start, hits);
+      }
+    }
+    while (frames.length) close();
+  }
+
+  function literalSecrets(text) {
+    var hits = [];
+    var kind = '';
+    if (text.indexOf('--from-literal') >= 0) {
+      text.replace(LITERAL_RE, function (full, created, quote, whole, inner, value, bare, offset) {
+        if (full === '\n') kind = '';
+        if (created) kind = created;
+        if (kind !== 'secret' || full.charAt(0) !== '-') return full;
+        var secret = [whole, value, bare].join('');
+        addWholeValue(hits, secret, offset + full.length - secret.length - (quote || inner ? 1 : 0));
+        return full;
+      });
+    }
+    text.replace(SECRET_GENERATOR_RE, function (block, from) {
+      block.replace(GENERATOR_LITERAL_RE, function (full, prefix, quote, value, offset) {
+        addWholeValue(hits, quote ? value.split(quote)[0] : value, from + offset + prefix.length);
+        return full;
+      });
+      return block;
+    });
+    return hits;
+  }
+
+  function kubernetesSecrets(text) {
+    var hits = [];
+    if (K8S_SECRET_RE.test(text)) {
+      yamlSecretValues(text, hits);
+      jsonSecretValues(text, 0, hits);
+    }
+    text.replace(DOCKER_CONFIG_RE, function (full, prefix, value, offset) {
+      hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    return hits.concat(literalSecrets(text));
+  }
+
+  /** 8+ characters with a digit, a letter, and a symbol or both cases. */
+  function isStrongPassword(value) {
+    return value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)));
+  }
+
+  // Dumps and configs where the value stands behind its name in a shape of its own (#211). Each rule captures the name and
+  // ends with the value, or finds the name behind it.
+  var DUMP_NAME = '(?:\\$_\\w{3,10}\\[(?:["\']|&#0?39;))?([\\w.-]{2,60})(?:(?:["\']|&#0?39;)\\])?';
+  var DUMP_RES = [
+    // PHP: print_r (`[password:protected] => …`), phpinfo's `$_SERVER['DB_PASSWORD'] => …`, var_dump
+    /\[["']?([\w.-]{2,60})["']?(?::[\w\\:]{1,80})?\][ \t]{0,3}=>[ \t]{1,3}([^\s"'][^\s]{7,199})/g,
+    /\["([\w.-]{2,60})"(?::[\w\\:"]{1,80})?\]=>\s{0,60}string\(\d{1,6}\) "([^\r\n]{8,500}?)(?="(?:\s|$))/g,
+    // phpinfo as text and as HTML, and other rows of two cells
+    new RegExp('^[ \\t]{0,20}' + DUMP_NAME + ' {0,20}\\t[ \\t]{0,20}([^\\s"\']\\S{7,199})(?=[ \\t]{0,20}\\r?$)', 'gm'),
+    new RegExp('<t[dh][^<>]{0,100}>\\s{0,20}' + DUMP_NAME + '\\s{0,20}</t[dh]>\\s{0,60}<td[^<>]{0,100}>\\s{0,20}([^\\s<>]{8,500})(?=\\s{0,20}<)', 'gi'),
+    // Info.plist, and `value` before `key` or `name` in one tag
+    /<key>([\w. -]{2,60})<\/key>\s{0,60}<string>([^<>\r\n]{8,500})(?=<\/string>)/g,
+    /\svalue=(?:"(?=[^"<>]{0,500}"[^<>]{0,300}?\s(?:key|name)=["']([\w.:-]{2,80})["'])|'(?=[^'<>]{0,500}'[^<>]{0,300}?\s(?:key|name)=["']([\w.:-]{2,80})["']))([^"'<>\r\n]{8,500})/g,
+    // a pair of strings: `['password', '…']`, `("password", "…")`
+    /[[(]\s{0,20}["']([\w.-]{2,60})["']\s{0,5},\s{0,20}["']([^"'\r\n]{8,200})(?=["']\s{0,20}[\])])/g,
+    // Lua's `password = [[…]]`
+    /(?<![\w.-])([\w.-]{2,60})["'\]]{0,2}[ \t]{0,20}=[ \t]{0,20}\[={0,5}\[([^\]\r\n"'][^\]\r\n]{7,499})(?=\]={0,5}\])/g,
+    // JSON in a URL: `%22password%22%3A%22…%22`
+    /%22([\w.-]{2,60})%22(?:%20|\+){0,3}%3A(?:%20|\+){0,3}%22((?:(?!%22)[^\s"'&]){8,500})(?=%22)/gi
+  ];
+  // `NAME   VALUE` above rows in blank-aligned columns
+  var NAME_VALUE_HEADER_RE = /^[ \t]{0,20}(?:NAME|KEY|VARIABLE|SETTING)(?: {2,60}|\t{1,9})VALUE\b[^\r\n]{0,200}\r?\n/gim;
+  var NAME_VALUE_ROW_RE = /[ \t]{0,20}([^\s]{1,200})(?:([ \t]{1,100})([^\s]{1,200}))?[^\n]*(?:\n|$)/y;
+  function dumpedSecrets(text) {
+    var hits = [];
+    if (!TABLE_HINT_RE.test(text)) return hits;
+    function add(name, value, end) {
+      var shown = value.replace(/%[0-9a-f]{2}/gi, '!');
+      // `varchar(255)` is a column's type
+      if (isSecretColumn(name) && isStrongPassword(shown) && isSecretCell(name, shown, true) && !/^\w+\(\d+(?:,\d+)?\)$/.test(shown)) hits.push({ start: end - value.length, end: end });
+    }
+    DUMP_RES.forEach(function (re) {
+      text.replace(re, function (full) {
+        var groups = Array.prototype.slice.call(arguments, 1, -2);
+        add(groups[0] || groups[1], groups[groups.length - 1], arguments[arguments.length - 2] + full.length);
+        return full;
+      });
+    });
+    text.replace(NAME_VALUE_HEADER_RE, function (header, offset) {
+      NAME_VALUE_ROW_RE.lastIndex = offset + header.length;
+      for (var at = NAME_VALUE_ROW_RE.lastIndex, row; (row = NAME_VALUE_ROW_RE.exec(text)); at = NAME_VALUE_ROW_RE.lastIndex) {
+        if (row[3]) add(row[1], row[3], at + row[0].indexOf(row[1]) + row[1].length + row[2].length + row[3].length);
+      }
+      return header;
     });
     return hits;
   }
 
   /** The values of secrets named in another field, row or line: { start, end } offsets in `text`, in order. */
-  function secretsNamedElsewhere(text, unprefixed) {
-    return pairedSecrets(text).concat(nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
-      unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
+  function secretsNamedElsewhere(text, options) {
+    var done = 0;
+    return kubernetesSecrets(text).concat(pairedSecrets(text), nestedSecrets(text), tableSecrets(text), expandedSecrets(text), listSecrets(text), insertSecrets(text), copySecrets(text), namedRowSecrets(text), alignedSecrets(text), positionalSecrets(text), loginPairs(text), cookieSecrets(text), laterLineSecrets(text), labelledSecrets(text),
+      wrappedSecrets(text), walletSecrets(text), dumpedSecrets(text), options.unprefixed ? [] : prefixedSecrets(text)).sort(function (a, b) {
       return a.start - b.start;
-    }).filter(function (hit, index, all) {
-      return !index || hit.start >= all[index - 1].end;
+    }).filter(function (hit) {
+      if (hit.start < done) return false;
+      done = hit.end;
+      return true;
+    }).map(function (hit) {
+      return { category: 'ENV_SECRET', start: hit.start, end: hit.end };
     });
   }
 
@@ -1529,13 +1976,19 @@
   // `netsh wlan show profile … key=clear` in English, Chinese, German, French and Spanish (#181)
   var NETSH_KEY_RE = /(^[ \t]*(?:Key Content|关键内容|Schlüsselinhalt|Contenu de la clé|Contenido de la clave)[ \t]+:[ \t]*)(\S[^\r\n]{4,62}\S)(?=[ \t]*\r?$)/gmi;
 
-  // Chinese labels (#173): `密码：…`, `数据库密码是 …`, `"密码": "…"`
-  var CHINESE_PASSWORD_RE = /((?:密码|密碼|口令)["'`”’」]?[ \t]*(?:=>|[：:=]|是|为|為)[：:]?[ \t]*)(["'`“‘「]?)([!-~]{6,200})/g;
-  function chinesePassword(prefix, quote, run, rest) {
+  // Labels in Chinese (#173) and other languages (#201): `密码：…`, `数据库密码是 …`, `"密钥": "…"`, `Mot de passe : …`
+  var LOCAL_LABEL_RE = new RegExp('((' + LOCAL_NAMES + ')["\'`”’」]?[ \\t\\u00a0\\u202f]*(?:=>|[：:=]|是|为|為|は|(?<=[ \\t])(?:ist|lautet|es|est)(?=[ \\t:]))[：:]?[ \\t\\u00a0]*)(["\'`“‘「]?)([!-~]{6,200})', 'gi');
+  function localSecret(prefix, name, quote, run, rest) {
     // the user name of a login pair whose password is already masked (#186)
     if (/[\/|:,]<\w+>/.test(run) || /^[ \t]*[\/|:,，、：]?[ \t]*["'`]?</.test(rest)) return '';
     var value = run.split(/["'`]/)[0].replace(/[.,;:)\]}]+$/, '');
+    if (!LOCAL_PASSWORD_RE.test(name)) {
+      // `令牌：JWT/RS256` names a kind of token
+      var strong = value.length >= 8 && /\d/.test(value) && (/[^\w.\/-]/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value)) || /^[A-Za-z0-9]{12,}$/.test(value));
+      return strong && isProsePassword(value) ? value : '';
+    }
     if (isProsePassword(value) || (/^\d{6,}$/.test(value) && !isSkippableEnvValue(value))) return value;
+    if (!/^[密口]/.test(name)) return '';
     // letters only: a translation or a sentence unless it stands alone after a colon or '='
     var alone = !quote && /[：:=][ \t]*$/.test(prefix) && !/^[ \t]*[A-Za-z]/.test(rest);
     return alone && /^[A-Za-z][A-Za-z-]*$/.test(value) && !isSkippableEnvValue(value) ? value : '';
@@ -1858,8 +2311,15 @@
     }).join('');
   }
 
-  function compileCustomRules(options) {
+  /** The engine's own reason ("Unterminated group"), without the expression it repeats. */
+  function notApplied(label, error) {
+    return label + ': ' + error.message.split(': ').pop();
+  }
+
+  /** The rules that compile. Each one that does not is named in `broken`, when given. */
+  function compileCustomRules(options, broken) {
     var compiled = [];
+    broken = broken || [];
     var customPatterns = (options && Array.isArray(options.customPatterns)) ? options.customPatterns : [];
     var companyDomains = (options && Array.isArray(options.companyDomains)) ? options.companyDomains : [];
 
@@ -1888,7 +2348,9 @@
           var patStr = strItem.slice(sepIdx + 2);
           try {
             compiled.push({ category: label, regex: new RegExp(patStr, 'g') });
-          } catch (_e2) {}
+          } catch (e2) {
+            broken.push(notApplied(label, e2));
+          }
         } else {
           var cleanDomain = strItem.replace(/^\*\./, '');
           try {
@@ -1899,8 +2361,12 @@
           /* node:coverage ignore next */ // an escaped literal always compiles, so this catch never runs
           } catch (_e3) {}
         }
-      } else if (typeof item === 'object' && item.pattern) {
+      } else {
         var catName = sanitizeCategoryName(item.name || item.category || 'CUSTOM_RULE', 'CUSTOM_RULE');
+        if (!item.pattern) {
+          broken.push(catName + ': no pattern');
+          continue;
+        }
         var rawFlags = String(item.flags || 'g').replace(/[^gimsuy]/g, '');
         if (rawFlags.indexOf('g') === -1) rawFlags += 'g';
         try {
@@ -1908,10 +2374,22 @@
             category: catName,
             regex: new RegExp(String(item.pattern), rawFlags)
           });
-        } catch (_e4) {}
+        } catch (e4) {
+          broken.push(notApplied(catName, e4));
+        }
       }
     }
     return compiled;
+  }
+
+  /**
+   * What the user asked for and PasteShield cannot use: problems in the policy file (`options.policyProblems`) and,
+   * with Pro, custom rules that do not compile. Every surface shows these, so a typo never turns a rule off in silence.
+   */
+  function rulesNotApplied(options, isPro) {
+    var broken = Array.isArray(options.policyProblems) ? options.policyProblems.slice() : [];
+    if (isPro) compileCustomRules(options, broken);
+    return broken;
   }
 
   /**
@@ -1955,6 +2433,41 @@
       });
     }
 
+    function recordHits(hits) {
+      var pieces = [];
+      var done = 0;
+      hits.forEach(function (hit) {
+        pieces.push(text.slice(done, hit.start), recordMatch(hit.category, text.slice(hit.start, hit.end)));
+        done = hit.end;
+      });
+      text = pieces.join('') + text.slice(done);
+    }
+
+    var proActive = this.isPro(options.licenseKey);
+    var names = cleanNames(options.namesToMask);
+    var namesInForce = proActive ? names : names.slice(0, FREE_NAMES_TO_MASK);
+    var requestedCustomRules =
+      ((Array.isArray(options.customPatterns) ? options.customPatterns.length : 0) +
+        (Array.isArray(options.companyDomains) ? options.companyDomains.length : 0));
+
+    function result() {
+      return {
+        sanitizedText: text,
+        changed: text !== String(inputText),
+        totalRedactions: totalRedactions,
+        countsByCategory: Object.assign({}, countsByCategory),
+        placeholdersUsed: Object.keys(placeholdersSet),
+        proActive: proActive,
+        proGatedCustomRules: (proActive ? 0 : requestedCustomRules) + names.length - namesInForce.length
+      };
+    }
+
+    // Terminal colours hide a secret from every rule below: find the secrets without them (#200)
+    if (text.search(COLOUR_CODE_RE) !== -1) {
+      recordHits(secretsWithout(text, COLOUR_CODE_RE, '', 8000001, options, this));
+      return result();
+    }
+
     // 0. The output of a command that prints one password and nothing else (#181)
     var bareLine = bareSecretLine(options.command);
     if (bareLine) {
@@ -1969,6 +2482,9 @@
       'PRIVATE_KEY_BLOCK',
       /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/g
     );
+    if (text.indexOf('PRIVATE KEY') !== -1) {
+      recordHits(cutKeys(text).map(function (hit) { return { category: 'PRIVATE_KEY_BLOCK', start: hit.start, end: hit.end }; }));
+    }
     // 1'. PuTTY .ppk keys (#157): from `Private-Lines: N` through the base64 body and its Private-MAC, so the public
     // half stays readable and a preview shows only the `Private-Lines` label
     if (text.indexOf('PuTTY-User-Key-File-') !== -1) {
@@ -2022,6 +2538,8 @@
       }
     );
 
+    if (!options.continued) recordHits(continuedSecrets(text));
+
     // 7a. HTTP Basic credentials (`Authorization: Basic <base64 of user:password>`) and `curl -u user:password` (#20)
     text = text.replace(/\b(Basic[ \t]+)([A-Za-z0-9+/]{4,}={0,2})(?![A-Za-z0-9+/=])/g, function (full, prefix, b64) {
       if (!isBasicCredential(b64)) return full;
@@ -2036,13 +2554,12 @@
         return prefix + recordMatch('HTTP_AUTH', b64);
       }
     );
-    text = text.replace(
-      /(\bcurl\b(?:(?!\bcurl\b)[^\r\n]|\\\r?\n)*?[ \t](?:-u|--user)(?:[ \t]+|=)['"]?[^\s:'"]+:['"]?)([^\s'"]+)/g,
-      function (full, prefix, password) {
+    CURL_USER_RES.forEach(function (re) {
+      text = text.replace(re, function (full, prefix, password) {
         if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('HTTP_AUTH', password);
-      }
-    );
+      });
+    });
     // Any other Authorization scheme (token, bearer, SSWS, Bot, GenieKey, key=…): the scheme stays readable (#49)
     text = text.replace(AUTH_HEADER_RE, function (full, prefix, credential) {
       if (!/\d/.test(credential) || credential.indexOf('//') !== -1 || CODE_MEMBER_RE.test(credential)) return full;
@@ -2103,7 +2620,7 @@
     text = text.replace(
       /(:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/:@"'<>`]*:)([^\s\/@"'<>`]+)(?=@)/gi,
       function (full, prefix, password) {
-        if (isVariableReference(password)) return full;
+        if (isVariableReference(password) || hasExistingPlaceholder(password)) return full;
         return prefix + recordMatch('URL_PASSWORD', password);
       }
     );
@@ -2193,16 +2710,8 @@
       return hasExistingPlaceholder(secretVal) ? full : prefix + recordMatch('ENV_SECRET', secretVal);
     });
     // 11a‴. A name and its value in two fields (#171) or in a table's header and row (#181)
-    var paired = secretsNamedElsewhere(text, options.unprefixed);
-    if (paired.length) {
-      var pieces = [];
-      var done = 0;
-      paired.forEach(function (hit) {
-        pieces.push(text.slice(done, hit.start), recordMatch('ENV_SECRET', text.slice(hit.start, hit.end)));
-        done = hit.end;
-      });
-      text = pieces.join('') + text.slice(done);
-    }
+    var paired = secretsNamedElsewhere(text, options);
+    if (paired.length) recordHits(paired);
 
     var camel = CAMEL_KEY_RE.test(text);
     var keyedRules = KEYED_SECRET_RES.concat(FALLBACK_SECRET_RES);
@@ -2344,8 +2853,8 @@
       });
     });
 
-    text = text.replace(CHINESE_PASSWORD_RE, function (full, prefix, quote, run, offset, whole) {
-      var value = chinesePassword(prefix, quote, run, whole.substr(offset + full.length, 8));
+    text = text.replace(LOCAL_LABEL_RE, function (full, prefix, name, quote, run, offset, whole) {
+      var value = localSecret(prefix, name, quote, run, whole.substr(offset + full.length, 8));
       if (!value) return full;
       return prefix + quote + recordMatch('ENV_SECRET', value) + run.slice(value.length);
     });
@@ -2372,52 +2881,46 @@
     // 9. Names to mask, then Pro Custom Regex & Company Domain Rules (gated by verified Pro license). They run after
     // every secret step: a name or rule match inside a secret value would otherwise make steps 11-12 skip the value
     // as already masked and send the rest of it in clear (#137).
-    var proActive = this.isPro(options.licenseKey);
-    var requestedCustomRules =
-      ((Array.isArray(options.customPatterns) ? options.customPatterns.length : 0) +
-        (Array.isArray(options.companyDomains) ? options.companyDomains.length : 0));
-    var proGatedCustomRules = 0;
-    var names = cleanNames(options.namesToMask);
-    var namesInForce = proActive ? names : names.slice(0, FREE_NAMES_TO_MASK);
-
     compileNameRules(namesInForce).forEach(function (regex) {
       text = replaceOutsidePlaceholders(text, regex, function (full, lead, name) {
         return lead + recordMatch('NAME', name);
       });
     });
 
-    if (requestedCustomRules > 0) {
-      if (proActive) {
-        var customCompiled = compileCustomRules(options);
-        for (var c = 0; c < customCompiled.length; c++) {
-          var rule = customCompiled[c];
-          text = text.replace(rule.regex, function (matchStr) {
-            if (!matchStr || matchStr.length === 0 || hasExistingPlaceholder(matchStr)) {
-              return matchStr;
-            }
-            return recordMatch(rule.category, matchStr);
-          });
-        }
-      } else {
-        proGatedCustomRules = requestedCustomRules;
+    if (requestedCustomRules > 0 && proActive) {
+      var customCompiled = compileCustomRules(options);
+      for (var c = 0; c < customCompiled.length; c++) {
+        var rule = customCompiled[c];
+        text = text.replace(rule.regex, function (matchStr) {
+          if (!matchStr || matchStr.length === 0 || hasExistingPlaceholder(matchStr)) {
+            return matchStr;
+          }
+          return recordMatch(rule.category, matchStr);
+        });
       }
     }
-    proGatedCustomRules += names.length - namesInForce.length;
 
-    return {
-      sanitizedText: text,
-      changed: text !== String(inputText),
-      totalRedactions: totalRedactions,
-      countsByCategory: Object.assign({}, countsByCategory),
-      placeholdersUsed: Object.keys(placeholdersSet),
-      proActive: proActive,
-      proGatedCustomRules: proGatedCustomRules
-    };
+    return result();
   };
+
+  /** The value written the way its placeholder was; one copied out of XML or a URL is escaped already and stays as it is. */
+  function encodeLike(token, value) {
+    if (token.charAt(0) === '&') {
+      if (/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/i.test(value) && !/[<>"']|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(value)) return value;
+      return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    if (token.charAt(0) === '%') {
+      if (/^(?:[\w.~-]|%[\da-f]{2})*$/i.test(value)) return value;
+      // a lone surrogate has no URL form and would throw
+      return value.replace(/[\ud800-\udbff][\udc00-\udfff]|[^\w.~\ud800-\udfff-]/g, function (c) { return encodeURIComponent(c); });
+    }
+    return token.charAt(1) === 'u' ? JSON.stringify(value).slice(1, -1) : value;
+  }
 
   /**
    * Restores PasteShield placeholders (<OPENAI_KEY_1>, <DB_URI_1>, etc.) back to
-   * their exact original values stored in this SessionVault.
+   * their exact original values stored in this SessionVault. An escaped placeholder
+   * (`&lt;OPENAI_KEY_1&gt;`, `%3COPENAI_KEY_1%3E`) gets its value escaped the same way.
    */
   SessionVault.prototype.restore = function (textWithPlaceholders) {
     var input = String(textWithPlaceholders == null ? '' : textWithPlaceholders);
@@ -2433,15 +2936,16 @@
     var restoredCount = 0;
     var unresolved = [];
 
-    var output = input.replace(/<[A-Z][A-Z0-9_]{1,40}_[1-9]\d*>/g, function (token) {
+    var output = input.replace(new RegExp(RESTORABLE_SOURCE, 'g'), function (written) {
+      var token = '<' + /[A-Z][A-Z0-9_\\]+\d/.exec(written.replace(/^(?:%|\\u00)3C/, ''))[0].replace(/\\/g, '') + '>';
       if (Object.prototype.hasOwnProperty.call(self.tokenToSecret, token)) {
         restoredCount += 1;
-        return self.tokenToSecret[token];
+        return encodeLike(written, self.tokenToSecret[token]);
       }
       if (unresolved.indexOf(token) === -1) {
         unresolved.push(token);
       }
-      return token;
+      return written;
     });
 
     return {
@@ -2467,6 +2971,7 @@
     }
 
     var fileList = Array.isArray(files) ? files : [];
+    var notRead = Array.isArray(options.notRead) ? options.notRead : [];
     var totalRedactions = 0;
     var aggregateCategories = Object.create(null);
     var sections = [];
@@ -2501,11 +3006,12 @@
       '',
       '## Redaction Summary',
       '- **Files Bundled:** ' + fileList.length,
-      '- **Total Secrets Redacted Locally:** ' + totalRedactions,
+      '- **Total Secrets Redacted Locally:** ' + totalRedactions
+    ].concat(notRead.length ? ['- **Left Out:** ' + describeNotRead(notRead)] : []).concat([
       '',
       '| File | Redactions | Placeholders |',
       '| :--- | :---: | :--- |'
-    ].concat(summaryRows).concat(['', '---', '']).join('\n');
+    ]).concat(summaryRows).concat(['', '---', '']).join('\n');
 
     return {
       allowed: true,
@@ -2526,16 +3032,16 @@
    */
   SessionVault.prototype.findKeyBlocks = function (lines) {
     var blocks = { starts: {}, covered: {}, paired: {} };
-    var text = lines.join('\n');
+    var text = lines.join('\n').replace(COLOUR_CODE_RE, '');
     // values named on another line (#171)
     var line = 0;
     var lineStart = 0;
-    secretsNamedElsewhere(text).forEach(function (hit) {
+    secretsNamedElsewhere(text, {}).concat(continuedSecrets(text)).sort(function (a, b) { return a.start - b.start; }).forEach(function (hit) {
       for (var eol = text.indexOf('\n', lineStart); eol !== -1 && eol < hit.start; eol = text.indexOf('\n', lineStart)) {
         line++;
         lineStart = eol + 1;
       }
-      (blocks.paired[line] = blocks.paired[line] || []).push(text.slice(hit.start, hit.end));
+      (blocks.paired[line] = blocks.paired[line] || []).push(text.slice(hit.start, hit.end).split(/\r?\n/)[0]);
     });
     if (!/PRIVATE KEY|PuTTY-User-Key-File-/.test(text)) return blocks;
     var probe = new SessionVault();
@@ -2586,6 +3092,7 @@
 
     var items = Array.isArray(targets) ? targets : [];
     var notRead = Array.isArray(options.notRead) ? options.notRead : [];
+    var broken = rulesNotApplied(options, true);
     var findings = [];
     // Use an isolated scratch vault so line-by-line scanning still assigns clean deterministic tokens
     // while also syncing into this session vault if desired.
@@ -2640,7 +3147,13 @@
     ];
     if (notRead.length) reportLines.splice(-1, 0, '- **Not Read:** ' + describeNotRead(notRead));
 
-    if (findings.length === 0 && notRead.length) {
+    if (broken.length) reportLines.splice(-1, 0, '- **Rules Not Applied:** ' + describeNotRead(broken));
+
+    if (findings.length === 0 && broken.length) {
+      reportLines.push('## Status: INCOMPLETE ⚠️');
+      reportLines.push('');
+      reportLines.push('No secrets were detected, but not every rule was applied. Correct the rules named above, then scan again.');
+    } else if (findings.length === 0 && notRead.length) {
       reportLines.push('## Status: INCOMPLETE ⚠️');
       reportLines.push('');
       reportLines.push('No secrets were detected in what was read, but part of the scope was not read. Scan those files by name, or one folder at a time.');
@@ -2672,6 +3185,7 @@
       findingsCount: findings.length,
       findings: findings,
       notRead: notRead,
+      rulesNotApplied: broken,
       markdown: reportLines.join('\n') + '\n'
     };
   };
@@ -2730,13 +3244,13 @@
     var obj = rawPolicy;
     if (typeof rawPolicy === 'string') {
       try {
-        obj = JSON.parse(rawPolicy);
+        obj = JSON.parse(rawPolicy.replace(/^\uFEFF/, '')); // Windows editors start the file with a byte order mark
       } catch (_e) {
-        return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
+        return { valid: false, problems: ['not valid JSON'], companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
       }
     }
     if (!obj || typeof obj !== 'object') {
-      return { valid: false, companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
+      return { valid: false, problems: ['not a JSON object'], companyDomains: [], customPatterns: [], redactEmails: undefined, redactInternalIps: undefined, entropy: undefined };
     }
     var domains = Array.isArray(obj.companyDomains)
       ? obj.companyDomains.map(function (d) { return String(d || '').trim(); }).filter(Boolean)
@@ -2744,6 +3258,9 @@
     var patterns = Array.isArray(obj.customPatterns) ? obj.customPatterns.slice() : [];
     return {
       valid: true,
+      problems: ['companyDomains', 'customPatterns'].filter(function (key) {
+        return obj[key] != null && !Array.isArray(obj[key]);
+      }).map(function (key) { return key + ' is not a list'; }),
       teamName: obj.teamName ? String(obj.teamName) : '',
       redactEmails: typeof obj.redactEmails === 'boolean' ? obj.redactEmails : undefined,
       redactInternalIps: typeof obj.redactInternalIps === 'boolean' ? obj.redactInternalIps : undefined,
@@ -2871,10 +3388,12 @@
     ALLOWED_PREFIXES: ALLOWED_PREFIXES,
     CATEGORY_SEVERITY: CATEGORY_SEVERITY,
     FREE_NAMES_TO_MASK: FREE_NAMES_TO_MASK,
+    RESTORABLE_SOURCE: RESTORABLE_SOURCE,
     normalizeLicenseKey: normalizeLicenseKey,
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
     describeNotRead: describeNotRead,
+    rulesNotApplied: rulesNotApplied,
     parsePolicyConfig: parsePolicyConfig,
     parseUnifiedDiff: parseUnifiedDiff,
     diffToScanTargets: diffToScanTargets,

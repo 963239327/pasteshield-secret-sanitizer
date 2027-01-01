@@ -186,7 +186,7 @@ test.describe('sanitize_snippet and restore_snippet', function () {
     await session(async function (io) {
       io.call(1, 'sanitize_snippet', { text: 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\nowner ' + F.EMAIL + ' at 10.1.2.3' });
       io.call(2, 'sanitize_snippet', { text: 'cc ops@example.net at 10.9.9.9 ' + ENTROPY_LINE, redactEmails: false, redactInternalIps: false, entropyDetection: false });
-      io.call(3, 'restore_snippet', { text: 'key=<OPENAI_KEY_1> to <EMAIL_1>, unknown <EMAIL_7>', outputPath: 'out/restored.env' });
+      io.call(3, 'restore_snippet', { text: 'key=<OPENAI_KEY_1> to &lt;EMAIL_1&gt;, unknown %3CEMAIL_7%3E', outputPath: 'out/restored.env' });
       io.send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'sanitize_snippet' } });
       io.call(5, 'restore_snippet', { outputPath: 'out/empty.txt' });
       var replies = await io.replies(5);
@@ -206,7 +206,7 @@ test.describe('sanitize_snippet and restore_snippet', function () {
         unresolvedPlaceholders: ['<EMAIL_7>'],
         note: 'The restored text was written locally and is not included in this result, so the secrets stay out of the model context.'
       });
-      assert.equal(fs.readFileSync(path.join(SCRATCH, 'out', 'restored.env'), 'utf8'), 'key=' + F.OPENAI_KEY + ' to ' + F.EMAIL + ', unknown <EMAIL_7>');
+      assert.equal(fs.readFileSync(path.join(SCRATCH, 'out', 'restored.env'), 'utf8'), 'key=' + F.OPENAI_KEY + ' to ' + F.EMAIL + ', unknown %3CEMAIL_7%3E');
       assert.ok(!io.raw().slice(io.raw().indexOf('"id":3')).includes(F.OPENAI_KEY), 'the restore reply never carries the secret (#6)');
       assert.equal(toolPayload(replies[3]).sanitizedText, '');
       assert.equal(fs.readFileSync(path.join(SCRATCH, 'out', 'empty.txt'), 'utf8'), '');
@@ -484,6 +484,12 @@ test.describe('audit_workspace_secrets', function () {
         ]);
         assert.equal(replies[1].proActive, true, 'the session license carries over to later audits');
         assert.deepEqual(replies[1].findings.map(function (f) { return f.category; }), ['OPENAI_KEY']);
+        assert.equal('rulesNotApplied' in replies[0], false);
+        io.call(3, 'audit_workspace_secrets', { targetPath: path.join(dir, 'app'), customPatterns: ['T::('] });
+        io.call(4, 'sanitize_snippet', { text: 'x', customPatterns: ['T::('] });
+        (await io.replies(4)).slice(2).map(toolPayload).forEach(function (reply) {
+          assert.deepEqual(reply.rulesNotApplied, ['T: Unterminated group'], 'a broken rule is named (#207)');
+        });
       });
     });
   });
