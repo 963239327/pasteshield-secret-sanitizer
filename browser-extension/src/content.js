@@ -65,12 +65,16 @@
     return file.size > FILE_LIMIT && (knownText(file) || UNKNOWN_TYPE_RE.test(file.type));
   }
 
+  /** The bytes of `blob`, copied: in Firefox the buffer belongs to the page, and `subarray` on it is refused (#220). */
+  function readBytes(blob) {
+    return blob.arrayBuffer().then(function (buffer) { return Uint8Array.from(new Uint8Array(buffer)); });
+  }
+
   /** Whether a large file is text: by name or type, else by its first 64 KB (`nohup.out`, `app.log.1`). Unreadable counts as text. */
-  function readsAsText(file) {
+  function readsAsText(core, file) {
     if (knownText(file)) return Promise.resolve(true);
-    return file.slice(0, HEAD_BYTES).arrayBuffer().then(function (head) {
-      var bytes = new Uint8Array(head);
-      if (bytes.indexOf(0) !== -1) return false;
+    return readBytes(file.slice(0, HEAD_BYTES)).then(function (bytes) {
+      if (bytes.indexOf(0) !== -1) return core.decodeText(bytes) !== null; // UTF-16 (#220)
       try {
         // stream: the cut may fall inside a character
         new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
@@ -559,8 +563,10 @@
     /** A masked copy of a text file that holds secrets, else null (binary, too large, unreadable or clean). */
     function maskFile(file) {
       if (!textLike(file)) return Promise.resolve(null);
-      return file.text().then(function (text) {
-        if (text.indexOf('\u0000') !== -1) return null;
+      return readBytes(file).then(function (bytes) {
+        var decoded = core.decodeText(bytes);
+        if (!decoded) return null;
+        var text = decoded.text.replace(/\0/g, ' ');
         // a file of unknown type that is not valid UTF-8 is binary: a masked copy would corrupt it
         if (!knownText(file) && text.indexOf('\uFFFD') !== -1) return null;
         var result = vault.sanitize(text, Settings.toSanitizerOptions(settings));
@@ -602,7 +608,7 @@
     /** Files that hold a text file too large to check wait for "Attach unchecked", which runs `attach` (#148); false when none does. */
     function holdTooLarge(files, target, attach) {
       var large = files.filter(tooLarge);
-      return Promise.all(large.map(readsAsText)).then(function (text) {
+      return Promise.all(large.map(function (file) { return readsAsText(core, file); })).then(function (text) {
         var held = large.filter(function (_file, i) { return text[i]; });
         return held.length > 0 && maskFiles(files).then(function (masked) {
           var out = masked ? masked.files : files;

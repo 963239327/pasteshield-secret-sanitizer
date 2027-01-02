@@ -166,7 +166,9 @@ test.describe('Claude Code events', function () {
         'my notes.md': 'token ' + GITHUB,
         'src/app.js': 'const k = "' + GITHUB + '";\n',
         'big.log': 'x'.repeat(256 * 1024 + 1) + OPENAI,
-        'blob.bin': Buffer.concat([Buffer.from([0]), Buffer.from(OPENAI)])
+        'blob.bin': h.BINARY_HEAD + OPENAI,
+        'utf16.txt': Buffer.from('\ufeffkey ' + OPENAI + '\n', 'utf16le'),
+        'odd.env': h.BINARY_HEAD
       });
       h.writeTree(home, { 'cfg.env': 'OPENAI_API_KEY=' + OPENAI });
       return h.withEnv({ HOME: home, USERPROFILE: home }, function () {
@@ -178,6 +180,7 @@ test.describe('Claude Code events', function () {
         assert.deepEqual(out.hookSpecificOutput, { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true });
         assert.match(out.reason, /^PasteShield stopped this prompt: Claude Code would send these @ files/);
         assert.match(out.reason, /\n- \.env: 1 secret \(OPENAI_KEY\)\n/);
+        assert.match(ask('see @utf16.txt and @odd.env').reason, /\n- utf16\.txt: 1 secret \(OPENAI_KEY\)\n- odd\.env: not readable as text\n/, '#220');
         assert.match(out.reason, /CLAUDE_CODE_DISABLE_FILE_MENTIONS=1/);
         assert.equal(out.reason.indexOf(OPENAI), -1);
 
@@ -381,7 +384,9 @@ test.describe('Gemini CLI events (#81)', function () {
         'deploy/config.yml': 'openai_key: ' + OPENAI + '\n',
         'clean.txt': 'nothing secret here',
         'my notes.md': 'token ' + GITHUB,
-        'blob.bin': Buffer.concat([Buffer.from([0]), Buffer.from(OPENAI)]),
+        'blob.bin': h.BINARY_HEAD + OPENAI,
+        'utf16.txt': Buffer.from('\ufeffkey ' + OPENAI + '\n', 'utf16le'),
+        'odd.env': h.BINARY_HEAD,
         'node_modules/pkg/k.txt': OPENAI,
         'many/.keep': ''
       });
@@ -395,6 +400,7 @@ test.describe('Gemini CLI events (#81)', function () {
       assert.equal(out.decision, 'deny');
       assert.match(out.reason, /^PasteShield stopped this prompt: Gemini CLI would send these @ files/);
       assert.deepEqual(lines(out), ['- deploy/config.yml: 1 secret (OPENAI_KEY)']);
+      assert.deepEqual(lines(ask('see @utf16.txt and @odd.env')), ['- utf16.txt: 1 secret (OPENAI_KEY)', '- odd.env: not readable as text'], '#220');
       assert.match(out.reason, /PasteShield masks what its read_file tool returns\.$/);
       assert.equal(out.reason.indexOf(OPENAI), -1);
 

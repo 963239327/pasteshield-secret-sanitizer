@@ -161,6 +161,30 @@ function readStdinSync() {
 }
 
 function loadVaultFromFile(vault, vaultPath) {
+/** The file or stdin a command works on, as text, and `write`, which prints text in the input's own encoding (#220). */
+function readInput(file) {
+  var bytes;
+  try {
+    bytes = Buffer.from(fs.readFileSync(file || 0));
+  } catch (e) {
+    if (file) throw e;
+    bytes = Buffer.alloc(0);
+  }
+  var decoded = PasteShieldCore.decodeText(bytes);
+  if (!decoded) throw new Error((file || 'the input') + ' is not text PasteShield can read, so nothing was written.');
+  return {
+    text: decoded.text,
+    write: function (text) {
+      if (decoded.encoding === 'utf-8') {
+        process.stdout.write((decoded.mark ? '\ufeff' : '') + text);
+        return;
+      }
+      var out = Buffer.from((decoded.mark ? '\ufeff' : '') + text, 'utf16le');
+      process.stdout.write(decoded.encoding === 'utf-16be' ? out.swap16() : out);
+    }
+  };
+}
+
   if (!vaultPath || !fs.existsSync(vaultPath)) {
     return;
   }
@@ -194,11 +218,11 @@ var SCAN_MAX_FILES = 2000;
 // Node's default of 1 MB made the pre-commit guard pass a larger staged diff unread
 var DIFF_MAX_BYTES = 256 * 1024 * 1024;
 
-function startsBinary(file) {
+function startsAsText(file, notRead) {
   var fd = fs.openSync(file, 'r');
   try {
     var head = Buffer.alloc(8192);
-    return head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).indexOf(0) !== -1;
+    return PasteShieldCore.readText(head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)), file, notRead) !== null;
   } finally {
     fs.closeSync(fd);
   }
@@ -213,7 +237,7 @@ function collectFilesRecursive(targetPath, walk, inFolder) {
   try {
     stat = fs.statSync(targetPath);
     tooBig = inFolder && stat.isFile() && stat.size > SCAN_FILE_BYTES;
-    if (tooBig && startsBinary(targetPath)) return;
+    if (tooBig && !startsAsText(targetPath, walk.notRead)) return;
     if (stat.isDirectory()) {
       if (inFolder && SKIP_DIRS[path.basename(targetPath)]) return;
       var real = fs.realpathSync(targetPath);
@@ -436,7 +460,7 @@ function preCommitHookScript() {
 }
 
 async function runPreCommit(opts) {
-  var staged = '';
+  var staged;
   try {
     staged = childProcess.execSync('git --no-pager diff --cached', { encoding: 'utf8', maxBuffer: DIFF_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
@@ -446,7 +470,7 @@ async function runPreCommit(opts) {
     }
     return 0;
   }
-  if (!staged || !staged.trim()) return 0;
+  if (staged.empty) return 0;
   opts.gitDiff = true;
   opts._stagedOverride = staged;
   var rc = await runScan(opts);
@@ -455,6 +479,10 @@ async function runPreCommit(opts) {
 
 async function prepareVault(opts) {
   var vault = PasteShieldCore.createVault();
+  if (rc !== 2 && staged.notRead.length) {
+    process.stderr.write('[PasteShield] Commit stopped: part of it could not be checked. Check it yourself, then use `git commit --no-verify`.\n');
+    return 1;
+  }
   if (opts && opts.licenseKey && String(opts.licenseKey).trim()) {
     var check = await vault.verifyGumroadLicense(opts.licenseKey);
     if (!check.valid && !opts.quiet) {
@@ -472,14 +500,12 @@ function warnRulesNotApplied(opts, vault) {
 }
 
 async function runSanitize(opts) {
-  var inputText = opts.positionals.length > 0
-    ? fs.readFileSync(opts.positionals[0], 'utf8')
-    : readStdinSync();
+  var input = readInput(opts.positionals[0]);
 
   var vault = await prepareVault(opts);
   loadVaultFromFile(vault, opts.vaultPath);
 
-  var res = vault.sanitize(inputText, {
+  var res = vault.sanitize(input.text.replace(/\0/g, ' '), {
     redactEmails: opts.redactEmails,
     redactInternalIps: opts.redactInternalIps,
     entropyDetection: opts.entropyDetection,
@@ -496,7 +522,7 @@ async function runSanitize(opts) {
   if (opts.json) {
     process.stdout.write(JSON.stringify(res, null, 2) + '\n');
   } else {
-    process.stdout.write(res.sanitizedText);
+    input.write(res.sanitizedText);
   }
   warnRulesNotApplied(opts, vault);
 
@@ -525,15 +551,13 @@ function runRestore(opts) {
     process.stderr.write('[PasteShield] Error: Vault file not found: ' + opts.vaultPath + '\n');
     return 1;
   }
-  var inputText = opts.positionals.length > 0
-    ? fs.readFileSync(opts.positionals[0], 'utf8')
-    : readStdinSync();
+  var input = readInput(opts.positionals[0]);
 
   var vault = PasteShieldCore.createVault();
   loadVaultFromFile(vault, opts.vaultPath);
 
-  var res = vault.restore(inputText);
-  process.stdout.write(res.restoredText);
+  var res = vault.restore(input.text);
+  input.write(res.restoredText);
 
   if (!opts.quiet) {
     process.stderr.write(
@@ -563,10 +587,8 @@ async function runScan(opts) {
       var fp = walk.files[f];
       if (path.basename(fp).indexOf('.pasteshield-vault') === 0) continue;
       try {
-        var content = fs.readFileSync(fp, 'utf8');
-        if (content.indexOf('\u0000') === -1) {
-          targets.push({ path: fp, content: content });
-        }
+        var content = PasteShieldCore.readText(fs.readFileSync(fp), fp, walk.notRead);
+        if (content !== null) targets.push({ path: fp, content: content });
       } catch (_e) {
         walk.notRead.push(fp + ': cannot be read');
       }
@@ -690,7 +712,7 @@ async function runPack(opts) {
   var files = opts.positionals.map(function (fp) {
     return {
       path: fp,
-      content: fs.readFileSync(fp, 'utf8')
+      content: readInput(fp).text.replace(/\0/g, ' ')
     };
   });
 

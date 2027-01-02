@@ -424,7 +424,7 @@ test.describe('audit_workspace_secrets', function () {
       'app/deploy.yaml': 'ingress: https://billing.corp.example/settle\nticket: FINOPS-4096\n',
       'node_modules/pkg/index.js': 'const k = "' + F.GITHUB_PAT + '";',
       '.git/config': 'url = ' + F.DB_URI,
-      'logo.png': 'PNG\u0000' + F.AWS_ACCESS_KEY
+      'logo.png': h.BINARY_HEAD + F.AWS_ACCESS_KEY
     });
     fs.writeFileSync(path.join(dir, 'big.log'), 'x'.repeat(2 * 1024 * 1024) + F.AWS_ACCESS_KEY);
     return dir;
@@ -449,6 +449,20 @@ test.describe('audit_workspace_secrets', function () {
       assert.equal('proUpgradeNote' in audit, false, 'tool output carries no upgrade prompt (#86)');
       assert.doesNotMatch(reply.result.content[0].text, /gumroad|craftleaf-studio|upgrade/i);
       assert.ok(!reply.result.content[0].text.includes(F.OPENAI_KEY), 'raw secrets never leave the server');
+    });
+  });
+
+  test('audits UTF-16 files and lists text files it cannot read (#220)', async function () {
+    var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'audit-utf16-')), {
+      'le.txt': Buffer.from('\ufeffkey ' + F.OPENAI_KEY, 'utf16le'), 'odd.env': h.BINARY_HEAD, 'logo.png': h.BINARY_HEAD
+    });
+    await session(async function (io) {
+      io.call(1, 'audit_workspace_secrets', { targetPath: dir });
+      io.call(2, 'audit_workspace_secrets', { targetPath: path.join(dir, 'odd.env') });
+      var replies = await io.replies(2);
+      assert.deepEqual(toolPayload(replies[0]).findings.map(function (f) { return f.file; }), ['le.txt']);
+      assert.deepEqual(toolPayload(replies[0]).notRead, ['odd.env: not readable as text']);
+      assert.deepEqual(toolPayload(replies[1]).notRead, ['odd.env: not readable as text']);
     });
   });
 

@@ -198,10 +198,10 @@ try {
     await run(`document.querySelector('pasteshield-notice').shadowRoot.querySelector('button.primary').click();`);
     got = await attached(2);
     assert.ok(got[0].text.includes(SECRET), `${host}: Attach original gives the file picked`);
-    await run(`const data = new DataTransfer(); data.items.add(new File([arguments[0]], 'app.env', { type: 'text/plain' }));
-      document.querySelector('#dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
+    await run(`const data = new DataTransfer(); data.items.add(new File([new Uint8Array(arguments[0])], 'app.env', { type: 'text/plain' }));
+      document.querySelector('#dropzone').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, [...Buffer.from('\ufeff' + ENV, 'utf16le')]);
     got = await attached(3);
-    assert.ok(got[0].name === 'app.env' && got[0].text.match(/<OPENAI_KEY_\d{6}>/) && !got[0].text.includes(SECRET), `${host}: a dropped file is masked`);
+    assert.ok(got[0].name === 'app.env' && got[0].text.match(/<OPENAI_KEY_\d{6}>/) && !got[0].text.includes(SECRET), `${host}: a dropped UTF-16 file is masked (#220)`);
     await run(`const data = new DataTransfer(); data.setData('text/plain', arguments[0]);
       document.querySelector('[data-editor]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));`, ENV);
     const droppedText = await run('return window.droppedText;');

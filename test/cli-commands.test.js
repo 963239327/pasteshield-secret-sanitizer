@@ -711,6 +711,7 @@ test.describe('sanitize', function () {
     assert.equal(first.stdout, 'OPENAI_API_KEY=<OPENAI_KEY_1>\nOWNER=<EMAIL_1>\n');
     assert.equal(first.stderr, '[PasteShield] Redacted 2 secret(s) across 2 detector(s) -> vault saved to ' + vaultFile + '\n');
 
+    await assert.rejects(h.withStdin(h.BINARY_HEAD, function () { return cli.runSanitize(args(['sanitize'])); }), /^Error: the input is not text PasteShield can read/);
     var second = await h.withStdin('owner ' + F.EMAIL + ', backup ops@example.net', function () {
       return h.captureOutput(function () { return cli.runSanitize(args(['sanitize', '--vault', vaultFile, '-q'])); });
     });
@@ -801,7 +802,7 @@ test.describe('scan', function () {
       'config/app.env': 'OPENAI_API_KEY=' + F.OPENAI_KEY + '\n\nname=app\n',
       'docs/readme.md': 'contact ' + F.EMAIL,
       '.pasteshield-vault.json': JSON.stringify({ tokenToSecret: { '<EMAIL_1>': F.EMAIL } }),
-      'image.bin': 'PNG\u0000' + F.EMAIL
+      'image.bin': h.BINARY_HEAD + F.EMAIL
     });
     var res = await h.captureOutput(function () { return cli.runScan(args(['scan', dir])); });
     assert.equal(res.result, 2);

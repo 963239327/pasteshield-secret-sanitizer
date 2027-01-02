@@ -5,6 +5,7 @@
 
 var test = require('node:test');
 var assert = require('node:assert/strict');
+var childProcess = require('node:child_process');
 var fs = require('node:fs');
 var path = require('node:path');
 

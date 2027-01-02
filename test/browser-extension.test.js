@@ -1642,7 +1642,7 @@ test('content: dropped text files reach the page masked; images, large and binar
   assert.equal(got[0][1], bigShot, 'a large image: untouched');
   got.length = 0;
   var clean = new t.win.File(['hello'], 'notes', { type: 'text/plain' });
-  var binary = new t.win.File(['\u0000' + F.OPENAI_KEY], 'blob.txt', { type: '' });
+  var binary = new t.win.File([h.BINARY_HEAD + F.OPENAI_KEY], 'blob.txt', { type: '' });
   drop(t.win, zone, transfer(t.win, [clean, binary]));
   await wait(20);
   assert.equal(got.length, 1);
@@ -1694,7 +1694,7 @@ test('content: a file input hands the page masked copies; "Attach original" give
 
   // an unreadable file and an input without files
   var fired = [];
-  var odd = { tagName: 'INPUT', type: 'file', files: [{ name: 'gone.txt', size: 1, type: '', text: function () { return Promise.reject(new Error('gone')); } }],
+  var odd = { tagName: 'INPUT', type: 'file', files: [{ name: 'gone.txt', size: 1, type: '', arrayBuffer: function () { return Promise.reject(new Error('gone')); } }],
     dispatchEvent: function (ev) { fired.push(ev.type); } };
   assert.equal(await t.cs.onFileInput({ type: 'change', target: odd, stopImmediatePropagation: function () {} }), false);
   assert.deepEqual(fired, ['input', 'change']);
@@ -1716,9 +1716,10 @@ test('content: secret files with no text type or extension are read and masked; 
   var aws = new t.win.File(['[default]\naws_access_key_id = ' + F.AWS_ACCESS_KEY + '\n'], 'credentials', { type: '' });
   var rsa = new t.win.File([F.PEM + '\n'], 'id_rsa', { type: 'application/octet-stream' });
   var npmrc = new t.win.File(['//registry.npmjs.org/:_authToken=' + F.NPM_TOKEN + '\n'], '.npmrc', { type: 'application/x-unknown' });
-  var nul = new t.win.File(['\u0000' + F.OPENAI_KEY], 'core', { type: '' });
-  var latin = new t.win.File([new Uint8Array([0xff, 0xfe, 0x41]), F.OPENAI_KEY], 'blob', { type: '' });
-  up.files = transfer(t.win, [aws, rsa, npmrc, nul, latin]).files;
+  var nul = new t.win.File([h.BINARY_HEAD + F.OPENAI_KEY], 'core', { type: '' });
+  var latin = new t.win.File([new Uint8Array([0xe9, 0x41]), F.OPENAI_KEY], 'blob', { type: '' });
+  var wide = new t.win.File([new Uint8Array(Buffer.from('\ufeffkey ' + F.OPENAI_KEY, 'utf16le'))], 'out.txt', { type: 'text/plain' });
+  up.files = transfer(t.win, [aws, rsa, npmrc, nul, latin, wide]).files;
   up.dispatchEvent(new t.win.Event('change', { bubbles: true }));
   await wait(20);
   assert.equal(got.length, 1);
@@ -1727,7 +1728,8 @@ test('content: secret files with no text type or extension are read and masked; 
   assert.equal(now.slice(0, 3).join('').indexOf('TESTONLY'), -1, 'credentials, id_rsa and .npmrc are masked');
   assert.deepEqual([got[0][3], got[0][4]], [nul, latin], 'binary files of unknown type go as they are');
   await wait(60);
-  assert.match(t.cs.notice.status.textContent, /in credentials, id_rsa, \.npmrc\./);
+  assert.match(t.cs.notice.status.textContent, /in credentials, id_rsa, \.npmrc, out\.txt\./);
+  assert.equal(now[5], 'key <OPENAI_KEY_1>', 'UTF-16 (#220)');
   await done(t);
 });
 
@@ -1987,7 +1989,7 @@ test('content: a large file of unknown type is judged by its first 64 KB: text i
     make(['a' + '密'.repeat(30000)], 'catalina.out')];
   var gone = make(['x'], 'gone.out');
   gone.slice = function () { return { arrayBuffer: function () { return Promise.reject(new Error('gone')); } }; };
-  var nul = make(['\u0000'], 'core.1');
+  var nul = make([h.BINARY_HEAD.repeat(4000)], 'core.1');
   var latin = make([new Uint8Array([0xff, 0xfe, 0x41])], 'blob', 'application/octet-stream');
   for (var way of ways) {
     for (var file of held.concat(gone)) {

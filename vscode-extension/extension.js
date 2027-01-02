@@ -118,11 +118,11 @@ async function readTextFiles(uris, limit, toPath, notRead) {
     try {
       var data = await vscode.workspace.fs.readFile(uris[i]);
       if (data.byteLength > limit.bytes) {
-        if (data.indexOf(0) === -1) notRead.push(shown + ': over ' + limit.label);
+        if (PasteShieldCore.readText(data.subarray(0, 8192), shown, notRead) !== null) notRead.push(shown + ': over ' + limit.label);
         continue;
       }
-      var text = Buffer.from(data).toString('utf8');
-      if (!isLikelyBinary(text)) files.push({ path: shown, content: text });
+      var text = PasteShieldCore.readText(data, shown, notRead);
+      if (text !== null) files.push({ path: shown, content: text });
     } catch (_e) {
       notRead.push(shown + ': cannot be read');
     }

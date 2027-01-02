@@ -311,8 +311,8 @@ async function handleToolCall(params) {
     var findings = [];
     for (var i = 0; i < files.length; i++) {
       var content = '';
-      try { content = fs.readFileSync(files[i], 'utf8'); } catch (_e) { walk.skipped++; continue; }
-      if (content.indexOf('\u0000') !== -1) continue;
+      try { content = PasteShieldCore.readText(fs.readFileSync(files[i]), path.relative(walk.top, files[i]) || path.basename(files[i]), walk.notRead); } catch (_e) { walk.skipped++; continue; }
+      if (content === null) continue;
       auditVault.clear();
       var scan = auditVault.sanitize(content, scanOpts);
       if (scan.totalRedactions > 0) {

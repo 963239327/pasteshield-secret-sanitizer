@@ -193,7 +193,11 @@ function runCli(args, opts) {
   return runNode([CLI_PATH].concat(args), opts);
 }
 
+/** The start of a PNG file, as a string: what the readers take for binary. */
+var BINARY_HEAD = '\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0001\u0002\b\u0006\u0000\u0000';
+
 module.exports = {
+  BINARY_HEAD: BINARY_HEAD,
   ROOT: ROOT,
   CORE_PATH: CORE_PATH,
   CLI_PATH: CLI_PATH,

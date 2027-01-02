@@ -3150,6 +3150,47 @@
     return { totalRedactions: result.totalRedactions + tokens.length - result.placeholdersUsed.length, placeholdersUsed: tokens };
   };
 
+  // Bytes to text (#220). UTF-16 is known by its byte order mark, or by a NUL in every other byte of plain ASCII text.
+  // A byte order mark is left out of `text`: it would hide the name on the first line.
+  var CONTROL_RE = /[\x01-\x07\x0e-\x1a\x1c-\x1f\ufffd]/g;
+  var CONTROL_OR_NUL_RE = /[\x00-\x07\x0e-\x1a\x1c-\x1f\ufffd]/g;
+  var TEXT_NAME_RE = new RegExp('(?:^|[\\\\/])(?:\\.?env(?:\\.[\\w.-]+)?|\\.(?:npmrc|netrc|pgpass|git-credentials|htpasswd|bashrc|zshrc|profile)|Dockerfile|Makefile)$|' +
+    '\\.(?:env|log|txt|json[5cl]?|ya?ml|toml|ini|cfg|cnf|conf|config|properties|xml|plist|csv|tsv|sql|md|html?|sh|bash|zsh|fish|ps1|psm1|bat|cmd|' +
+    'pem|key|crt|tf|tfvars|tfstate|hcl|gradle|kts?|java|scala|groovy|cs|vb|bas|fs|go|rs|py|rb|php|pl|lua|swift|m|c|cc|cpp|h|hpp|dart|r|jsx?|mjs|cjs|tsx?|vue|svelte|reg|rdp|inf|har|http)$', 'i');
+
+  function utf16NulSide(bytes) {
+    var nuls = [0, 0];
+    var size = Math.min(bytes.length, 8192);
+    for (var i = 0; i < size; i++) if (bytes[i] === 0) nuls[i % 2]++;
+    return nuls[1] * 10 > size && nuls[0] * 20 < nuls[1] ? 'utf-16le' : nuls[0] * 10 > size && nuls[1] * 20 < nuls[0] ? 'utf-16be' : '';
+  }
+
+  /** The text in `bytes` as `{ text, encoding, mark }`, or null when they are not text. */
+  function decodeText(bytes) {
+    var mark = bytes[0] === 0xff && bytes[1] === 0xfe ? 2 : bytes[0] === 0xfe && bytes[1] === 0xff ? 2 : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+    var hasNul = bytes.indexOf(0) !== -1;
+    var encoding = mark === 2 ? (bytes[0] === 0xff ? 'utf-16le' : 'utf-16be') : (!mark && hasNul && utf16NulSide(bytes)) || 'utf-8';
+    var text = new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes.subarray(mark));
+    var wide = encoding !== 'utf-8';
+    if (wide || hasNul) {
+      var odd = text.match(wide ? CONTROL_OR_NUL_RE : CONTROL_RE);
+      if (odd && odd.length * 100 > text.length) return null;
+      if (!wide && (text.split('\0').length - 1) * 5 > text.length) return null; // padding, not text
+    }
+    return { text: text, encoding: encoding, mark: mark > 0 };
+  }
+
+  /**
+   * The text of a file to scan, or null for a binary one; if its name says it holds text, `notRead` gets it. A stray NUL
+   * (as between the lines of /proc/self/environ) reads as a space: no rule expects one.
+   */
+  function readText(bytes, name, notRead) {
+    var decoded = decodeText(bytes);
+    if (decoded) return decoded.text.replace(/\0/g, ' ');
+    if (TEXT_NAME_RE.test(name)) notRead.push(name + ': not readable as text');
+    return null;
+  }
+
   /** What a scan left out, for people to read: `3 (a.log: over 5 MB, …)` (#190). */
   function describeNotRead(notRead) {
     return notRead.length + ' (' + notRead.slice(0, 5).join(', ') + (notRead.length > 5 ? ', +' + (notRead.length - 5) + ' more' : '') + ')';
@@ -3477,6 +3518,8 @@
     verifyLicenseKey: verifyLicenseKey,
     maskSecretPreview: maskSecretPreview,
     describeNotRead: describeNotRead,
+    decodeText: decodeText,
+    readText: readText,
     rulesNotApplied: rulesNotApplied,
     rulesNeedingPro: rulesNeedingPro,
     parsePolicyConfig: parsePolicyConfig,

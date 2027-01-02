@@ -263,9 +263,10 @@ function mentionedSecrets(event, opts) {
     var file = mentionedFile(cwd, m[2] || m[3]);
     if (!file || seen[file.path] || file.size > MENTION_MAX_BYTES) continue;
     seen[file.path] = true;
-    var text = readOrSkip(function () { return fs.readFileSync(file.path); });
-    if (!text || text.indexOf(0) !== -1) continue;
-    var scan = maskOnce(text.toString('utf8'), opts);
+    var bytes = readOrSkip(function () { return fs.readFileSync(file.path); });
+    var text = bytes && PasteShieldCore.readText(bytes, file.name, found);
+    if (!text) continue;
+    var scan = maskOnce(text, opts);
     if (scan.count) found.push(file.name + ': ' + describe(scan.count, scan.categories));
   }
   return found;
@@ -468,15 +469,16 @@ function geminiMentionedSecrets(event, opts) {
       if (seen[file]) continue;
       seen[file] = true;
       // Size first: Gemini never sends these, and Node cannot read a file of 2 GiB or more at all (#142).
-      var text = readOrSkip(function () { return fs.statSync(file).size > GEMINI_FILE_MAX_BYTES ? null : fs.readFileSync(file); });
-      if (!text) continue;
-      bytes += text.length;
+      var content = readOrSkip(function () { return fs.statSync(file).size > GEMINI_FILE_MAX_BYTES ? null : fs.readFileSync(file); });
+      if (!content) continue;
+      bytes += content.length;
       if (bytes > GEMINI_MENTION_MAX_BYTES) {
         found.push(ref.name + ': more than 20 MB in all, not checked');
         return found;
       }
-      if (text.indexOf(0) !== -1) continue;
-      var scan = maskOnce(text.toString('utf8'), opts);
+      var text = PasteShieldCore.readText(content, path.relative(cwd, file), found);
+      if (!text) continue;
+      var scan = maskOnce(text, opts);
       if (scan.count) found.push(path.relative(cwd, file) + ': ' + describe(scan.count, scan.categories));
     }
   }
