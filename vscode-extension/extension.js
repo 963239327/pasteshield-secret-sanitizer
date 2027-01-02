@@ -10,6 +10,7 @@ var PasteShieldCore = require('./sanitizer-core');
 var McpConfig = require('./mcp-config');
 var AgentHooks = require('./agent-hooks');
 var EditorRecommendation = require('./editor-recommendation');
+var GitDiff = require('./git-diff');
 
 var GLOBAL_LICENSE_KEY = 'pasteshield.proLicenseKey';
 var GLOBAL_PROTECTED_COUNT_KEY = 'pasteshield.totalProtectedCount';
@@ -176,31 +177,25 @@ async function promptProUpgrade(featureTitle, utmContent) {
   }
 }
 
-function execGitDiff(cwd) {
-  return new Promise(function (resolve) {
-    cp.exec(
-      'git --no-pager diff HEAD',
-      { cwd: cwd, maxBuffer: 256 * 1024 * 1024 },
-      function (err, stdout) {
-        if (!err && typeof stdout === 'string') {
-          resolve(stdout);
-          return;
-        }
-        cp.exec(
-          'git --no-pager diff',
-          { cwd: cwd, maxBuffer: 256 * 1024 * 1024 },
-          function (_err2, stdout2) {
-            resolve(typeof stdout2 === 'string' ? stdout2 : '');
-          }
-        );
-      }
-    );
-  });
-}
-
-function isLikelyBinary(text) {
-  var sample = text.slice(0, 2048);
-  return sample.indexOf('\u0000') !== -1;
+/** Staged and unstaged changes; without a first commit there is no HEAD, so only the unstaged ones. */
+async function readUncommittedDiff(cwd) {
+  function git(command) {
+    return new Promise(function (resolve, reject) {
+      cp.exec(command, { cwd: cwd, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer' }, function (err, stdout) {
+        if (err) reject(err);
+        else resolve(stdout);
+      });
+    });
+  }
+  try {
+    return await GitDiff.readGitDiff(git, 'HEAD', 'git diff');
+  } catch (_e) {
+    try {
+      return await GitDiff.readGitDiff(git, '', 'git diff');
+    } catch (_e2) {
+      return { targets: [], notRead: ['git diff: cannot be read'] };
+    }
+  }
 }
 
 /** The start of the footer under each @pasteshield reply; earlier replies are cut there before they are re-sent. */
@@ -1092,8 +1087,13 @@ function activate(context) {
     var rootFs = wsFolder.uri.fsPath;
 
     if (scanChoice.id === 'gitDiff') {
-      var diffText = await execGitDiff(rootFs);
-      targets = PasteShieldCore.diffToScanTargets(diffText, 'git diff');
+      var diff = await readUncommittedDiff(rootFs);
+      targets = diff.targets;
+      notRead = diff.notRead;
+      if (targets.length === 0 && notRead.length) {
+        vscode.window.showWarningMessage('PasteShield: The git diff was not checked.' + leftOut('Not read', notRead));
+        return;
+      }
       if (targets.length === 0) {
         vscode.window.showInformationMessage('PasteShield: No uncommitted added lines found in git diff.');
         return;

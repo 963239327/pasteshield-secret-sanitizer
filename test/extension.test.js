@@ -10,6 +10,7 @@ var h = require('./helpers/harness');
 var F = require('./helpers/fixtures');
 var gumroad = require('./helpers/fake-gumroad');
 var fv = require('./helpers/fake-vscode');
+var GitDiff = require('../bin/git-diff');
 
 // An empty home folder, so the agents and MCP configs on the machine running the tests never show up (#133, #134).
 process.env.HOME = process.env.USERPROFILE = h.scratchDir('home');
@@ -1045,7 +1046,7 @@ test('context pack from the Explorer: bundles readable text files and skips the 
   var root = folder('pack-root', {
     'src/app.js': 'const key = "' + F.OPENAI_KEY + '";\n',
     'src/big.txt': 'x'.repeat(256 * 1024 + 1),
-    'src/blob.bin': 'ab\u0000cd'
+    'src/blob.bin': h.BINARY_HEAD
   });
   var outside = folder('pack-outside', { 'notes.md': 'contact ' + F.EMAIL });
   var files = [
@@ -1120,7 +1121,7 @@ test('context pack from the menu: open documents or picked workspace files', asy
   var root = folder('pack-menu', {
     'a.env': 'TOKEN=' + F.GITHUB_PAT + '\n',
     'big.txt': 'y'.repeat(256 * 1024 + 1),
-    'blob.bin': '\u0000'
+    'blob.bin': h.BINARY_HEAD
   });
   function docOf(scheme, fsPath, text, extra) {
     return Object.assign({
@@ -1175,8 +1176,8 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
   var root = folder('scan', {
     '.env': 'DB_PASSWORD=' + 'TestOnlyPass!9' + '\n',
     'big.txt': 'z'.repeat(1024 * 1024 + 1),
-    'big.bin': 'z'.repeat(1024 * 1024) + '\u0000',
-    'blob.bin': '\u0000'
+    'big.bin': h.BINARY_HEAD.repeat(50000),
+    'blob.bin': h.BINARY_HEAD
   });
   var maxSeen = [];
   var app = await start({
@@ -1199,6 +1200,12 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
   assert.match(app.vscode.shown.info.pop(), /Scanned 1 target\(s\), found 1 potential.*Not read: 5 \(everything after the first 7 files \(pasteshield\.auditMaxFiles\), big\.txt: over 1 MB, gone\.txt: cannot be read, n6: cannot be read, n7: cannot be read\)\./);
   assert.match(app.vscode.shown.documents[0].content, /\*\*Not Read:\*\* 5 \(/);
 
+  h.writeTree(root, { '.env': Buffer.from('\ufeffDB_PASSWORD=' + 'TestOnlyPass!9' + '\n', 'utf16le'), 'n6': 'x' });
+  app.vscode.answers.pick.push(function (items) { return items[1]; });
+  await app.vscode.run('pasteshield.scanSecretLeaks');
+  assert.match(app.vscode.shown.info.pop(), /Scanned 2 target\(s\), found 1 potential/, 'a UTF-16 file is read (#220)');
+  app.vscode.shown.documents.pop();
+
   var diff = [
     'diff --git a/.env b/.env',
     '--- a/.env',
@@ -1216,13 +1223,13 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
   var calls = [];
   await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
     calls.push(cmd);
-    if (cmd === 'git --no-pager diff HEAD') cb(new Error('no HEAD yet'), '');
+    if (cmd === GitDiff.diffCommand('HEAD')) cb(new Error('no HEAD yet'), '');
     else cb(null, diff);
   }, async function () {
     app.vscode.answers.pick.push(function (items) { return items[0]; });
     await app.vscode.run('pasteshield.scanSecretLeaks');
   });
-  assert.deepEqual(calls, ['git --no-pager diff HEAD', 'git --no-pager diff']);
+  assert.deepEqual(calls, [GitDiff.diffCommand('HEAD'), GitDiff.diffCommand('')]);
   var report = app.vscode.shown.documents.pop().content;
   assert.match(report, /`\.env:8`/);
   assert.match(report, /`git diff:1`/);
@@ -1230,7 +1237,7 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
   assert.match(app.vscode.shown.info.pop(), /Scanned 2 target\(s\), found 2 potential/);
 
   await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
-    if (cmd === 'git --no-pager diff HEAD') cb(null, 'diff --git a/x b/x\n-only removed\n');
+    if (cmd === GitDiff.diffCommand('HEAD')) cb(null, 'diff --git a/x b/x\n-only removed\n');
     else throw new Error('not reached');
   }, async function () {
     app.vscode.answers.pick.push(function (items) { return items[0]; });
@@ -1239,12 +1246,12 @@ test('secret leak scan: needs Pro and a folder; scans the git diff or the worksp
   assert.match(app.vscode.shown.info.pop(), /No uncommitted added lines/);
 
   await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
-    cb(new Error('not a git repository'), cmd === 'git --no-pager diff HEAD' ? '' : undefined);
+    cb(new Error('not a git repository'), cmd === GitDiff.diffCommand('HEAD') ? '' : undefined);
   }, async function () {
     app.vscode.answers.pick.push(function (items) { return items[0]; });
     await app.vscode.run('pasteshield.scanSecretLeaks');
   });
-  assert.match(app.vscode.shown.info.pop(), /No uncommitted added lines/);
+  assert.match(app.vscode.shown.warning.pop(), /The git diff was not checked\. Not read: 1 \(git diff: cannot be read\)\./);
 
   await h.withReplaced(cp, 'exec', function (cmd, opts, cb) {
     cb(null, '   ');

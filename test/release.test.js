@@ -17,7 +17,7 @@ var load = function () { return import('../scripts/release.mjs'); };
 /** A copy of every file the release script reads or writes. */
 function copyRepo(name) {
   var dir = path.join(SCRATCH, name);
-  ['package.json', 'package-lock.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js', 'bin/editor-recommendation.js',
+  ['package.json', 'package-lock.json', 'sanitizer-core.js', 'LICENSE', 'README.md', 'server.json', 'bin/pasteshield-cli.js', 'bin/pasteshield-mcp.js', 'bin/editor-recommendation.js', 'bin/git-diff.js',
     'mcpb/manifest.json', 'browser-extension/manifest.json', '.claude-plugin/plugin.json', 'gemini-extension.json', 'plugin.json', '.cursor-plugin/plugin.json',
     'vscode-extension/package.json', 'vscode-extension/CHANGELOG.md'].forEach(function (f) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -153,11 +153,12 @@ test('build writes the bundle, server.json and release notes, and packages the e
     var staged = path.join(opts.cwd, 'editor-recommendation.js');
     assert.equal(fs.readFileSync(staged, 'utf8'), fs.readFileSync(path.join(dir, 'bin', 'editor-recommendation.js'), 'utf8'));
     assert.equal(typeof require(staged).recommend, 'function');
+    assert.equal(typeof require(path.join(opts.cwd, 'git-diff.js')).readGitDiff, 'function');
     return { status: 0 };
   });
   assert.equal(out, path.join(res.dist, r.vsixName(version)));
   assert.deepEqual(seen.args.slice(0, 4), ['-y', r.VSCE, 'package', '--no-dependencies']);
-  assert.deepEqual(seen.files, r.VSIX_FILES.concat('sanitizer-core.js', 'editor-recommendation.js').sort());
+  assert.deepEqual(seen.files, r.VSIX_FILES.concat('sanitizer-core.js', 'editor-recommendation.js', 'git-diff.js').sort());
   assert.throws(function () { r.buildVsix(dir, version, res.dist, function () { return { status: 1 }; }); }, /vsce package failed/);
 });
 
@@ -200,7 +201,7 @@ test('the npm package ships only the CLI, the agent hooks, the OpenCode plugin, 
   var pack = JSON.parse(res.stdout)[0];
   assert.equal(pack.name, 'pasteshield');
   assert.deepEqual(pack.files.map(function (f) { return f.path; }).sort(),
-    ['LICENSE', 'README.md', 'bin/editor-recommendation.js', 'bin/pasteshield-cli.js', 'bin/pasteshield-hook.js', 'bin/pasteshield-mcp.js', 'bin/pasteshield-opencode.js', 'package.json', 'sanitizer-core.js']);
+    ['LICENSE', 'README.md', 'bin/editor-recommendation.js', 'bin/git-diff.js', 'bin/pasteshield-cli.js', 'bin/pasteshield-hook.js', 'bin/pasteshield-mcp.js', 'bin/pasteshield-opencode.js', 'package.json', 'sanitizer-core.js']);
 });
 
 test('the README one-click MCP install links run the same command as its JSON block (#42)', function () {

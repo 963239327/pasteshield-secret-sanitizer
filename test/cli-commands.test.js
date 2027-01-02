@@ -14,6 +14,7 @@ var F = require('./helpers/fixtures');
 var gumroadFake = require('./helpers/fake-gumroad');
 var Core = require('../sanitizer-core');
 var cli = require('../bin/pasteshield-cli');
+var GitDiff = require('../bin/git-diff');
 
 var KEYS = gumroadFake.KEYS;
 var SCRATCH = h.scratchDir('cli');
@@ -557,14 +558,19 @@ test.describe('editor recommendation (#146)', function () {
 });
 
 test.describe('pre-commit', function () {
-  test('passes outside a git checkout and when nothing is staged', async function () {
+  test('stops when git cannot give the staged diff, passes when nothing is staged (#219)', async function () {
     var commands = [];
     var notARepo = function (cmd) {
       commands.push(cmd);
       throw new Error('fatal: not a git repository');
     };
-    assert.equal(await withGit(notARepo, function () { return cli.runPreCommit(args(['pre-commit'])); }), 0);
-    assert.deepEqual(commands, ['git --no-pager diff --cached']);
+    var out = await h.captureOutput(function () { return withGit(notARepo, function () { return cli.runPreCommit(args(['pre-commit'])); }); });
+    assert.equal(out.result, 1);
+    assert.equal(out.stderr, '[PasteShield] Commit stopped: the staged diff could not be read (fatal: not a git repository).\n');
+    assert.deepEqual(commands, [GitDiff.diffCommand('--cached')]);
+    var fatal = function () { throw Object.assign(new Error('Command failed'), { stderr: Buffer.from('fatal: bad config line 1\nmore\n') }); };
+    out = await h.captureOutput(function () { return withGit(fatal, function () { return cli.runPreCommit(args(['pre-commit'])); }); });
+    assert.match(out.stderr, /\(fatal: bad config line 1\)\.\n$/);
     for (var staged of ['', '  \n']) {
       assert.equal(await withGit(function () { return staged; }, function () { return cli.runPreCommit(args(['pre-commit'])); }), 0);
     }
@@ -901,7 +907,7 @@ test.describe('scan', function () {
     }, function () {
       return h.captureOutput(function () { return cli.runScan(args(['scan', '--git-diff', '--json'])); });
     });
-    assert.deepEqual(commands, ['git --no-pager diff HEAD']);
+    assert.deepEqual(commands, [GitDiff.diffCommand('HEAD')]);
     assert.deepEqual(JSON.parse(res.stdout).findings.map(function (f) { return [f.path, f.line, f.category]; }), [['owners.txt', 1, 'EMAIL']]);
   });
 

@@ -12,6 +12,7 @@ var path = require('path');
 var childProcess = require('child_process');
 var PasteShieldCore = require('../sanitizer-core');
 var EditorRecommendation = require('./editor-recommendation');
+var GitDiff = require('./git-diff');
 
 var PLAYGROUND_URL = 'https://963239327.github.io/craftleaf-studio/extensions/pasteshield/';
 var PRO_URL = 'https://stardustdemo.gumroad.com/l/pasteshield-pro?utm_source=cli&utm_medium=terminal&utm_campaign=pasteshield_cli';
@@ -160,7 +161,6 @@ function readStdinSync() {
   }
 }
 
-function loadVaultFromFile(vault, vaultPath) {
 /** The file or stdin a command works on, as text, and `write`, which prints text in the input's own encoding (#220). */
 function readInput(file) {
   var bytes;
@@ -185,6 +185,7 @@ function readInput(file) {
   };
 }
 
+function loadVaultFromFile(vault, vaultPath) {
   if (!vaultPath || !fs.existsSync(vaultPath)) {
     return;
   }
@@ -459,30 +460,34 @@ function preCommitHookScript() {
     'exec ' + pinnedCliCommand() + ' pre-commit\n';
 }
 
+function runGit(command) {
+  return childProcess.execSync(command, { maxBuffer: DIFF_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/** The gate: a commit it could not check, in whole or in part, does not go through (#219). */
 async function runPreCommit(opts) {
   var staged;
   try {
-    staged = childProcess.execSync('git --no-pager diff --cached', { encoding: 'utf8', maxBuffer: DIFF_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'] });
+    staged = await GitDiff.readGitDiff(runGit, '--cached', 'git-diff-staged');
   } catch (e) {
-    if (e.code === 'ENOBUFS') {
-      process.stderr.write('[PasteShield] Commit stopped: the staged diff is over 256 MB and was not scanned. Commit it in smaller parts.\n');
-      return 1;
-    }
-    return 0;
+    process.stderr.write('[PasteShield] Commit stopped: ' + (e.code === 'ENOBUFS'
+      ? 'the staged diff is over 256 MB and was not scanned. Commit it in smaller parts.'
+      : 'the staged diff could not be read (' + String(e.stderr || e.message).trim().split('\n')[0] + ').') + '\n');
+    return 1;
   }
   if (staged.empty) return 0;
   opts.gitDiff = true;
-  opts._stagedOverride = staged;
+  opts._staged = staged;
   var rc = await runScan(opts);
+  if (rc !== 2 && staged.notRead.length) {
+    process.stderr.write('[PasteShield] Commit stopped: part of it could not be checked. Check it yourself, then use `git commit --no-verify`.\n');
+    return 1;
+  }
   return rc !== 0 ? 1 : 0;
 }
 
 async function prepareVault(opts) {
   var vault = PasteShieldCore.createVault();
-  if (rc !== 2 && staged.notRead.length) {
-    process.stderr.write('[PasteShield] Commit stopped: part of it could not be checked. Check it yourself, then use `git commit --no-verify`.\n');
-    return 1;
-  }
   if (opts && opts.licenseKey && String(opts.licenseKey).trim()) {
     var check = await vault.verifyGumroadLicense(opts.licenseKey);
     if (!check.valid && !opts.quiet) {
@@ -574,10 +579,9 @@ async function runScan(opts) {
   var targets = [];
   var walk = { files: [], notRead: [], seen: {}, maxFiles: SCAN_MAX_FILES };
   if (opts.gitDiff) {
-    var diffOut = typeof opts._stagedOverride === 'string'
-      ? opts._stagedOverride
-      : childProcess.execSync('git --no-pager diff HEAD', { encoding: 'utf8', maxBuffer: DIFF_MAX_BYTES, stdio: ['ignore', 'pipe', 'pipe'] });
-    targets = PasteShieldCore.diffToScanTargets(diffOut, opts._stagedOverride ? 'git-diff-staged' : 'git-diff-HEAD');
+    var diff = opts._staged || await GitDiff.readGitDiff(runGit, 'HEAD', 'git-diff-HEAD');
+    targets = diff.targets;
+    walk.notRead = diff.notRead;
   } else {
     var roots = opts.positionals.length > 0 ? opts.positionals : ['.'];
     for (var r = 0; r < roots.length; r++) {

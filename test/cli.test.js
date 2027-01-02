@@ -187,10 +187,49 @@ test('scan reports PGP and PuTTY private keys and exits 2 (#157)', function () {
   assert.doesNotMatch(res.stdout, /privKEY|pgpKEY/);
 });
 
-test('pre-commit outside a git checkout passes; pack without a license exits 1', function () {
+test('UTF-16 files (Windows PowerShell `>`) are masked, restored and scanned in their own encoding (#220)', function () {
+  var text = 'NAME=app\r\nDB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\r\n';
+  var le = Buffer.from('\ufeff' + text, 'utf16le');
+  var cases = {
+    'le.env': le, 'be.env': Buffer.from(le).swap16(), 'bare.env': le.subarray(2), 'bare-be.env': Buffer.from(le).swap16().subarray(2),
+    'mark.env': Buffer.from('\ufeffDB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\n')
+  };
+  Object.keys(cases).forEach(function (name) {
+    var file = path.join(SCRATCH, name);
+    var vault = path.join(SCRATCH, name + '.vault.json');
+    fs.writeFileSync(file, cases[name]);
+    var scan = h.runCli(['scan', file]);
+    assert.equal(scan.status, 2, name);
+    assert.match(scan.stdout, name === 'mark.env' ? /:1 {2}ENV_SECRET/ : /:2 {2}ENV_SECRET/);
+    var masked = childProcess.spawnSync(process.execPath, [h.CLI_PATH, 'sanitize', file, '--vault', vault, '--quiet']).stdout;
+    var encoded = Buffer.from((/^bare/.test(name) ? '' : '\ufeff') + (name === 'mark.env' ? '' : 'NAME=app\r\n') + 'DB_PASSWORD=<ENV_SECRET_1>' + (name === 'mark.env' ? '\n' : '\r\n'),
+      name === 'mark.env' ? 'utf8' : 'utf16le');
+    assert.deepEqual(masked, /be\.env$/.test(name) ? encoded.swap16() : encoded, name);
+    fs.writeFileSync(file, masked);
+    assert.deepEqual(childProcess.spawnSync(process.execPath, [h.CLI_PATH, 'restore', file, '--vault', vault, '--quiet']).stdout, cases[name], name);
+  });
+});
+
+test('what cannot be read as text is never called clean or "Redacted 0" (#220)', function () {
+  var dir = h.writeTree(path.join(SCRATCH, 'not-text'), { 'a.txt': 'x\n', 'logo.png': h.BINARY_HEAD, 'app.env': h.BINARY_HEAD });
+  var scan = h.runCli(['scan', dir]);
+  assert.match(scan.stdout, /Status: INCOMPLETE/);
+  assert.match(scan.stdout, /Not read: 1 \(.*app\.env: not readable as text\)/);
+  ['sanitize', 'restore'].forEach(function (command) {
+    fs.writeFileSync(path.join(SCRATCH, 'empty.vault.json'), '{}');
+    var res = h.runCli([command, path.join(dir, 'app.env'), '--vault', path.join(SCRATCH, 'empty.vault.json')]);
+    assert.equal(res.status, 1, command);
+    assert.equal(res.stdout, '');
+    assert.match(res.stderr, /app\.env is not text PasteShield can read/);
+  });
+  fs.writeFileSync(path.join(dir, 'environ'), 'HOME=/root\0DB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\0SHELL=/bin/sh\0');
+  assert.match(h.runCli(['scan', path.join(dir, 'environ')]).stdout, /environ:1 {2}ENV_SECRET/);
+});
+
+test('pre-commit stops when git fails (#219); pack without a license exits 1', function () {
   var preCommit = h.runCli(['pre-commit'], { cwd: SCRATCH, env: { GIT_DIR: path.join(SCRATCH, 'not-a-git-dir') } });
-  assert.equal(preCommit.status, 0);
-  assert.equal(preCommit.stdout, '');
+  assert.equal(preCommit.status, 1);
+  assert.match(preCommit.stderr, /^\[PasteShield\] Commit stopped: the staged diff could not be read \(/);
   var pack = h.runCli(['pack', 'README.md']);
   assert.equal(pack.status, 1);
   assert.ok(pack.stderr.includes('requires a valid Gumroad PasteShield Pro or CraftLeaf All-Access license key'));
