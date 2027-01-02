@@ -8,9 +8,10 @@
 // field needs an accessible name that is not its placeholder (#29). The browser extension section must give a Chrome,
 // an Edge and a Firefox visitor exactly one primary button, theirs and first; store links must keep the visitor's
 // utm_campaign, and every link in the section must answer 200 (#98). The hero's first primary button is the visitor's
-// browser store on desktop Chrome and Edge, and the VS Code Marketplace on Firefox and phones (#116). After Restore
+// browser store on desktop Chrome, Edge and Firefox (#65), and the VS Code Marketplace on phones (#116); everything
+// in the hero stays at least 16 px from both screen edges (#223). After Restore
 // the playground ends in a row whose Marketplace button sits fully on screen at every size and language, also
-// without JS; its browser button goes to the visitor's store on desktop Chrome and Edge and is gone elsewhere (#152).
+// without JS; its browser button goes to the visitor's store on desktop Chrome, Edge and Firefox and is gone elsewhere (#152).
 // In both languages the install steps start with `ext install <our id>` and search by that id, as a same-named
 // extension ranks above ours for "PasteShield" (#167), and the copy has no package size or detector count (#168).
 // It promises no absolute safety, and the sample it opens with is made up, comes out masked and restores (#177).
@@ -33,7 +34,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 
 // Mobile emulation widens innerWidth to the content, so overflow is measured against the width we set.
 function measure(vw) {
-  const out = { scrollWidth: document.documentElement.scrollWidth, lang: document.documentElement.lang, controls: [], overflow: [], placeholders: [] };
+  const out = { scrollWidth: document.documentElement.scrollWidth, lang: document.documentElement.lang, controls: [], overflow: [], heroEdge: [], placeholders: [] };
   const vh = window.innerHeight;
   for (const el of document.querySelectorAll('.navbar a, .navbar button')) {
     const r = el.getBoundingClientRect();
@@ -75,6 +76,11 @@ function measure(vw) {
     if (el.parentElement && el.parentElement.getBoundingClientRect().right > vw + 0.5) continue;
     out.overflow.push(`<${el.tagName.toLowerCase()}> "${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}" ends at ${Math.round(r.right)} px`);
   }
+  for (const el of document.querySelectorAll('header.hero *')) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || (r.left >= 16 && r.right <= vw - 16)) continue;
+    out.heroEdge.push(`<${el.tagName.toLowerCase()}> "${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}" spans ${Math.round(r.left)}–${Math.round(r.right)} of ${vw} px`);
+  }
   for (const el of document.querySelectorAll('input[placeholder], textarea[placeholder]')) out.placeholders.push(el.placeholder);
   return out;
 }
@@ -85,11 +91,14 @@ const USER_AGENTS = {
   firefox: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0'
 };
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const FIREFOX_PHONE_UA = 'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0';
+const BROWSER_NAMES = { chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox' };
 const HERO_FIRST = {
   chrome: 'https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde',
   edge: 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc',
-  firefox: 'https://marketplace.visualstudio.com/items',
-  phone: 'https://marketplace.visualstudio.com/items'
+  firefox: 'https://addons.mozilla.org/en-US/firefox/addon/pasteshield/',
+  phone: 'https://marketplace.visualstudio.com/items',
+  'Firefox phone': 'https://marketplace.visualstudio.com/items'
 };
 const heroFirst = () => {
   const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -216,6 +225,7 @@ try {
       if (m.scrollWidth > width) failures.push(`${where}: page scrolls sideways (${m.scrollWidth} > ${width})`);
       for (const c of m.controls) failures.push(`${where}: ${c}`);
       for (const o of m.overflow) failures.push(`${where}: runs off the screen: ${o}`);
+      for (const h of m.heroEdge) failures.push(`${where}: hero closer than 16 px to a screen edge: ${h}`);
       if (!m.lang.startsWith(lang)) failures.push(`${where}: <html lang="${m.lang}">`);
       for (const line of (await page.locator('body').ariaSnapshot()).split('\n')) {
         const box = /^\s*- textbox(?: "((?:[^"\\]|\\.)*)")?/.exec(line);
@@ -238,7 +248,7 @@ try {
     tagged.searchParams.set('utm_source', 'producthunt');
     tagged.searchParams.set('utm_campaign', PH);
     await page.goto(tagged.href, { waitUntil: 'load' });
-    checkHero(name, await page.evaluate(heroFirst), { chrome: 'Chrome', edge: 'Edge' }[name]);
+    checkHero(name, await page.evaluate(heroFirst), BROWSER_NAMES[name]);
     const s = await page.evaluate(() => {
       const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
       const buttons = [...document.querySelectorAll('#browserExtCta a[data-browser]')];
@@ -254,9 +264,8 @@ try {
     }
     const end = await page.evaluate(playgroundEnd, MARKETPLACE);
     checkPlaygroundEnd(`${name} UA`, end, { afterRestore: false });
-    const wantBrowser = { chrome: HERO_FIRST.chrome, edge: HERO_FIRST.edge }[name];
-    if (wantBrowser ? !(end && end.browser && end.browser.href.startsWith(wantBrowser) && end.browser.text.includes(name === 'edge' ? 'Edge' : 'Chrome')) : end && end.browser) {
-      failures.push(`${name}: playground browser button is ${end && end.browser ? end.browser.href : 'missing'}, expected ${wantBrowser || 'none'}`);
+    if (!(end && end.browser && end.browser.href.startsWith(HERO_FIRST[name]) && end.browser.text.includes(BROWSER_NAMES[name]))) {
+      failures.push(`${name}: playground browser button is ${end && end.browser ? end.browser.href : 'missing'}, expected ${HERO_FIRST[name]}`);
     }
     if (end) end.links.forEach((l) => links.add(l.href.replace(/[?&]utm_.*$/, '')));
     for (const href of s.stores) if (new URL(href).searchParams.get('utm_campaign') !== PH) failures.push(`${name}: store link drops utm_campaign: ${href}`);
@@ -264,14 +273,14 @@ try {
     s.links.forEach((href) => links.add(href));
     await context.close();
   }
-  {
-    const context = await browser.newContext({ userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  for (const [name, ua] of [['phone', PHONE_UA], ['Firefox phone', FIREFOX_PHONE_UA]]) {
+    const context = await browser.newContext({ userAgent: ua, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await context.route(/umami|google-analytics|googletagmanager|gameanalytics|\/api\/send/, (route) => route.abort());
     const page = await context.newPage();
     await page.goto(url + (url.includes('?') ? '&' : '?') + 'utm_source=producthunt&utm_campaign=pasteshield-ph', { waitUntil: 'load' });
-    checkHero('phone', await page.evaluate(heroFirst));
+    checkHero(name, await page.evaluate(heroFirst));
     const end = await page.evaluate(playgroundEnd, MARKETPLACE);
-    if (end && end.browser) failures.push(`phone: playground shows a desktop browser store button (${end.browser.href})`);
+    if (end && end.browser) failures.push(`${name}: playground shows a desktop browser store button (${end.browser.href})`);
     await context.close();
   }
   {

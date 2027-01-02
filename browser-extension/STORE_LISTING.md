@@ -7,7 +7,7 @@ The text each store shows, character for character (#65). Name and summary come 
 ## Firefox Add-ons (AMO)
 
 - Listing: https://addons.mozilla.org/en-US/firefox/addon/pasteshield/ (slug `pasteshield`, gecko id `pasteshield@craftleaf-studio`)
-- Created by API v5 on 2026-12-14 with 1.2.13: status `nominated`, file `unreviewed`. Not live until the public API says `public`.
+- Created by API v5 on 2026-12-14 with 1.2.13: **live** with 1.2.31 by 2027-01-02 (anonymous API v5 says `public`). Desktop Firefox 140 or newer.
 - Categories: Privacy & Security, Web Development. Licence: MIT. Requires payment: no (Pro is optional).
 - Homepage: https://963239327.github.io/craftleaf-studio/extensions/pasteshield/?ref=amo
 - Support: https://github.com/963239327/pasteshield-secret-sanitizer/issues

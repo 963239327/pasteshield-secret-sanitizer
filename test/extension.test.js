@@ -636,6 +636,7 @@ test('rating ask (#121): Rate from masking opens the store; the setting off or a
 var BROWSER_KEY = 'pasteshield.browserOffer';
 var CHROME = 'https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde';
 var EDGE = 'https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc';
+var FIREFOX = 'https://addons.mozilla.org/en-US/firefox/addon/pasteshield/';
 var XSELL = '?utm_source=pasteshield&utm_medium=vscode&utm_campaign=browser-xsell&utm_content=';
 
 function browserOffers(app) {
@@ -710,11 +711,14 @@ test('get the browser extension (#88): the walkthrough and the palette open the 
   app.vscode.answers.pick.push(function (items) { return items[0]; }, undefined);
   await app.vscode.run('pasteshield.getBrowserExtension', 'walkthrough');
   await app.vscode.run('pasteshield.getBrowserExtension');
-  assert.deepEqual(app.vscode.shown.picks[0].items.map(function (i) { return i.label; }), ['Chrome', 'Edge']);
+  assert.deepEqual(app.vscode.shown.picks[0].items.map(function (i) { return i.label; }), ['Chrome', 'Edge', 'Firefox']);
   assert.deepEqual(app.vscode.shown.external, [CHROME + XSELL + 'walkthrough']);
   app.vscode.answers.pick.push(function (items) { return items[1]; });
   await app.vscode.run('pasteshield.getBrowserExtension');
   assert.equal(app.vscode.shown.external[1], EDGE + XSELL + 'command');
+  app.vscode.answers.pick.push(function (items) { return items[2]; });
+  await app.vscode.run('pasteshield.getBrowserExtension');
+  assert.equal(app.vscode.shown.external[2], FIREFOX + XSELL + 'command');
 });
 
 test('the editor links the browser listings the READMEs link (#88)', function () {

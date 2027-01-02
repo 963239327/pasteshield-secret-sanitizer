@@ -18,6 +18,9 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 - **A typo no longer turns your rules off without a word**: with a stray comma in `.pasteshield.json`, or a custom pattern that is not a valid expression, the rules were skipped, and `pasteshield scan` and the pre-commit gate said CLEAN. The command line, the editor, the MCP server and the browser settings now name each rule that is not applied, and a scan with such a rule and no findings ends with INCOMPLETE and exit code 1 ([#207](https://github.com/963239327/pasteshield-secret-sanitizer/issues/207))
 - **Secrets typed at a prompt are masked**: `AWS Secret Access Key [None]: …` from `aws configure`, `Password (again): …`, `Password for user admin: …`, the Git and `sudo` prompts, and lines such as `? Password …` that command-line wizards leave behind ([#208](https://github.com/963239327/pasteshield-secret-sanitizer/issues/208))
 
+### Added
+- **PasteShield for Firefox**: the browser extension is live on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/pasteshield/), and **PasteShield: Protect AI Chats in Your Browser** now offers Firefox next to Chrome and Edge ([#65](https://github.com/963239327/pasteshield-secret-sanitizer/issues/65))
+
 ## [1.2.31] - 2026-12-30
 
 ### Fixed

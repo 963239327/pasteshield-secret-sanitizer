@@ -5,7 +5,7 @@
 
 # PasteShield — Redact API Keys & .env Secrets for AI
 
-**Redact API keys, `.env` secrets, JWTs, database URIs, cloud connection strings & internal IPs before prompting ChatGPT, Claude, Cursor, or Copilot, in your editor or on AI chat pages in Chrome and Edge — and auto-unmask AI code replies (1 hotkey in VS Code: `Cmd+Alt+V`).**
+**Redact API keys, `.env` secrets, JWTs, database URIs, cloud connection strings & internal IPs before prompting ChatGPT, Claude, Cursor, or Copilot, in your editor or on AI chat pages in Chrome, Edge and Firefox — and auto-unmask AI code replies (1 hotkey in VS Code: `Cmd+Alt+V`).**
 
 [![Install on VS Code Marketplace](https://img.shields.io/badge/VS_Code_Marketplace-v1.2.31_Live-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer)
 [![Add to Chrome](https://img.shields.io/badge/Add_to_Chrome-For_AI_chat_pages-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde?utm_source=github&utm_medium=readme)
@@ -20,7 +20,7 @@
 ![Node & Bun Ready](https://img.shields.io/badge/CLI_%26_MCP-Node.js_%26_Bun-339933)
 ![License MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
-[**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Chrome add-on (AI chat pages) →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde?utm_source=github&utm_medium=readme) · [**Edge add-on →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor--codex--opencode) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
+[**VS Code Marketplace →**](https://marketplace.visualstudio.com/items?itemName=craftleaf-studio.pasteshield-ai-secret-sanitizer) · [**Open VSX (Cursor / VSCodium) →**](https://open-vsx.org/extension/craftleaf-studio/pasteshield-ai-secret-sanitizer) · [**Chrome add-on (AI chat pages) →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde?utm_source=github&utm_medium=readme) · [**Edge add-on →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Firefox add-on →**](https://addons.mozilla.org/en-US/firefox/addon/pasteshield/) · [**Live Playground →**](https://963239327.github.io/craftleaf-studio/extensions/pasteshield/) · [**CLI & MCP ↓**](#4-ways-to-use-pasteshield) · [**Agent hooks ↓**](#protect-ai-coding-agents-claude-code--cursor--codex--opencode) · [**PasteShield Pro ($9) ↓**](#free-vs-pasteshield-pro-comparison)
 
 <img src="./assets/editor-demo.gif" alt="PasteShield in VS Code: Copy Sanitized turns the fake keys of a .env into placeholders such as OPENAI_KEY_1 for the AI, then Restore puts the real values back into the answer" width="900" />
 
@@ -118,7 +118,7 @@ pasteshield hook uninstall --claude   # removes only PasteShield's entries
 
 ## Mask Secrets Pasted into AI Chat Pages (Browser Extension)
 
-[**Install from the Chrome Web Store →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde?utm_source=github&utm_medium=readme) · [**Install from Microsoft Edge Add-ons →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · The Firefox listing is on the way.
+[**Install from the Chrome Web Store →**](https://chromewebstore.google.com/detail/ijnbemfmajeojenchanlfcjkgoaidnde?utm_source=github&utm_medium=readme) · [**Install from Microsoft Edge Add-ons →**](https://microsoftedge.microsoft.com/addons/detail/ffeejigoapcghpmgmenjmkgomhljignc) · [**Install from Firefox Add-ons →**](https://addons.mozilla.org/en-US/firefox/addon/pasteshield/)
 
 **Without a store (offline or managed machines):** download [`pasteshield-browser-extension-chromium.zip`](https://github.com/963239327/pasteshield-secret-sanitizer/releases/latest/download/pasteshield-browser-extension-chromium.zip) (the same package the browser stores get) and unzip it; open `chrome://extensions`, turn on **Developer mode**; click **Load unpacked** and pick the unzipped folder.
 
