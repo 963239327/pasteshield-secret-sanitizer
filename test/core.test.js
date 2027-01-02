@@ -1977,6 +1977,35 @@ test('secrets in typed declarations and prefixed, quote-holding or escaped strin
   });
 });
 
+test('secrets in Android build fields and VB, PL/SQL, Ada, C++ and Zig declarations are redacted and restored; code stays (#221)', function () {
+  // V stands for the made-up password
+  var lines = [
+    'buildConfigField "String", "API_KEY", "\\"V\\""', 'buildConfigField("String", "API_KEY", "\\"V\\"")', `buildConfigField 'String', 'apiKey', '"V"'`,
+    'Dim password As String = "V"', 'Const DB_PASSWORD As String = "V"', 'Private dbPassword As String * 20 = "V"',
+    "v_password VARCHAR2(50) := 'V';", "v_password CONSTANT VARCHAR2(50 CHAR) NOT NULL := 'V';", 'std::string password{"V"};',
+    'const password: []const u8 = "V";', 'const password: [:0]const u8 = "V";', 'Password : constant String := "V";', 'DbPassword : String(1..14) := "V";'
+  ];
+  lines.forEach(function (line) {
+    var secret = line.replace('V"', 'Tr0ub4dor-Horse81"').replace("'V'", "'Tr0ub4dor-Horse81'").replace('V\\', 'Tr0ub4dor-Horse81\\');
+    var vault = Core.createVault();
+    var res = vault.sanitize(secret);
+    assert.equal(res.sanitizedText, secret.replace('Tr0ub4dor-Horse81', '<ENV_SECRET_1>'));
+    assert.equal(vault.restore(res.sanitizedText).restoredText, secret);
+  });
+  var kept = [
+    'Dim passwordLength As Integer = 12', 'Dim password As String = ""', 'buildConfigField "String", "API_URL", "\\"https://example.com\\""',
+    'buildConfigField "String", "API_KEY", "\\"${apiKey}\\""', 'buildConfigField("boolean", "API_KEY_SET", "true")', 'v_password VARCHAR2(50) := NULL;',
+    'std::string password{};', 'if password { "changed" } else { "unchanged" }', 'Password : constant String := Ask;'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['password As String '.repeat(20000), 'password : constant String '.repeat(20000), 'password VARCHAR2('.repeat(20000), 'password{"'.repeat(25000),
+    'buildConfigField "String", "'.repeat(15000), 'buildConfigField "String", "API_KEY", "\\"'.repeat(10000)].forEach(function (text) {
+    var started = cpuMs();
+    Core.createVault().sanitize(text);
+    assert.ok(cpuMs() - started < 2000, text.slice(0, 20) + ' took ' + Math.round(cpuMs() - started) + ' ms');
+  });
+});
+
 test('secrets given as a fallback, a default or after other operators are redacted and restored; code and prose stay (#165)', function () {
   // V stands for the made-up password
   [

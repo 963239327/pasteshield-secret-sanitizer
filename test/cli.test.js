@@ -187,6 +187,14 @@ test('scan reports PGP and PuTTY private keys and exits 2 (#157)', function () {
   assert.doesNotMatch(res.stdout, /privKEY|pgpKEY/);
 });
 
+test('scan reports a secret in an Android build field (#221)', function () {
+  var file = path.join(fs.mkdtempSync(path.join(SCRATCH, 'gradle-')), 'build.gradle');
+  fs.writeFileSync(file, 'buildConfigField "String", "API_KEY", "\\"' + 'Tr0ub4dor-' + 'Horse81' + '\\""\n');
+  var res = h.runCli(['scan', file]);
+  assert.match(res.stdout, /build\.gradle:1 {2}ENV_SECRET/);
+  assert.equal(res.status, 2);
+});
+
 test('UTF-16 files (Windows PowerShell `>`) are masked, restored and scanned in their own encoding (#220)', function () {
   var text = 'NAME=app\r\nDB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\r\n';
   var le = Buffer.from('\ufeff' + text, 'utf16le');

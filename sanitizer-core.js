@@ -620,16 +620,20 @@
     new RegExp('((?:["\'](?=[^"\'\\r\\n]{1,140}["\'][ \\t]*=>)' + name + '["\']|(?<![\\w:]):(?=[\\w.-]{1,140}[ \\t]*=>)' + name + ')[ \\t]*=>[ \\t]*' +
       STRING_VALUE, 'g' + i),
     // the declared type between the key and '=' (#164): `password: str | None =`, `apiKey?: string =`, `KEY: &'static str =`,
-    // Go `apiKey string =`, T-SQL `@password NVARCHAR(50) =`, C `password[32] =`; or no type, for the strings 11a leaves
+    // Go `apiKey string =`, T-SQL `@password NVARCHAR(50) =`, C `password[32] =`; or no type, for the strings 11a leaves.
+    // Zig `password: []const u8 =`, VB `password As String =`, PL/SQL `v_password VARCHAR2(50) :=`, Ada `Password : constant String :=` (#221)
     new RegExp('((?<![\\w.-])["\']?[\\w.-]{0,60}?' + words + '(?:["\']?[ \\t]*(?:\\?\\?=|\\|\\|=|[?:+]?=|:)|' +
-      '[?!]?[ \\t]*:[ \\t]*(?:&(?:\'\\w+[ \\t]+)?)?(?:[A-Za-z_][\\w.]{0,40}|\\[[\\w; \\t]{0,20}\\])' +
+      '[?!]?[ \\t]*:[ \\t]*(?:&(?:\'\\w+[ \\t]+)?|\\[[:*\\d]{0,6}\\][ \\t]*(?:const[ \\t]+)?)?(?:[A-Za-z_][\\w.]{0,40}|\\[[\\w; \\t]{0,20}\\])' +
       '(?:[ \\t]*(?:\\[[\\w., |\\t]{0,40}\\]|<[\\w., |\\t]{0,40}>|[?!]|\\|[ \\t]*[A-Za-z_]\\w{0,40})){0,4}[ \\t]*=|' +
       '[ \\t]+(?:\\*?string|\\[\\]byte|n?(?:var)?char2?[ \\t]*(?:\\([ \\t]*\\w{1,10}[ \\t]*\\))?|n?text)[ \\t]*=|' +
+      '[ \\t]+[Aa][Ss][ \\t]+[A-Za-z_][\\w.]{0,40}(?:[ \\t]*\\*[ \\t]*\\d{1,5})?[ \\t]*=|' +
+      '(?:[ \\t]*:[ \\t]*|[ \\t]+)(?:(?:[Cc]onstant|CONSTANT)[ \\t]+)?[A-Za-z_][\\w.%]{0,40}(?:[ \\t]*\\([ \\t]*[\\w.]{1,16}(?:[ \\t]+\\w{1,4})?[ \\t]*\\))?(?:[ \\t]+(?:not[ \\t]+null|NOT[ \\t]+NULL))?[ \\t]*:=|' +
       '[ \\t]*\\[[\\w +*]{0,30}\\][ \\t]*=)[ \\t]*' + STRING_VALUE, 'g' + i),
     // JSON written inside a string: `curl -d "{\"password\": \"…\"}"` (#164)
     new RegExp('(\\\\{1,7}["\']' + name + '\\\\{1,7}["\'][ \\t]*:[ \\t]*(\\\\{1,7}["\']))((?:(?!\\\\{1,7}["\'])[^\\r\\n]){6,})(?=\\2)', 'g' + i)
   ];
   }
+  var DECLARED_TYPE_RE = /^(?:constant[ \t]+)?[A-Za-z_][\w.]{0,60}(?:[ \t]*\([^()\r\n]{0,20}\))?[ \t]*:=/i;
   var KEYED_SECRET_RES = keyedSecretRes(KEY_WORDS, 'i').concat(keyedSecretRes(CAMEL_ENDINGS, ''));
   // A secret behind other code or operators (#165). Prose such as `errors.password || "Password is required"` stays.
   function fallbackSecretRes(words, i) {
@@ -648,6 +652,10 @@
     new RegExp('(^[ \\t]*' + start + '[ \\t]*=>[ \\t]*' + STRING_VALUE + '(?=["\'`]{1,3}[ \\t]*,?[ \\t]*(?:#.*)?\\r?$)', 'gm' + i),
     // Scala `"password" -> "…"` and Kotlin `"password" to "…"` as a map entry, R `password <- "…"`
     new RegExp('((?:(?:^|[(,])[ \\t]*["\']' + name + '["\'][ \\t]*(?:->|to\\b)|' + start + '[ \\t]*<-)[ \\t]*' + STRING_VALUE, 'gm' + i),
+    // C++ `std::string password{"…"}` and the Android build file's `buildConfigField "String", "API_KEY", "\"…\""` (#221)
+    new RegExp('(' + start + '\\{[ \\t]*' + STRING_VALUE + '(?=["\']{1,3}[ \\t]*\\})', 'g' + i),
+    new RegExp('(\\bbuildConfigField[ \\t]*\\(?[ \\t]*["\'](?:java\\.lang\\.)?String["\'][ \\t]*,[ \\t]*["\']' + name + '["\'][ \\t]*,[ \\t]*["\'](\\\\?["\']))' +
+      '((?:(?!\\\\?["\'])[^\\r\\n]){6,})(?=\\2)', 'g' + i),
     // a string in parentheses or a wrapper that only holds it: `password: SecretStr = SecretStr("…")`, `[]byte("…")`
     new RegExp('(' + start + '["\']?(?:[ \\t]*:[ \\t]*[\\w.]{1,40})?[ \\t]*:?[=:][ \\t]*(?:new[ \\t]+)?(?:(?:pydantic\\.)?Secret(?:Str|Bytes)|' +
       'SecretString::(?:new|from)|String(?:::from)?|std::string|str|aws\\.String|Buffer\\.from|\\[\\]byte|Some)?\\([ \\t]*' + STRING_VALUE, 'g' + i)
@@ -734,6 +742,12 @@
     /(\b(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+){0,3}['"]?)([^\s'"|]+)(?=['"]?[ \t]*\|[ \t]*(?:sudo[ \t]+)?passwd\b[^\r\n|;&]{0,80}--stdin)/g,
     // Oracle tools: `sqlplus [-S] user/…@host`; `/nolog` and `/ as sysdba` name no user, `@dir/file` is a script
     /(\b(?:sqlplus|sqlcl|expdp|impdp|sqlldr|rman)(?:\.exe)?[ \t](?:(?!\b(?:sqlplus|sqlcl|expdp|impdp|sqlldr|rman)\b)[^\r\n|;&]){0,200}?(?:userid=|(?<![\w.\/@=$#-]))["']?[\w$#]{1,64}\/["']?)([^\s'"\/]+(?=@)|[^\s'"\/@]+(?=["']?(?:[ \t\r\n;|&]|$)))/g,
+    // Unattended installs and HAProxy (#222): kickstart `rootpw [--plaintext] P` and `sshpw --username=x P` (also slapd.conf
+    // `rootpw P`), debconf `d-i passwd/root-password password P`, `stats auth user:P`, `user x insecure-password P`
+    /^([ \t]*(?:rootpw|sshpw)(?:[ \t]+--(?:plaintext|allow-ssh|username=\S{1,64})){0,3}[ \t]+["']?)([^\s'"{<-][^\s'"]*)(?=["']?(?:[ \t]+--(?:plaintext|allow-ssh))*[ \t]*\r?$)/gm,
+    /((?:^|['"])[ \t]*[\w.+-]{1,60}[ \t]+[\w.+-]{1,60}\/[\w.\/+-]{0,60}?pass(?:word|wd|phrase)[\w.-]{0,30}[ \t]+password[ \t]+)([^\s'"<]{3,})(?=['"]|[ \t]*\r?$)/gm,
+    /^([ \t]*stats[ \t]+auth[ \t]+["']?[^\s:'"]{1,64}:)([^\s'"]+)/gm,
+    /^([ \t]*user[ \t]+[^\s]{1,100}[ \t]+insecure-password[ \t]+["']?)([^\s'"]+)/gm,
     // SMTP `AUTH PLAIN <base64 of user and password>`
     /(\bAUTH[ \t]+PLAIN[ \t]+)(?=[^\s]{0,200}[a-z])(?=[^\s]{0,200}[A-Z])([A-Za-z0-9+\/]{8,1000}={0,2})/g
   ];
@@ -759,8 +773,25 @@
   // answer to an SMTP server's `334 UGFzc3dvcmQ6` ("Password:")
   var FORM_FIELD_RE = /(form-data;[ \t]*name=\\?"([^"\\\r\n]{1,100})\\?"(?:(?:\r?\n|\\r\\n|\\n)[^\r\n\\]{1,200}){0,3}(?:(?:\r?\n){2}|(?:\\r\\n){2}|(?:\\n){2}))([^\r\n\\]{1,500})/g;
   var SMTP_PASSWORD_RE = /(\b334[ \t]+UGFzc3dvcmQ6[^\r\n]{0,60}\r?\n(?:reply:[^\r\n]{0,200}\r?\n){0,2}[ \t]*(?:(?:C|client|send):|>{1,3}|-{1,2}>|~>)?[ \t]*(?:b?['"])?)([A-Za-z0-9+\/]{4,400}={0,2})(?=\\r|['"]|\s|$)/gi;
+  // unattend.xml `<AdministratorPassword><Value>P</Value>` and cloud-init `chpasswd:` with `user:password` lines (#222)
+  var UNATTEND_PASSWORD_RE = /(<(?:\w{1,20}:)?\w{0,60}Password(?:\s[^<>]{0,200})?>\s{0,200}(?:<PlainText>[^<>]{0,20}<\/PlainText>\s{0,200})?<Value>)([^<\r\n]{1,500})(?=<\/Value>)/gi;
+  var CHPASSWD_LIST_RE = /^([ \t]*)(?:-[ \t]+)?chpasswd:[ \t]*(?:#[^\r\n]*)?(?:\r?\n(?:\1[ \t]+[^\r\n]*|[ \t]*(?=\r?\n)))+/gm;
+  var CHPASSWD_USER_RE = /(\n[ \t]+(?:-[ \t]+)?["']?[\w.@$-]{1,64}:)([^\s'"][^\s'"]*)(?=["']?[ \t]*(?:\r?\n|\r?$))/g;
   function laterLineSecrets(text) {
     var hits = [];
+    text.replace(UNATTEND_PASSWORD_RE, function (full, prefix, value, offset) {
+      // Windows writes this over a password it has used
+      if (isCliPassword(value) && !/^\*SENSITIVE\*DATA\*DELETED\*$/.test(value)) hits.push({ start: offset + prefix.length, end: offset + full.length });
+      return full;
+    });
+    text.replace(CHPASSWD_LIST_RE, function (block, indent, at) {
+      block.replace(CHPASSWD_USER_RE, function (full, prefix, value, offset) {
+        // `R` and `RANDOM` ask cloud-init to make one up; a hash is left to STORED_HASH_RE
+        if (isCliPassword(value) && !/^(?:R|RANDOM|\$\w{1,2}\$.*)$/.test(value)) hits.push({ start: at + offset + prefix.length, end: at + offset + full.length });
+        return full;
+      });
+      return block;
+    });
     text.replace(FORM_FIELD_RE, function (full, prefix, name, value, offset) {
       if (isSecretName(name) && !isSkippableEnvValue(value) && isCliPassword(value)) hits.push({ start: offset + prefix.length, end: offset + full.length });
       return full;
@@ -2835,6 +2866,8 @@
         // YAML: an anchor or alias alone is not the value, and a reference tag names a secret kept elsewhere (#156)
         if (/:[ \t]*$/.test(assignment) && /^[&*]/.test(secretVal)) continue;
         if (YAML_REFERENCE_TAG_RE.test(assignment + secretVal)) continue;
+        // Ada and Pascal `Password : constant String := "…"`: a type stands between ':' and ':=' (#221)
+        if (/:[ \t]*$/.test(assignment) && DECLARED_TYPE_RE.test(text.substr(at, 120))) continue;
         // Go: `token := &cfg` / `*flagToken` take an address or dereference a pointer (#158)
         if (/:=[ \t]*$/.test(assignment) && /^[&*]/.test(secretVal)) continue;
         parts.push(text.slice(copied, at), recordMatch('ENV_SECRET', secretVal));
