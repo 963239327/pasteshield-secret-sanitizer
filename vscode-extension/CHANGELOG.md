@@ -40,6 +40,7 @@ All notable changes to **PasteShield — Redact API Keys & .env Secrets for AI**
 - **UTF-16 files are read**: files saved by Windows PowerShell `>` were skipped without a word. They are now masked, restored and scanned in their own encoding, and the browser extension masks them when you attach or drop one. A text file that still cannot be read is listed instead of called clean ([#220](https://github.com/963239327/pasteshield-secret-sanitizer/issues/220))
 - **Secrets in more typed declarations are masked**: Android `buildConfigField`, Visual Basic `As String`, PL/SQL and Ada `:=`, C++ `name{"…"}` and Zig ([#221](https://github.com/963239327/pasteshield-secret-sanitizer/issues/221))
 - **Passwords in unattended-install and server files are masked**: Windows `unattend.xml`, Kickstart `rootpw`, Debian preseed, cloud-init `chpasswd` and HAProxy `stats auth` and `insecure-password` ([#222](https://github.com/963239327/pasteshield-secret-sanitizer/issues/222))
+- **Files that mix UTF-8 and UTF-16 are read**: lines added to a UTF-8 `.env` with `>>` in Windows PowerShell were garbled, so a password in them was called clean, committed and printed. Each line is now read in its own encoding, and the masked file is written as UTF-8 ([#224](https://github.com/963239327/pasteshield-secret-sanitizer/issues/224))
 
 ## [1.2.31] - 2026-12-30
 
