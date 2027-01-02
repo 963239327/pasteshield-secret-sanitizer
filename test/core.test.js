@@ -1977,6 +1977,16 @@ test('secrets in typed declarations and prefixed, quote-holding or escaped strin
   });
 });
 
+test('decodeText tells the encoding by its mark or its NULs and refuses what is padded with NULs (#220)', function () {
+  var read = function (bytes) { var d = Core.decodeText(Buffer.from(bytes)); return d && [d.text, d.encoding, d.mark]; };
+  assert.deepEqual(read([0xff, 0xfe, 0x61, 0]), ['a', 'utf-16le', true]);
+  assert.deepEqual(read([0xfe, 0xff, 0, 0x61]), ['a', 'utf-16be', true]);
+  assert.deepEqual(read([0xef, 0xbb, 0xbf, 0x61]), ['a', 'utf-8', true]);
+  assert.deepEqual(read([0xef, 0xbb, 0x61]), ['\ufffda', 'utf-8', false]);
+  assert.deepEqual(read('abcdefghi\0'), ['abcdefghi\0', 'utf-8', false]);
+  assert.equal(read('abcdef' + '\0'.repeat(6)), null);
+});
+
 test('secrets in Android build fields and VB, PL/SQL, Ada, C++ and Zig declarations are redacted and restored; code stays (#221)', function () {
   // V stands for the made-up password
   var lines = [
