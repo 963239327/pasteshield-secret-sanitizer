@@ -3198,19 +3198,133 @@
     return nuls[1] * 10 > size && nuls[0] * 20 < nuls[1] ? 'utf-16le' : nuls[0] * 10 > size && nuls[1] * 20 < nuls[0] ? 'utf-16be' : '';
   }
 
-  /** The text in `bytes` as `{ text, encoding, mark }`, or null when they are not text. */
+  function decodeAs(encoding, bytes) {
+    return new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes);
+  }
+
+  function isPlainText(bytes) {
+    return !/[^\t\r\n\x1b\x20-\x7e\xa0-\ufffc]/.test(decodeAs('utf-8', bytes));
+  }
+
+  /**
+   * Whether every other byte from `first` on holds one that is never the high byte of CJK text: a digit, `=`, a line feed
+   * or `A` to `M`. All bytes of such text can be printable (`上` is `\nN`); U+20xx and U+30xx are its punctuation.
+   */
+  function hasLowByte(bytes, first) {
+    for (var i = first; i < bytes.length; i += 2) {
+      if (bytes[i] < 0x4e && bytes[i] !== 0x20 && bytes[i] !== 0x30) return true;
+    }
+    return false;
+  }
+
+  /** Whether bytes without a NUL in a UTF-16 file are UTF-8 all the same; those of UTF-16 are never odd in number. */
+  function looksNarrow(bytes, encoding, atEnd) {
+    return bytes.length >= 8 && isPlainText(bytes) && ((atEnd && bytes.length % 2 === 1) || hasLowByte(bytes, encoding === 'utf-16le' ? 1 : 0));
+  }
+
+  /** Where UTF-8 text before `end` is followed by a UTF-16 byte-order mark, as joined files have; else -1. */
+  function innerMark(bytes, start, end) {
+    var at = bytes.subarray(start, end).findIndex(function (b) { return b >= 0xfe; }) + start;
+    return at >= start && bytes[at] + bytes[at + 1] === 0x1fd && isPlainText(bytes.subarray(start, at)) ? at : -1;
+  }
+
+  /** Whether bytes before the NUL at `end` are UTF-8 and cannot be UTF-16 in either byte order, however few they are. */
+  function startsNarrow(bytes, start, end) {
+    var line = bytes.subarray(start, end);
+    return innerMark(bytes, start, end) !== -1 || (isPlainText(line) && hasLowByte(line, 0) && hasLowByte(line, 1));
+  }
+
+  /** Where the last whole line before `nul` ends, or `start`; at the end of the file the line may lack its line feed. */
+  function narrowEnd(bytes, start, nul) {
+    return nul === -1 ? bytes.length : start + bytes.subarray(start, nul).lastIndexOf(10) + 1;
+  }
+
+  /**
+   * Where UTF-16 begins in a line of a UTF-8 file, as `[encoding, index]`, by three NULs in a row in every other byte or
+   * by a wide `\r\n`; else null. The line before it may have had no line feed.
+   */
+  function wideStart(bytes, start) {
+    var feed = bytes.indexOf(10, start);
+    var end = feed === -1 ? bytes.length : feed;
+    var mark = innerMark(bytes, start, end);
+    if (mark !== -1) return [bytes[mark] === 0xff ? 'utf-16le' : 'utf-16be', mark];
+    for (var i = start; i + 4 < end; i++) {
+      if (bytes[i] || !bytes[i + 1] || bytes[i + 2] || !bytes[i + 3] || bytes[i + 4]) continue; // all NULs: padding
+      if (i === start) return ['utf-16be', start];
+      var before = bytes.subarray(start, i - 1);
+      var wholeLine = before.length % 2 === 0 && !(before.length >= 8 && isPlainText(before)) && !startsNarrow(bytes, start, i - 1);
+      return ['utf-16le', wholeLine ? start : i - 1];
+    }
+    return (feed - start) % 2 === 0 && feed > start && bytes[feed - 1] === 0 && bytes[feed + 1] === 0 ? ['utf-16le', start] : null;
+  }
+
+  /** Where the UTF-16 line at `start` ends: after its line feed, or where UTF-8 lines were added to one without it. */
+  function wideEnd(bytes, start, encoding) {
+    var low = encoding === 'utf-16le' ? 0 : 1;
+    var end = bytes.length;
+    for (var i = start; i + 1 < bytes.length; i += 2) {
+      if (bytes[i + low] === 10 && bytes[i + 1 - low] === 0) { end = i + 2; break; }
+    }
+    for (var nul = bytes.indexOf(0, start); nul !== -1 && nul < end;) {
+      var from = nul + 1 + (nul + 1 - start) % 2;
+      nul = bytes.indexOf(0, nul + 1);
+      if ((nul === -1 ? bytes.length : nul) - from < 8) continue;
+      if (looksNarrow(bytes.subarray(from, narrowEnd(bytes, from, nul)), encoding, nul === -1)) return from;
+    }
+    return end;
+  }
+
+  /**
+   * The parts of `bytes` in one encoding each, as `[encoding, start, end]`: PowerShell 5.1 `>>` appends UTF-16 lines to a
+   * UTF-8 file, and other shells append UTF-8 lines to a UTF-16 one (#224). `main` decides a line that could be either.
+   */
+  function encodedParts(bytes, start, main) {
+    var parts = [];
+    var nul = bytes.indexOf(0, start);
+    function add(encoding, end) {
+      var last = parts[parts.length - 1];
+      if (last && last[0] === encoding) last[2] = end;
+      else parts.push([encoding, start, end]);
+      start = end;
+    }
+    while (start < bytes.length) {
+      if (nul !== -1 && nul < start) nul = bytes.indexOf(0, start);
+      var end = narrowEnd(bytes, start, nul);
+      if (end > start && (main === 'utf-8' || looksNarrow(bytes.subarray(start, end), main, nul === -1))) {
+        add('utf-8', end);
+        continue;
+      }
+      var wide = (main === 'utf-8' && wideStart(bytes, start)) || [main, start];
+      if (wide[1] > start) add('utf-8', wide[1]);
+      if (wide[0] === 'utf-8') add('utf-8', bytes.indexOf(10, start) + 1 || bytes.length);
+      else add(wide[0], wideEnd(bytes, start, wide[0]));
+    }
+    return parts;
+  }
+
+  /** The text in `bytes` as `{ text, encoding, mark }`, or null when they are not text. Text in two encodings is given as UTF-8. */
   function decodeText(bytes) {
     var mark = bytes[0] === 0xff && bytes[1] === 0xfe ? 2 : bytes[0] === 0xfe && bytes[1] === 0xff ? 2 : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
-    var hasNul = bytes.indexOf(0) !== -1;
-    var encoding = mark === 2 ? (bytes[0] === 0xff ? 'utf-16le' : 'utf-16be') : (!mark && hasNul && utf16NulSide(bytes)) || 'utf-8';
-    var text = new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes.subarray(mark));
-    var wide = encoding !== 'utf-8';
-    if (wide || hasNul) {
-      var odd = text.match(wide ? CONTROL_OR_NUL_RE : CONTROL_RE);
-      if (odd && odd.length * 100 > text.length) return null;
-      if (!wide && (text.split('\0').length - 1) * 5 > text.length) return null; // padding, not text
-    }
-    return { text: text, encoding: encoding, mark: mark > 0 };
+    var nul = bytes.indexOf(0);
+    var hasNul = nul !== -1;
+    var startsUtf8 = hasNul && (startsNarrow(bytes, 0, nul) || startsNarrow(bytes, 0, narrowEnd(bytes, 0, nul)));
+    var main = mark === 2 ? (bytes[0] === 0xff ? 'utf-16le' : 'utf-16be') : (!mark && hasNul && !startsUtf8 && utf16NulSide(bytes)) || 'utf-8';
+    var parts = hasNul || mark === 2 ? encodedParts(bytes, mark, main) : [['utf-8', mark, bytes.length]];
+    var encoding = parts.length === 1 ? parts[0][0] : parts.length ? 'utf-8' : main;
+    var narrow = { size: 0, odd: 0, nuls: 0 };
+    var wide = { size: 0, odd: 0, nuls: 0 };
+    var text = parts.map(function (part) {
+      var piece = decodeAs(part[0], bytes.subarray(part[1], part[2]));
+      var seen = part[0] === 'utf-8' ? narrow : wide;
+      seen.size += piece.length;
+      seen.odd += (piece.match(seen === narrow ? CONTROL_RE : CONTROL_OR_NUL_RE) || []).length;
+      if (seen === narrow) seen.nuls += piece.split('\0').length - 1;
+      return parts.length > 1 ? piece.replace(/^\ufeff/, '') : piece;
+    }).join('');
+    // Each encoding by itself: enough UTF-16 text would hide the other bytes of a binary file, such as a property list.
+    var binary = /^bplist/.test(decodeAs('utf-8', bytes.subarray(0, 6))) || [narrow, wide].some(function (seen) { return (seen.odd - 1) * 100 > seen.size || seen.nuls * 5 > seen.size; });
+    if ((hasNul || mark === 2) && binary) return null;
+    return { text: text, encoding: encoding, mark: mark === 3 || (mark === 2 && encoding === main) };
   }
 
   /**

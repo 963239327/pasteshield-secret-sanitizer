@@ -1987,6 +1987,47 @@ test('decodeText tells the encoding by its mark or its NULs and refuses what is 
   assert.equal(read('abcdef' + '\0'.repeat(6)), null);
 });
 
+test('text in two encodings, as `>>` in Windows PowerShell leaves it, is read line by line; other files are read as before (#224)', function () {
+  var utf8 = function (text) { return Buffer.from(text); };
+  var le = function (text) { return Buffer.from(text, 'utf16le'); };
+  var be = function (text) { return le(text).swap16(); };
+  var read = function (parts) { var d = Core.decodeText(Buffer.concat(parts)); return d && [d.text, d.encoding, d.mark]; };
+  var env = 'NAME=app\nPORT=8080\n';
+  var added = 'DB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\r\n';
+  [le, be].forEach(function (wide) {
+    ['A=1\n', 'A=12\n', 'name\r\n', env, env.repeat(20), '# 数据库\nA=1\n'].forEach(function (first) {
+      assert.deepEqual(read([utf8(first), wide(added)]), [first + added, 'utf-8', false], first);
+      assert.deepEqual(read([utf8(first), wide('\ufeff' + added)]), [first + added, 'utf-8', false], 'inner mark, ' + first);
+      assert.deepEqual(read([wide('\ufeff' + first), utf8(added)]), [first + added, 'utf-8', false], 'UTF-8 last, ' + first);
+      assert.deepEqual(read([utf8(first), wide(added), utf8(first), wide(added)]), [first + added + first + added, 'utf-8', false], 'four parts, ' + first);
+    });
+    assert.deepEqual(read([wide('上文的数据库配置 A=1\n')]), ['上文的数据库配置 A=1\n', wide === le ? 'utf-16le' : 'utf-16be', false]);
+    assert.deepEqual(read([wide(env), utf8(added)]), [env + added, 'utf-8', false]);
+    assert.deepEqual(read([wide('\ufeffA=1'), utf8(added)]), ['A=1' + added, 'utf-8', false]);
+    ['上一需要的数据库配置\r\n说明上下文\r\n', '扡摣晥桧\nA=1\n', env].forEach(function (text) {
+      assert.deepEqual(read([wide('\ufeff' + text)]), [text, wide === le ? 'utf-16le' : 'utf-16be', true]);
+    });
+  });
+  // without a line feed between them
+  ['A=1', 'A=12', 'abcdefgh', 'NAME=app'].forEach(function (first) {
+    assert.deepEqual(read([utf8(env + first), le(added)]), [env + first + added, 'utf-8', false], first);
+  });
+  assert.deepEqual(read([utf8('\ufeff' + env), le(added)]), [env + added, 'utf-8', true]);
+  assert.deepEqual(read([utf8(env), le('数据库密码配置\r\n' + added)]), [env + '数据库密码配置\r\n' + added, 'utf-8', false]);
+  assert.deepEqual(read([]), ['', 'utf-8', false]);
+  assert.equal(read([utf8('bplist00'), be('Some long title in a property list'.repeat(9)), Buffer.from([8, 9])]), null);
+  // enough text in the one encoding does not make up for bytes in the other
+  assert.equal(read([utf8(env), le(env.repeat(20)), utf8('\x01\x02\x03\x04\n')]), null);
+  assert.equal(read([utf8(env.repeat(20)), le('\x01\x02\x03\x04 abc\n')]), null);
+  [utf8(env.repeat(20000) + '\0'), utf8('\n\0'.repeat(200000)), le('字'.repeat(300000) + 'A'), Buffer.concat([utf8('a'.repeat(300000)), le(added)]),
+    le('\ufeff' + 'A=字字字字字'.repeat(50000)), Buffer.concat(Array(8000).fill(Buffer.concat([utf8(env), le(added)]))), Buffer.from('fffe4100'.repeat(80000), 'hex')
+  ].forEach(function (bytes, i) {
+    var started = cpuMs();
+    Core.decodeText(bytes);
+    assert.ok(cpuMs() - started < 2000, 'sample ' + i + ' took ' + Math.round(cpuMs() - started) + ' ms');
+  });
+});
+
 test('secrets in Android build fields and VB, PL/SQL, Ada, C++ and Zig declarations are redacted and restored; code stays (#221)', function () {
   // V stands for the made-up password
   var lines = [

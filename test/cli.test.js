@@ -229,6 +229,15 @@ test('UTF-16 files (Windows PowerShell `>`) are masked, restored and scanned in 
   });
 });
 
+test('a secret added in UTF-16 to a UTF-8 file is found, and the masked file is UTF-8 throughout (#224)', function () {
+  var file = path.join(SCRATCH, 'appended.env');
+  fs.writeFileSync(file, Buffer.concat([Buffer.from('NAME=app\n'), Buffer.from('DB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\r\n', 'utf16le')]));
+  var scan = h.runCli(['scan', file]);
+  assert.equal(scan.status, 2);
+  assert.match(scan.stdout, /:2 {2}ENV_SECRET/);
+  assert.equal(h.runCli(['sanitize', file, '--vault', file + '.vault.json', '--quiet']).stdout, 'NAME=app\nDB_PASSWORD=<ENV_SECRET_1>\r\n');
+});
+
 test('what cannot be read as text is never called clean or "Redacted 0" (#220)', function () {
   var dir = h.writeTree(path.join(SCRATCH, 'not-text'), { 'a.txt': 'x\n', 'logo.png': h.BINARY_HEAD, 'app.env': h.BINARY_HEAD });
   var scan = h.runCli(['scan', dir]);
