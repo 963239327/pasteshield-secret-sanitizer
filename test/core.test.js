@@ -2006,6 +2006,39 @@ test('secrets in Android build fields and VB, PL/SQL, Ada, C++ and Zig declarati
   });
 });
 
+test('passwords in unattended-install and HAProxy files are redacted and restored; switches, hashes and other values stay as today (#222)', function () {
+  // V stands for the made-up password
+  [
+    '<AdministratorPassword>\n  <Value>V</Value>\n  <PlainText>true</PlainText>\n</AdministratorPassword>', '<Password><Value>V</Value><PlainText>true</PlainText></Password>',
+    '<Password>\r\n<PlainText>true</PlainText>\r\n<Value>V</Value>', 'rootpw V', 'rootpw --plaintext V', 'rootpw "V"', 'sshpw --username=install V --plaintext',
+    'd-i passwd/root-password password V', 'd-i passwd/user-password-again password V\r\n', 'echo "mysql-server mysql-server/root_password password V" | debconf-set-selections',
+    'chpasswd:\n  expire: false\n  list: |\n    root:V\n\n    eve:RANDOM\nhostname: web', '#cloud-config\nchpasswd:\n  list:\n    - "root:V"\n',
+    'listen stats\n    stats auth admin:V', 'userlist ops\n  user admin insecure-password V groups g1'
+  ].forEach(function (sample) {
+    var secret = sample.replace(/\bV\b/, 'Abcd3fgh!' + 'Jklm92');
+    var vault = Core.createVault();
+    var res = vault.sanitize(secret);
+    assert.match(res.sanitizedText, /<(?:ENV_SECRET|CLI_PASSWORD)_1>/);
+    assert.equal(res.sanitizedText.replace(/<(?:ENV_SECRET|CLI_PASSWORD)_1>/, 'V'), sample);
+    assert.equal(vault.restore(res.sanitizedText).restoredText, secret);
+  });
+  var hash = '$6$abcdefgh$' + 'aB3/'.repeat(21) + 'xY';
+  assert.equal(Core.createVault().sanitize('rootpw --iscrypted ' + hash + '\nchpasswd:\n  list: |\n    root:' + hash + '\n').sanitizedText,
+    'rootpw --iscrypted <ENV_SECRET_1>\nchpasswd:\n  list: |\n    root:<ENV_SECRET_1>\n');
+  var kept = [
+    'rootpw --lock', 'rootpw --iscrypted --lock', 'rootpw $ROOT_PW', 'the rootpw line sets it', '<ComputerName><Value>web-server-12</Value></ComputerName>',
+    '<Password><Value>*SENSITIVE*DATA*DELETED*</Value></Password>', '<Password><Value></Value></Password>', 'd-i passwd/root-login boolean true',
+    'd-i passwd/root-password password', 'stats auth admin:${STATS_PW}', 'chpasswd:', '  list: |', '    eve:R', 'ports:', '  - "web:8080"'
+  ].join('\n');
+  assert.equal(Core.createVault().sanitize(kept).sanitizedText, kept);
+  ['<Password> '.repeat(25000), 'chpasswd:\n  '.repeat(20000), 'chpasswd:\n' + '  a:'.repeat(60000), 'chpasswd:' + '\n  \n'.repeat(60000), 'rootpw --plaintext '.repeat(15000),
+    'd-i passwd/password password '.repeat(10000), ' '.repeat(300000)].forEach(function (text) {
+    var started = cpuMs();
+    Core.createVault().sanitize(text);
+    assert.ok(cpuMs() - started < 2000, text.slice(0, 20) + ' took ' + Math.round(cpuMs() - started) + ' ms');
+  });
+});
+
 test('secrets given as a fallback, a default or after other operators are redacted and restored; code and prose stay (#165)', function () {
   // V stands for the made-up password
   [

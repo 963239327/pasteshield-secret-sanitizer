@@ -195,6 +195,17 @@ test('scan reports a secret in an Android build field (#221)', function () {
   assert.equal(res.status, 2);
 });
 
+test('scan reports the passwords in unattended-install and server files at their own line (#222)', function () {
+  var P = 'Abcd3fgh!' + 'Jklm92';
+  var dir = h.writeTree(fs.mkdtempSync(path.join(SCRATCH, 'install-')), {
+    'unattend.xml': '<AdministratorPassword>\n  <Value>' + P + '</Value>\n</AdministratorPassword>\n', 'ks.cfg': 'rootpw ' + P + '\n', 'preseed.cfg': 'd-i passwd/root-password password ' + P + '\n',
+    'user-data': 'chpasswd:\n  list: |\n    root:' + P + '\n', 'haproxy.cfg': 'stats auth admin:' + P + '\n'
+  });
+  var res = h.runCli(['scan', dir]);
+  ['unattend\\.xml:2', 'ks\\.cfg:1', 'preseed\\.cfg:1', 'user-data:3', 'haproxy\\.cfg:1'].forEach(function (at) { assert.match(res.stdout, new RegExp(at + ' {2}(?:ENV_SECRET|CLI_PASSWORD)')); });
+  assert.equal(res.status, 2);
+});
+
 test('UTF-16 files (Windows PowerShell `>`) are masked, restored and scanned in their own encoding (#220)', function () {
   var text = 'NAME=app\r\nDB_PASSWORD=' + 'Abcd3fgh!' + 'Jklm92\r\n';
   var le = Buffer.from('\ufeff' + text, 'utf16le');
